@@ -21,8 +21,8 @@ numbers here (+10%) to arm the check for that board.
 | `xiao_nrf52` | 320512 | 74752 | 290556 | 67140 | v0.15.0 |
 | `promicro` | 319488 | 74752 | 290244 | 67140 | v0.15.0 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
-| `heltec_v4` | 472064 | 75776 | 428945 | 68000 | v0.15.0 |
-| `xiao_esp32s3` | 476160 | 75776 | 432617 | 68268 | v0.15.0 |
+| `heltec_v4` | 472064 | 79872 | 428945 | 68000 | v0.15.0 |
+| `xiao_esp32s3` | 476160 | 79872 | 432617 | 68268 | v0.15.0 |
 
 Baselines were captured from the `main` CI build of v0.15.0
 (commit `0fa0a37`, run 28237078384, 2026-06-26).
@@ -52,3 +52,8 @@ Baselines were captured from the `main` CI build of v0.15.0
 ### Notes / history
 
 - 2026-07: budgets introduced (handoff plan Task 0), baselined at v0.15.0.
+- 2026-12: ESP32-S3 RAM budgets raised 75776 -> 79872 (+4 KiB), baselines unchanged.
+  The Reticulum edge tables for `kiss auto` (`rns_edge`: 32 destination bindings, 8
+  pinned links, 16 reverse entries, about 2.3 kB) put `heltec_v4` 28 bytes and
+  `xiao_esp32s3` 656 bytes over. Compatibility work; both boards use about 23% of
+  chip RAM. The nRF52 boards stayed inside their budgets, with 2 to 3 kB left.
