@@ -901,12 +901,58 @@ static bool txq_push(const uint8_t* frame, uint16_t len) {
     return true;
 }
 
+// On-air time of a `len`-byte frame at the active PHY (Semtech LoRa formula, explicit
+// header, CRC on), in ms.
+static uint32_t lora_airtime_ms(uint16_t len) {
+    const RadioCfg& c = radio.config();
+    float tsym = (float)(1UL << c.sf) * 1000.0f / (float)c.bw_hz;                 // ms
+    int   de   = tsym > 16.0f ? 1 : 0;
+    int   num  = 8 * (int)len - 4 * (int)c.sf + 28 + 16;
+    int   den  = 4 * ((int)c.sf - 2 * de);
+    int   nsym = 8 + (num > 0 ? ((num + den - 1) / den) * (int)c.cr : 0);
+    return (uint32_t)(((float)c.preamble + 4.25f + (float)nsym) * tsym) + 1;
+}
+
+// ACK turnaround. After a frame that asks for a link ACK, the next hop needs the channel
+// to answer. Sending our next frame straight away talks over that ACK: we miss the ACK
+// and the peer, busy transmitting it, misses our frame. Every second frame of a burst
+// was lost that way, and because all the retransmits fall due together they collided in
+// the same pattern until ARQ gave up. So after an ACK_REQ frame the pump holds further
+// frames until its ACK arrives or the ACK's airtime plus a turnaround margin has passed.
+// ACKs we owe others are exempt and always go first: the peer is in the same hold.
+static bool     txq_ack_wait = false;
+static uint8_t  txq_ack_seq  = 0;
+static bool     txq_ack_air  = false;  // the ACK_REQ frame is still being sent
+static uint32_t txq_ack_t0   = 0;      // when it left the air
+static uint32_t txq_holds = 0, txq_hold_acked = 0, txq_hold_expired = 0;   // `info` counters
+static uint32_t txq_ack_hold_ms() { return lora_airtime_ms(HEADER_BYTES) * 3 / 2 + 120; }
+static void txq_ack_seen(uint8_t seq) {
+    if (txq_ack_wait && seq == txq_ack_seq) { txq_ack_wait = false; txq_hold_acked++; }
+}
+
 static void txq_pump() {
-    if (txq_count == 0 || radio.busy()) return;
-    if (radio.send(txq[txq_head].frame, txq[txq_head].len)) {
-        txq_head = (uint8_t)((txq_head + 1) % TXQ_DEPTH);
-        txq_count--;
+    if (radio.busy()) return;
+    if (txq_ack_wait) {
+        if (txq_ack_air) { txq_ack_air = false; txq_ack_t0 = millis(); }
+        else if ((uint32_t)(millis() - txq_ack_t0) >= txq_ack_hold_ms()) { txq_ack_wait = false; txq_hold_expired++; }
     }
+    if (txq_count == 0) return;
+    uint8_t k = 0; bool is_ack = false;                    // first queued link ACK, if any
+    for (; k < txq_count; k++) {
+        const TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
+        if (it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_IS_ACK)) { is_ack = true; break; }
+    }
+    if (!is_ack) { if (txq_ack_wait) return; k = 0; }
+    TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
+    if (!radio.send(it.frame, it.len)) return;
+    if (!is_ack && it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_ACK_REQ)) {
+        txq_ack_wait = true; txq_ack_air = true; txq_holds++;
+        txq_ack_seq = it.frame[offsetof(LinkHeader, link_seq)];
+    }
+    for (uint8_t j = k; j > 0; j--)                        // close the gap an out-of-order ACK left
+        txq[(txq_head + j) % TXQ_DEPTH] = txq[(txq_head + j - 1) % TXQ_DEPTH];
+    txq_head = (uint8_t)((txq_head + 1) % TXQ_DEPTH);
+    txq_count--;
 }
 
 // ARQ retransmit callback — re-enqueue the stored frame bytes verbatim.
@@ -1831,6 +1877,7 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
     // A link-layer ACK addressed to us: clear the matching pending frame, done.
     if (lh.flags & LINK_FLAG_IS_ACK) {
         arq.on_ack(lh.link_seq);
+        txq_ack_seen(lh.link_seq);
         return;                          // ACKs are hop-local, never forwarded
     }
 
@@ -2336,6 +2383,11 @@ static void print_info() {
     snprintf(l, sizeof(l), "cad %s  busy=%lu forced=%lu",
              radio.cad_enabled() ? "on" : "off",
              (unsigned long)radio.cad_busy_count(), (unsigned long)radio.cad_forced_count());
+    Serial.println(l);
+    snprintf(l, sizeof(l), "arq acked=%lu dropped=%lu pending=%u  ackhold=%lums holds=%lu acked=%lu expired=%lu",
+             (unsigned long)arq.acked_count(), (unsigned long)arq.dropped_count(), (unsigned)arq.pending_count(),
+             (unsigned long)txq_ack_hold_ms(), (unsigned long)txq_holds, (unsigned long)txq_hold_acked,
+             (unsigned long)txq_hold_expired);
     Serial.println(l);
 #ifdef AGN_VBAT_PIN
     if (batt_scale > 0.0f) {
