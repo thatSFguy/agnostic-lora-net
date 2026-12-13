@@ -940,6 +940,21 @@ static void txq_ack_seen(uint8_t seq) {
     if (txq_ack_wait && seq == txq_ack_seq) { txq_ack_wait = false; txq_hold_acked++; }
 }
 
+static uint16_t txq_air_len = 0;       // length of the frame most recently handed to the radio
+
+// ARQ retransmit timeout for a `len`-byte frame queued now, scaled to the active PHY: the
+// time to drain what is already ahead of it (each frame's airtime plus its ACK hold), its
+// own airtime, the ACK turnaround, and a margin for the 250 ms ARQ tick and CAD backoff.
+// A fixed 5 s (sized for SF11) made a single lost frame at SF7 arrive seconds after the
+// frames behind it. The random part keeps two nodes' retransmits from falling due together.
+static uint32_t arq_timeout_ms(uint16_t len) {
+    uint32_t t = lora_airtime_ms(len) + txq_ack_hold_ms() + 300 + (uint32_t)random(0, 200);
+    if (radio.busy()) t += lora_airtime_ms(txq_air_len ? txq_air_len : HEADER_BYTES);
+    for (uint8_t k = 0; k < txq_count; k++)
+        t += lora_airtime_ms(txq[(txq_head + k) % TXQ_DEPTH].len) + txq_ack_hold_ms();
+    return t;
+}
+
 static void txq_pump() {
     if (radio.busy()) return;
     if (txq_ack_wait) {
@@ -955,6 +970,7 @@ static void txq_pump() {
     if (!is_ack) { if (txq_ack_wait) return; k = 0; }
     TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
     if (!radio.send(it.frame, it.len)) return;
+    txq_air_len = it.len;
     if (!is_ack && it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_ACK_REQ)) {
         txq_ack_wait = true; txq_ack_air = true; txq_holds++;
         txq_ack_seq = it.frame[offsetof(LinkHeader, link_seq)];
@@ -981,8 +997,9 @@ static void tx_unicast(uint8_t* frame, uint16_t len, node_id_t next_hop) {
         link.link_seq = seq;
         link.flags   |= LINK_FLAG_ACK_REQ;
         memcpy(frame, &link, sizeof(link));
+        uint32_t rto = arq_timeout_ms(len);                // before the push: backlog ahead of it
         txq_push(frame, len);
-        arq.track(seq, next_hop, frame, len, millis());
+        arq.track(seq, next_hop, frame, len, millis(), rto);
     } else {
         txq_push(frame, len);
     }
@@ -2418,8 +2435,10 @@ static void print_info() {
              radio.cad_enabled() ? "on" : "off",
              (unsigned long)radio.cad_busy_count(), (unsigned long)radio.cad_forced_count());
     Serial.println(l);
-    snprintf(l, sizeof(l), "arq acked=%lu dropped=%lu pending=%u  ackhold=%lums holds=%lu acked=%lu expired=%lu",
+    snprintf(l, sizeof(l), "arq acked=%lu dropped=%lu pending=%u rto=%lu-%lums  ackhold=%lums holds=%lu acked=%lu expired=%lu",
              (unsigned long)arq.acked_count(), (unsigned long)arq.dropped_count(), (unsigned)arq.pending_count(),
+             (unsigned long)(lora_airtime_ms(HEADER_BYTES) + txq_ack_hold_ms() + 300),
+             (unsigned long)(lora_airtime_ms(255) + txq_ack_hold_ms() + 500),
              (unsigned long)txq_ack_hold_ms(), (unsigned long)txq_holds, (unsigned long)txq_hold_acked,
              (unsigned long)txq_hold_expired);
     Serial.println(l);

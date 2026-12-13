@@ -93,10 +93,16 @@ into the node, once.
      ACK-requesting frame until its ACK arrives or the ACK's airtime plus a margin passes
      (about 0.4 s at the default PHY); ACKs owed to others go first.
 
-   Still open: about one frame in twelve sent right behind an ACK is lost on its first
-   try. ARQ recovers it, but only after its 5 s timeout (sized for SF11), which delivers
-   packets out of order; RNS drops link data that overtakes the link's RTT packet. Scaling
-   the ARQ timeout to the active PHY is the likely fix. Fan-out currently goes to up to 4
+   - **ARQ timeout scaled to the PHY.** About one frame in nine was still lost on its
+     first try, and the fixed 5 s timeout (sized for SF11) recovered it so late that
+     later packets overtook it; RNS drops link data that overtakes the link's RTT packet.
+     The timeout is now the frame's airtime, the ACK hold, the queue backlog and a
+     randomized margin: about 0.9 s for a short frame and 1.7 s for a full one at the
+     default PHY. The link test that failed before then passed 6 runs of 6.
+
+   Still open: the first-try loss itself (7 of about 60 frames per node in that test,
+   all recovered by retransmit) is unexplained. With 5 retries at the shorter timeout a
+   node now gives up on a silent neighbour after about 6 s, not 30 s. Fan-out currently goes to up to 4
    nodes from the routing table with no budget (item 4), and packets to an unknown
    destination are dropped, not buffered.
 3. **Apply the §8.2 rules itself:** unicast to the learned node when the destination is

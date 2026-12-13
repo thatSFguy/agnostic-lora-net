@@ -20,7 +20,8 @@ constexpr uint8_t  ARQ_MAX_PENDING = 4;     // frames awaiting ACK at once
 constexpr uint8_t  ARQ_MAX_RETRIES = 5;     // retransmits before giving up
 // Wait per try. Must exceed a full frame's airtime + the ACK round-trip: at
 // SF11/BW250 a max (~200 B) frame is ~2 s on air, so a sub-second timeout would
-// retransmit before the first TX even finished. 5 s leaves margin.
+// retransmit before the first TX even finished. 5 s leaves margin. This is only the
+// default: the firmware passes track() a timeout computed from the active PHY.
 constexpr uint32_t ARQ_TIMEOUT_MS  = 5000;
 constexpr uint16_t ARQ_FRAME_MAX   = 255;   // the radio's hard frame cap — an ARQ slot must hold
                                             // ANY unicast frame. 200 was sized for a v1 SAR
