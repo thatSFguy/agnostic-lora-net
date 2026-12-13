@@ -32,6 +32,22 @@ static void test_detect() {
     TEST_ASSERT_EQUAL_UINT8(0, rep.len);
 }
 
+// A detect or a leave ends the previous host session: radio state back to off, so the
+// firmware holds received packets until the new host has finished its handshake.
+static void test_detect_and_leave_reset_radio_state() {
+    RNodeResponder r; RNodeReply rep;
+    uint8_t on = 1, q = RN_DETECT_REQ;
+    run(r, rep, RN_CMD_RADIO_STATE, &on, 1);
+    TEST_ASSERT_EQUAL_UINT8(1, r.state());
+    run(r, rep, RN_CMD_DETECT, &q, 1);
+    TEST_ASSERT_EQUAL_UINT8(0, r.state());
+    run(r, rep, RN_CMD_RADIO_STATE, &on, 1);
+    TEST_ASSERT_EQUAL(RNodeResponder::HANDLED, run(r, rep, 0x0A));
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+    TEST_ASSERT_EQUAL_UINT8(0, r.state());
+}
+
+
 static void test_fw_platform_mcu() {
     RNodeResponder r; RNodeReply rep; uint8_t z = 0;
     run(r, rep, RN_CMD_FW_VERSION, &z, 1);
@@ -128,7 +144,7 @@ static void test_rns_startup_stream() {
 
 int main() {
     UNITY_BEGIN();
-    RUN_TEST(test_detect); RUN_TEST(test_fw_platform_mcu); RUN_TEST(test_param_echo);
+    RUN_TEST(test_detect); RUN_TEST(test_detect_and_leave_reset_radio_state); RUN_TEST(test_fw_platform_mcu); RUN_TEST(test_param_echo);
     RUN_TEST(test_radio_state); RUN_TEST(test_data_passthrough);
     RUN_TEST(test_unknown_and_ignored); RUN_TEST(test_malformed); RUN_TEST(test_rns_startup_stream);
     return UNITY_END();

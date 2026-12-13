@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+# One role of a Reticulum LINK test (companion to rns_echo.py, which only covers a single
+# packet + proof). The server accepts links and echoes every link packet back. The client
+# waits for a path, establishes a link, sends a small and a full-size packet over it and
+# reports whether both came back — exercising LINKREQUEST / LRPROOF / link DATA routing
+# (the node's link pinning in `kiss auto`).
+import RNS, sys, time, argparse
+
+APP = "agnlora"; ASPECT = "link"
+
+def server(configdir):
+    RNS.Reticulum(configdir)
+    dest = RNS.Destination(RNS.Identity(), RNS.Destination.IN, RNS.Destination.SINGLE, APP, ASPECT)
+    def established(link):
+        RNS.log("link established (server side)")
+        link.set_packet_callback(lambda data, packet: (RNS.log("echoing %d B" % len(data)),
+                                                       RNS.Packet(link, data).send()))
+    dest.set_link_established_callback(established)
+    print("DESTHASH " + dest.hash.hex(), flush=True)
+    while True:
+        dest.announce(); RNS.log("announce sent"); time.sleep(45)
+
+def client(configdir, desthash_hex, settle=0.0):
+    RNS.Reticulum(configdir)
+    dh = bytes.fromhex(desthash_hex)
+    t0 = time.time()
+    while not RNS.Transport.has_path(dh):
+        if time.time() - t0 > 120: print("RESULT no-path", flush=True); sys.exit(1)
+        RNS.Transport.request_path(dh); time.sleep(3)
+    print(f"path established in {time.time()-t0:.0f}s", flush=True)
+    dest = RNS.Destination(RNS.Identity.recall(dh), RNS.Destination.OUT, RNS.Destination.SINGLE, APP, ASPECT)
+    got = []
+    t1 = time.time()
+    link = RNS.Link(dest)
+    link.set_packet_callback(lambda data, packet: got.append(data))
+    while link.status != RNS.Link.ACTIVE:
+        if link.status == RNS.Link.CLOSED or time.time() - t1 > 90:
+            print("RESULT link-failed", flush=True); sys.exit(1)
+        time.sleep(0.1)
+    print(f"link active in {time.time()-t1:.1f}s", flush=True)
+    ok = True
+    time.sleep(settle)
+    for n in (16, min(380, RNS.Link.MDU), 17):
+        payload = bytes((i * 7 + n) & 0xFF for i in range(n)); t2 = time.time()
+        RNS.Packet(link, payload).send()
+        while payload not in got and time.time() - t2 < 25: time.sleep(0.1)
+        if payload in got: print(f"link echo {n} B ok in {time.time()-t2:.1f}s", flush=True)
+        else: print(f"link echo {n} B MISSING", flush=True); ok = False
+    link.teardown(); time.sleep(2)
+    print("RESULT " + ("link-ok" if ok else "link-data-lost"), flush=True); sys.exit(0 if ok else 1)
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--role", required=True, choices=["server", "client"])
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--dest")
+    ap.add_argument("--settle", type=float, default=0.0, help="seconds to wait after link-up before sending")
+    a = ap.parse_args()
+    server(a.config) if a.role == "server" else client(a.config, a.dest, a.settle)

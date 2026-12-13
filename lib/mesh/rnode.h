@@ -64,7 +64,10 @@ public:
         case RN_CMD_DATA:
             return n ? DATA : HANDLED;
         case RN_CMD_DETECT:
-            if (n >= 1 && p[0] == RN_DETECT_REQ) put1(reply, RN_DETECT_RESP);
+            // A detect starts a new host session: the radio is off until the host turns
+            // it on again (as on a real RNode), so the caller holds received packets
+            // back until the handshake is over.
+            if (n >= 1 && p[0] == RN_DETECT_REQ) { state_ = 0; put1(reply, RN_DETECT_RESP); }
             return HANDLED;
         case RN_CMD_FW_VERSION:
             reply->data[0] = RN_FW_MAJ; reply->data[1] = RN_FW_MIN; reply->len = 2;
@@ -85,7 +88,8 @@ public:
         // Known RNode commands we accept and ignore. Listed so the low-nibble-0
         // ones (0x30 blink, 0x40 random, 0x90 error, ...) are not mistaken for
         // KISS port-N data by the caller.
-        case 0x07: case 0x0A: case 0x0F:
+        case 0x0A: state_ = 0; return HANDLED;      // LEAVE: host is going away
+        case 0x07: case 0x0F:
         case 0x21: case 0x22: case 0x23: case 0x24: case 0x25: case 0x26:
         case 0x27: case 0x28: case 0x29:
         case 0x30: case 0x40: case 0x41: case 0x42: case 0x43: case 0x46:

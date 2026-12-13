@@ -25,6 +25,7 @@
 #include "telemetry.h"
 #include "kiss.h"
 #include "rnode.h"
+#include "rns_edge.h"
 #include "control.h"
 #include "sar.h"
 #include "locator_dir.h"
@@ -163,6 +164,14 @@ static mesh::RNodeResponder rnode(mesh::RN_PLATFORM_ESP32, mesh::RN_MCU_ESP32);
 #else
 static mesh::RNodeResponder rnode;
 #endif
+// `kiss auto`: no pinned destination (kiss_dst stays zero). The node reads each RNS
+// packet's header and routes it itself (lib/mesh/rns_edge.h): unicast to the node a
+// destination was learned from, link traffic pinned to the LINKREQUEST's node, proofs
+// back along the reverse route. Announces and PLAIN packets fan out by unicast to the
+// nodes in the routing table, capped at RNS_FANOUT_MAX and with no airtime budget yet.
+static mesh::RnsEdge  rns_edge;
+static const uint8_t  RNS_FANOUT_MAX = 4;
+static inline bool kiss_auto() { return kiss_mode && kiss_dst.is_zero(); }
 static const char     KISS_PATH[]  = "/agn_kiss.cfg";
 static const uint32_t KISS_MAGIC   = 0x534B4741;   // "AGKS"
 struct __attribute__((packed)) KissStore { uint32_t magic; node_id_t dst; uint8_t enabled; };
@@ -304,11 +313,12 @@ static void kiss_cfg_load() {
     f.close();
     if (n == (int)sizeof(rec) && rec.magic == KISS_MAGIC) {
         kiss_dst = rec.dst;
-        kiss_mode = rec.enabled && !rec.dst.is_zero();
+        if (rec.enabled == 2) { kiss_dst = node_id_t{}; kiss_mode = true; }   // kiss auto
+        else kiss_mode = rec.enabled && !rec.dst.is_zero();
     }
 }
 static void kiss_cfg_save() {
-    KissStore want; want.magic = KISS_MAGIC; want.dst = kiss_dst; want.enabled = kiss_mode ? 1 : 0;
+    KissStore want; want.magic = KISS_MAGIC; want.dst = kiss_dst; want.enabled = kiss_mode ? (kiss_dst.is_zero() ? 2 : 1) : 0;
     InternalFS.remove(KISS_PATH);
     File f(InternalFS);
     if (f.open(KISS_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
@@ -2155,6 +2165,16 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
     bool usb_leg = true;
 #endif
     if (kiss_mode && usb_leg) {
+        // kiss auto: learn from the packet before the host sees it (its reply may need
+        // the route); a loopback of our own frame is not delivered.
+        if (kiss_dst.is_zero()) {
+            if (!rns_edge.from_mesh(src, payload, plen, millis())) return;
+            // An RNode delivers nothing until the host has turned the radio on. Without
+            // this a packet handed over before or during RNS's start-up handshake stalls
+            // its reader past the 0.2 s detect window and the interface never comes up.
+            // DTR down = no host: do not leave frames in the USB FIFO for the next one.
+            if (rnode.state() != 1 || !(bool)usb_serial) return;
+        }
         // KISS has no addressing: the source id is dropped (RNS packets are
         // self-describing; KISS peers are point-to-point by construction).
         static uint8_t kf[2 * mesh::KISS_MAX_FRAME + 3];   // worst-case escaping
@@ -2169,6 +2189,20 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
     memcpy(f + 2, &src, alen);
     memcpy(f + 2 + alen, payload, plen);
     hdlc_write(f, (uint16_t)(2 + alen + plen));
+}
+
+// kiss auto: route one RNS packet from the host by its own header.
+static void rns_host_send(const uint8_t* p, uint16_t n) {
+    mesh::RnsDecision d = rns_edge.from_host(p, n, millis());
+    if (d.action == mesh::RNS_UNICAST) { tunnel_send(d.node, p, n); return; }
+    if (d.action != mesh::RNS_FANOUT || !router) return;    // DROP / NO_ROUTE: nowhere to send
+    const mesh::RoutingTable& rt = router->routes();
+    uint8_t sent = 0;
+    for (uint8_t i = 0; i < mesh::MAX_ROUTES && sent < RNS_FANOUT_MAX; i++) {
+        const mesh::Route* r = rt.at(i);
+        if (!r->used || r->dst == my_id) continue;
+        tunnel_send(r->dst, p, n); sent++;
+    }
 }
 
 // Handle a frame from the host: [addr_type][addr_len][addr][payload] -> send into the mesh.
@@ -2723,14 +2757,34 @@ static void handle_command(char* line) {
             send_loc_flood(blob, n, DEFAULT_TTL, PKT_CONTROL);
             Serial.println("[ctrl] command flooded");
         }
-    } else if (!strcmp(cmd, "kiss")) {         // kiss <node8hex> | kiss off — USB KISS TNC mode
+    } else if (!strcmp(cmd, "rns")) {          // rns — what `kiss auto` has learned
+        static mesh::RnsBindingView bv[mesh::RNS_BINDINGS_CAP];     // static: 1.1 kB, off the stack
+        uint32_t now = millis();
+        uint16_t nb = rns_edge.dump_bindings(bv, mesh::RNS_BINDINGS_CAP, now);
+        char l[112];
+        snprintf(l, sizeof(l), "[rns] mode=%s bindings=%u local=%u links=%u reverse=%u",
+                 kiss_auto() ? "auto" : "off", (unsigned)nb, (unsigned)rns_edge.local_count(),
+                 (unsigned)rns_edge.link_count(now), (unsigned)rns_edge.reverse_count(now));
+        Serial.println(l);
+        for (uint16_t i = 0; i < nb; i++) {
+            char dh[33], nh[33];
+            for (uint8_t k = 0; k < 16; k++) snprintf(dh + 2 * k, 3, "%02X", bv[i].dest[k]);
+            nid_hex(bv[i].node, nh);
+            snprintf(l, sizeof(l), "  dest %s -> %s ttl=%lus", dh, nh, (unsigned long)bv[i].ttl_s);
+            Serial.println(l);
+        }
+    } else if (!strcmp(cmd, "kiss")) {         // kiss <node8hex> | kiss auto | kiss off — USB KISS TNC mode
         char* a = strtok(nullptr, " ");
         if (a && !strcmp(a, "off")) {
             kiss_mode = false; kiss_cfg_save();
             Serial.println("KISS off (persisted)");
+        } else if (a && !strcmp(a, "auto")) {
+            kiss_dst = node_id_t{}; kiss_mode = true; rns_edge.clear(); kiss_cfg_save();
+            Serial.println("KISS ON (persisted): USB is now an RNode, RNS packets routed by destination.");
+            Serial.println("Exit: KISS cmd 0xFF (runtime), or `kiss off` over BLE console. `rns` shows what was learned.");
         } else if (a) {
             node_id_t d = parse_id(a);
-            if (d.is_zero()) { Serial.println("usage: kiss <dest node id, 8 hex> | kiss off"); return; }
+            if (d.is_zero()) { Serial.println("usage: kiss <dest node id> | kiss auto | kiss off"); return; }
             kiss_dst = d; kiss_mode = true; kiss_cfg_save();
             char l[96]; char dsthx[33]; nid_hex(kiss_dst, dsthx);
             snprintf(l, sizeof(l), "KISS ON (persisted): USB is now a TNC, data -> %s.",
@@ -2740,7 +2794,7 @@ static void handle_command(char* line) {
         } else {
             char l[80]; char dsthx[33]; nid_hex(kiss_dst, dsthx);
             snprintf(l, sizeof(l), "kiss %s dst=%s", kiss_mode ? "on" : "off",
-                     dsthx);
+                     kiss_auto() ? "auto" : dsthx);
             Serial.println(l);
         }
     } else if (!strcmp(cmd, "status")) {       // status <node8hex> — on-demand remote telemetry
@@ -2914,7 +2968,10 @@ static void poll_console() {
                     // KISS ports); other low-nibble-0 cmds keep the plain-KISS data meaning.
                     if (res == mesh::RNodeResponder::DATA ||
                         (res == mesh::RNodeResponder::UNKNOWN && (cmd & 0x0F) == mesh::KISS_CMD_DATA && kiss_rx.len() > 1))
-                        tunnel_send(kiss_dst, kiss_rx.frame() + 1, (uint16_t)(kiss_rx.len() - 1));
+                    {
+                        const uint8_t* kp = kiss_rx.frame() + 1; uint16_t kn = (uint16_t)(kiss_rx.len() - 1);
+                        if (kiss_dst.is_zero()) rns_host_send(kp, kn); else tunnel_send(kiss_dst, kp, kn);
+                    }
                 }   // other commands (TXDELAY etc.) accepted and ignored, per KISS
             }
             continue;
@@ -3010,6 +3067,7 @@ void setup() {
     randomSeed(nid_fold(my_id));
     static mesh::Router router_inst(my_id);   // static storage, no heap
     router = &router_inst;
+    rns_edge.init(my_id);
     static mesh::Forwarder fwd_inst(my_id, router_inst);
     forwarder = &fwd_inst;
 
