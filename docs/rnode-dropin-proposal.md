@@ -50,8 +50,12 @@ into the node, once.
    it, reads firmware version, platform and MCU, validates the echoed radio settings and
    brings the interface online. The first run showed the KISS decoder dropping every
    second frame of RNS's detect sequence (frames separated by a single FEND); fixed in
-   `lib/mesh/kiss.h` and confirmed on the board. No packet has yet crossed the mesh this
-   way. USB console
+   `lib/mesh/kiss.h` and confirmed on the board. A second fault surfaced with two nodes:
+   in KISS mode received mesh data was never handed to the USB host (only `tunnel` mode
+   and BLE counted as a host bridge), so a KISS host could send but not receive. With that
+   fixed, two Pro Micros one hop apart, each behind a stock RNodeInterface, carried an RNS
+   announce, a path and a proven packet (path in 3 s, probe delivered and proved in 2 s on
+   the first attempt, at 906.625 MHz / BW 62.5 / SF7). Multi-hop is untested. USB console
    text is silenced while in KISS mode, because RNS reads any text that follows a command
    reply as a new command; the boot banner still prints before the gate engages.
 2. **Read just enough of a Reticulum packet to route it.** Header flags, destination hash,

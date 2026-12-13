@@ -423,7 +423,9 @@ static inline bool host_tunnel_active() {
 #ifdef AGN_BLE
     if (ble_connected) return true;
 #endif
-    return tunnel_mode;
+    // KISS mode counts: without it a KISS/RNode host could send but never received
+    // (inbound data fell through to the text "[RX] DATA delivered" print instead).
+    return tunnel_mode || kiss_mode;
 }
 
 // Scheduled reboot (board-agnostic — used by remote CTRL_BLE-on and CTRL_RETUNE, neither of which
