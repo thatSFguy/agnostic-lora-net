@@ -24,6 +24,7 @@
 #include "link_arq.h"
 #include "telemetry.h"
 #include "kiss.h"
+#include "rnode.h"
 #include "control.h"
 #include "sar.h"
 #include "locator_dir.h"
@@ -68,7 +69,12 @@ public:
     // Chunk through the 256-byte FIFO so frames bigger than it still go out whole to a
     // draining host; if the FIFO stays full ~20 ms the host is stalled -> latch and drop
     // everything (cheaply) until it drains again. Claim n so callers never retry-loop.
-    size_t write(const uint8_t* b, size_t n) override {
+    size_t write(const uint8_t* b, size_t n) override { return quiet ? n : write_raw(b, n); }
+    // KISS/RNode mode sets `quiet`: console text is dropped so only KISS frames (sent
+    // with write_raw) reach the host. RNS's RNodeInterface parses any bytes that follow
+    // a command reply as a new command, so a stray log line could corrupt its state.
+    bool quiet = false;
+    size_t write_raw(const uint8_t* b, size_t n) {
         size_t sent = 0; uint32_t stall0 = 0;
         if (stalled) {
             if (Serial.availableForWrite() < 64) return n;     // still backed up -> drop fast
@@ -143,12 +149,20 @@ static bool      tunnel_mode = false;
 static bool      trace_beacons = true;
 // KISS TNC mode (lib/mesh/kiss.h): the USB console speaks standard KISS framing so
 // stock packet software (Reticulum KISSInterface, etc.) can use the node as a plain
+// TNC. USB console text is silenced while in KISS mode (NonBlockingUSB::quiet).
 // TNC. KISS carries no destination, so data frames are pinned to kiss_dst
 // (`kiss <node8hex>`, persisted — the node boots straight into TNC mode). BLE keeps
 // the normal console/tunnel, so a KISS node stays manageable over BLE.
 static bool      kiss_mode = false;
 static node_id_t kiss_dst  = {};
 static mesh::KissDecoder kiss_rx;
+// RNode host protocol on the same USB KISS link (lib/mesh/rnode.h): answers rnsd's
+// RNodeInterface handshake; radio parameters are echoed shadows, never applied.
+#if defined(ESP32)
+static mesh::RNodeResponder rnode(mesh::RN_PLATFORM_ESP32, mesh::RN_MCU_ESP32);
+#else
+static mesh::RNodeResponder rnode;
+#endif
 static const char     KISS_PATH[]  = "/agn_kiss.cfg";
 static const uint32_t KISS_MAGIC   = 0x534B4741;   // "AGKS"
 struct __attribute__((packed)) KissStore { uint32_t magic; node_id_t dst; uint8_t enabled; };
@@ -2096,7 +2110,7 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
         // self-describing; KISS peers are point-to-point by construction).
         static uint8_t kf[2 * mesh::KISS_MAX_FRAME + 3];   // worst-case escaping
         uint16_t kn = mesh::kiss_encode(mesh::KISS_CMD_DATA, payload, plen, kf, sizeof(kf));
-        if (kn) Serial.write(kf, kn);
+        if (kn) usb_serial.write_raw(kf, kn);
         return;
     }
     const uint8_t alen = (uint8_t)sizeof(node_id_t);
@@ -2819,6 +2833,10 @@ static void poll_console() {
     static uint16_t flen = 0;
     static bool     in_frame = false, esc = false;
 
+    // Synced here, not where kiss_mode is set, so the `kiss <id>` command's own
+    // confirmation still prints before the USB console goes silent.
+    usb_serial.quiet = kiss_mode;
+
     while (Serial.available()) {
         uint8_t c = (uint8_t)Serial.read();
 
@@ -2829,10 +2847,20 @@ static void poll_console() {
             if (kiss_rx.feed(c)) {
                 uint8_t cmd = kiss_rx.frame()[0];
                 if (cmd == mesh::KISS_CMD_RETURN) {
-                    kiss_mode = false;
+                    kiss_mode = false; usb_serial.quiet = false;
                     Serial.println("KISS: returned to console (persisted setting unchanged)");
-                } else if ((cmd & 0x0F) == mesh::KISS_CMD_DATA && kiss_rx.len() > 1) {
-                    tunnel_send(kiss_dst, kiss_rx.frame() + 1, (uint16_t)(kiss_rx.len() - 1));
+                } else {
+                    mesh::RNodeReply rr;
+                    mesh::RNodeResponder::Result res = rnode.handle(kiss_rx.frame(), kiss_rx.len(), &rr);
+                    if (rr.len) {
+                        uint8_t rf[16]; uint16_t rn = mesh::kiss_encode(rr.cmd, rr.data, rr.len, rf, sizeof(rf));
+                        if (rn) usb_serial.write_raw(rf, rn);
+                    }
+                    // RNode data is cmd 0x00 only (0x30/0x40/0x50/0x90 are RNode commands, not
+                    // KISS ports); other low-nibble-0 cmds keep the plain-KISS data meaning.
+                    if (res == mesh::RNodeResponder::DATA ||
+                        (res == mesh::RNodeResponder::UNKNOWN && (cmd & 0x0F) == mesh::KISS_CMD_DATA && kiss_rx.len() > 1))
+                        tunnel_send(kiss_dst, kiss_rx.frame() + 1, (uint16_t)(kiss_rx.len() - 1));
                 }   // other commands (TXDELAY etc.) accepted and ignored, per KISS
             }
             continue;

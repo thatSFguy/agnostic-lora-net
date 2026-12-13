@@ -51,6 +51,18 @@ static void test_back_to_back_frames_share_fend() {
     TEST_ASSERT_EQUAL_UINT8('B', frames[1][1]);
 }
 
+static void test_single_fend_between_frames() {
+    // RNS's RNodeInterface.detect() separates frames with ONE FEND.
+    const uint8_t stream[] = { 0xC0, 0x08, 0x73, 0xC0, 0x50, 0x00, 0xC0, 0x48, 0x00, 0xC0, 0x49, 0x00, 0xC0 };
+    KissDecoder d;
+    uint8_t frames[5][KISS_MAX_FRAME]; uint16_t lens[5];
+    TEST_ASSERT_EQUAL_INT(4, pump(d, stream, sizeof(stream), frames, lens, 5));
+    TEST_ASSERT_EQUAL_UINT8(0x08, frames[0][0]);
+    TEST_ASSERT_EQUAL_UINT8(0x50, frames[1][0]);
+    TEST_ASSERT_EQUAL_UINT8(0x48, frames[2][0]);
+    TEST_ASSERT_EQUAL_UINT8(0x49, frames[3][0]);
+}
+
 static void test_garbage_between_frames_ignored() {
     uint8_t enc[16];
     uint16_t n = kiss_encode(0x00, (const uint8_t*)"ok", 2, enc, sizeof(enc));
@@ -109,6 +121,7 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_roundtrip_with_escapes);
     RUN_TEST(test_back_to_back_frames_share_fend);
+    RUN_TEST(test_single_fend_between_frames);
     RUN_TEST(test_garbage_between_frames_ignored);
     RUN_TEST(test_exit_command);
     RUN_TEST(test_encode_cap_too_small);

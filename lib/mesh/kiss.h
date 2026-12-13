@@ -49,13 +49,19 @@ inline uint16_t kiss_encode(uint8_t cmd, const uint8_t* in, uint16_t len,
 
 // Streaming decoder: feed bytes; returns true when a complete frame (cmd +
 // payload) is ready in frame()/len(). Bytes outside FEND framing are ignored
-// (console text can interleave without confusing it). Oversize frames are
+// (text before the first FEND is ignored; text after a frame is taken as the
+// start of the next one and surfaces as a junk frame at the following FEND, so
+// the host must not mix text into a KISS stream). Oversize frames are
 // discarded whole.
 class KissDecoder {
 public:
     bool feed(uint8_t b) {
         if (b == KISS_FEND) {
-            if (in_ && n_ > 0) { ready_ = n_; in_ = false; n_ = 0; esc_ = false; return true; }
+            // FEND is a delimiter, not a bracket: the FEND that closes one frame also
+            // opens the next. RNS's RNodeInterface sends its detect sequence that way
+            // (FEND detect FEND fw-version FEND platform FEND mcu FEND); closing here
+            // dropped every second frame. frame()/len() stay valid until the next feed().
+            if (in_ && n_ > 0) { ready_ = n_; n_ = 0; esc_ = false; return true; }
             in_ = true; n_ = 0; esc_ = false;     // open (or empty re-sync) frame
             return false;
         }

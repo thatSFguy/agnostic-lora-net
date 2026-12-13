@@ -1,0 +1,135 @@
+// Host unit tests for the RNode host-protocol responder (lib/mesh/rnode.h).
+//
+//   pio test -e native
+
+#include <unity.h>
+#include <string.h>
+#include "kiss.h"
+#include "rnode.h"
+
+using namespace mesh;
+
+static RNodeResponder::Result run(RNodeResponder& r, RNodeReply& rep, uint8_t cmd,
+                                  const uint8_t* pl = nullptr, uint16_t n = 0) {
+    uint8_t f[16]; f[0] = cmd; if (n) memcpy(f + 1, pl, n);
+    return r.handle(f, (uint16_t)(n + 1), &rep);
+}
+
+void setUp() {}
+void tearDown() {}
+
+static void test_detect() {
+    RNodeResponder r; RNodeReply rep;
+    uint8_t q = RN_DETECT_REQ;
+    TEST_ASSERT_EQUAL(RNodeResponder::HANDLED, run(r, rep, RN_CMD_DETECT, &q, 1));
+    TEST_ASSERT_EQUAL_UINT8(RN_CMD_DETECT, rep.cmd);
+    TEST_ASSERT_EQUAL_UINT8(1, rep.len);
+    TEST_ASSERT_EQUAL_UINT8(RN_DETECT_RESP, rep.data[0]);
+    uint8_t bad = 0x00;                       // wrong magic: no reply
+    run(r, rep, RN_CMD_DETECT, &bad, 1);
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+    run(r, rep, RN_CMD_DETECT);               // no payload: no reply
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+}
+
+static void test_fw_platform_mcu() {
+    RNodeResponder r; RNodeReply rep; uint8_t z = 0;
+    run(r, rep, RN_CMD_FW_VERSION, &z, 1);
+    TEST_ASSERT_EQUAL_UINT8(2, rep.len);
+    TEST_ASSERT_TRUE(rep.data[0] > 1 || (rep.data[0] == 1 && rep.data[1] >= 52));  // RNS minimum
+    run(r, rep, RN_CMD_PLATFORM, &z, 1);
+    TEST_ASSERT_EQUAL_UINT8(RN_PLATFORM_NRF52, rep.data[0]);
+    run(r, rep, RN_CMD_MCU, &z, 1);
+    TEST_ASSERT_EQUAL_UINT8(RN_MCU_NRF52, rep.data[0]);
+    RNodeResponder e(RN_PLATFORM_ESP32, RN_MCU_ESP32);
+    run(e, rep, RN_CMD_PLATFORM, &z, 1);
+    TEST_ASSERT_EQUAL_UINT8(RN_PLATFORM_ESP32, rep.data[0]);
+}
+
+static void test_param_echo() {
+    RNodeResponder r; RNodeReply rep;
+    uint8_t f[4] = { 0x36, 0xC0, 0xC0, 0xC0 };       // 918.? MHz-ish, bytes incl. FEND values
+    run(r, rep, RN_CMD_FREQUENCY, f, 4);
+    TEST_ASSERT_EQUAL_UINT8(4, rep.len);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(f, rep.data, 4);
+    TEST_ASSERT_EQUAL_UINT32(0x36C0C0C0u, r.freq());
+    uint8_t bw[4] = { 0x00, 0x03, 0xD0, 0x90 };      // 250000
+    run(r, rep, RN_CMD_BANDWIDTH, bw, 4);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(bw, rep.data, 4);
+    TEST_ASSERT_EQUAL_UINT32(250000u, r.bw());
+    uint8_t v = 17;
+    run(r, rep, RN_CMD_TXPOWER, &v, 1); TEST_ASSERT_EQUAL_UINT8(17, rep.data[0]); TEST_ASSERT_EQUAL_UINT8(1, rep.len);
+    v = 9;
+    run(r, rep, RN_CMD_SF, &v, 1);      TEST_ASSERT_EQUAL_UINT8(9, rep.data[0]);  TEST_ASSERT_EQUAL_UINT8(9, r.sf());
+    v = 5;
+    run(r, rep, RN_CMD_CR, &v, 1);      TEST_ASSERT_EQUAL_UINT8(5, rep.data[0]);  TEST_ASSERT_EQUAL_UINT8(5, r.cr());
+    uint8_t al[2] = { 0x03, 0xE8 };
+    run(r, rep, RN_CMD_ST_ALOCK, al, 2); TEST_ASSERT_EQUAL_UINT8_ARRAY(al, rep.data, 2); TEST_ASSERT_EQUAL_UINT8(2, rep.len);
+    run(r, rep, RN_CMD_LT_ALOCK, al, 2); TEST_ASSERT_EQUAL_UINT8_ARRAY(al, rep.data, 2);
+}
+
+static void test_radio_state() {
+    RNodeResponder r; RNodeReply rep; uint8_t v = 1;
+    run(r, rep, RN_CMD_RADIO_STATE, &v, 1);
+    TEST_ASSERT_EQUAL_UINT8(1, rep.data[0]); TEST_ASSERT_EQUAL_UINT8(1, r.state());
+    v = 0xFF;                                         // ask: reports, does not change
+    run(r, rep, RN_CMD_RADIO_STATE, &v, 1);
+    TEST_ASSERT_EQUAL_UINT8(1, rep.data[0]); TEST_ASSERT_EQUAL_UINT8(1, r.state());
+    v = 0;
+    run(r, rep, RN_CMD_RADIO_STATE, &v, 1);
+    TEST_ASSERT_EQUAL_UINT8(0, rep.data[0]); TEST_ASSERT_EQUAL_UINT8(0, r.state());
+    v = 7;                                            // junk: no change, no reply
+    run(r, rep, RN_CMD_RADIO_STATE, &v, 1);
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len); TEST_ASSERT_EQUAL_UINT8(0, r.state());
+}
+
+static void test_data_passthrough() {
+    RNodeResponder r; RNodeReply rep; uint8_t pl[3] = { 1, 2, 3 };
+    TEST_ASSERT_EQUAL(RNodeResponder::DATA, run(r, rep, RN_CMD_DATA, pl, 3));
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+    TEST_ASSERT_EQUAL(RNodeResponder::HANDLED, run(r, rep, RN_CMD_DATA));   // empty data: dropped
+}
+
+static void test_unknown_and_ignored() {
+    RNodeResponder r; RNodeReply rep; uint8_t z = 0;
+    TEST_ASSERT_EQUAL(RNodeResponder::UNKNOWN, run(r, rep, 0x10, &z, 1));   // KISS port-1 data: caller's call
+    TEST_ASSERT_EQUAL(RNodeResponder::UNKNOWN, run(r, rep, 0x77, &z, 1));
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+    const uint8_t ign[] = { 0x0A, 0x0F, 0x21, 0x23, 0x24, 0x30, 0x40, 0x42, 0x43, 0x55, 0x66, 0x90 };
+    for (unsigned i = 0; i < sizeof(ign); i++) {
+        TEST_ASSERT_EQUAL(RNodeResponder::HANDLED, run(r, rep, ign[i], &z, 1));
+        TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+    }
+    TEST_ASSERT_EQUAL(RNodeResponder::UNKNOWN, r.handle(&z, 0, &rep));      // empty frame
+}
+
+static void test_malformed() {
+    RNodeResponder r; RNodeReply rep; uint8_t b[4] = { 1, 2, 3, 4 };
+    run(r, rep, RN_CMD_FREQUENCY, b, 3);              // short
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len); TEST_ASSERT_EQUAL_UINT32(0, r.freq());
+    run(r, rep, RN_CMD_BANDWIDTH);                    // none
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+    run(r, rep, RN_CMD_SF, b, 2);                     // long
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len); TEST_ASSERT_EQUAL_UINT8(0, r.sf());
+    run(r, rep, RN_CMD_ST_ALOCK, b, 1);
+    TEST_ASSERT_EQUAL_UINT8(0, rep.len);
+}
+
+// Full path: RNS's startup bytes through the KISS decoder into the responder.
+static void test_rns_startup_stream() {
+    const uint8_t in[] = { 0xC0,0x08,0x73,0xC0, 0x50,0x00,0xC0, 0x48,0x00,0xC0, 0x49,0x00,0xC0,   // detect(): single FENDs
+                           0xC0,0x01,0x36,0xDB,0xDC,0x00,0x00,0xC0 };   // freq with an escaped FEND byte
+    KissDecoder d; RNodeResponder r; RNodeReply rep; int replies = 0;
+    for (unsigned i = 0; i < sizeof(in); i++)
+        if (d.feed(in[i])) { r.handle(d.frame(), d.len(), &rep); if (rep.len) replies++; }
+    TEST_ASSERT_EQUAL(5, replies);
+    TEST_ASSERT_EQUAL_UINT32(0x36C00000u, r.freq());
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_detect); RUN_TEST(test_fw_platform_mcu); RUN_TEST(test_param_echo);
+    RUN_TEST(test_radio_state); RUN_TEST(test_data_passthrough);
+    RUN_TEST(test_unknown_and_ignored); RUN_TEST(test_malformed); RUN_TEST(test_rns_startup_stream);
+    return UNITY_END();
+}
