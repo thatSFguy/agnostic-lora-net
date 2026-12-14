@@ -276,6 +276,15 @@ since nothing is deployed: firmware built at 160 and at 168 cannot exchange frag
 packets. With it the same transfer takes about 18.5 s direct (108 B/s) and 45.6 s
 through the relay (44 B/s).
 
+**Joining.** A node used to send its first beacon a full period after boot, and two
+nodes need a beacon each way before either can address the other, so a rebooted node
+took 40 s to see its first neighbour and minutes to be usable by all of them; they also
+kept addressing it by the link alias it had given out before the restart. Now a node
+says hello 2 to 6 s after boot, a node that meets a new neighbour (or hears a hello from
+one it already lists) answers within a few seconds, at most once per quarter period, and
+the new neighbour's report goes first in that beacon. A rebooted bench node had both
+neighbours and all routes 20 s after boot.
+
 Per fragment through one relay the cost is now about 2.2 s, close to the stop-and-wait
 floor of two frames and two ACKs. The bench cannot show the hidden-node case, where the
 two ends cannot hear each other at all: there the overheard-frame rules do not apply

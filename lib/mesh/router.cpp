@@ -72,7 +72,7 @@ void Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, ui
 }
 
 void Router::build_announce(Announce& out, uint16_t rotate, uint8_t max_reports,
-                            uint8_t routes_fit) const {
+                            uint8_t routes_fit, const node_id_t* prefer) const {
     out.origin    = my_id_;
     out.n_reports = 0;
     out.n_routes  = 0;
@@ -93,6 +93,11 @@ void Router::build_announce(Announce& out, uint16_t rotate, uint8_t max_reports,
     }
     if (max_reports > MAX_NEIGHBORS) max_reports = MAX_NEIGHBORS;
     uint8_t skip = (n_nb > max_reports) ? (uint8_t)(((uint32_t)rotate * max_reports) % n_nb) : 0;
+    const Neighbor* first = prefer ? neighbors_.find(*prefer) : nullptr;
+    if (first && first->q_rx >= 0.0f && max_reports > 0) {
+        out.reports[0].id = first->id; out.reports[0].q = first->q_rx; out.reports[0].alias = first->my_alias;
+        out.n_reports = 1;
+    } else first = nullptr;
     for (uint8_t pass = 0; pass < 2; pass++) {          // from `skip` to the end, then the start
         uint8_t k = 0;
         for (uint8_t i = 0; i < MAX_NEIGHBORS && out.n_reports < max_reports; i++) {
@@ -100,7 +105,7 @@ void Router::build_announce(Announce& out, uint16_t rotate, uint8_t max_reports,
             if (!n->used || n->q_rx < 0.0f) continue;
             bool take = (pass == 0) ? (k >= skip) : (k < skip);
             k++;
-            if (!take) continue;
+            if (!take || n == first) continue;
             out.reports[out.n_reports].id    = n->id;
             out.reports[out.n_reports].q     = n->q_rx;
             out.reports[out.n_reports].alias = n->my_alias;   // tell them the alias to use for me

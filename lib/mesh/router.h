@@ -62,8 +62,16 @@ public:
     // routes start `rotate * routes_fit` places into the table (`routes_fit` = how many
     // the caller's frame has room for; 0 = no rotation). The defaults give everything in
     // table order, for callers with no size limit.
+    // `prefer`, if it names a neighbour, gets the first report slot whatever the rotation:
+    // a neighbour just met needs its report (the alias to address us by) without waiting
+    // its turn.
     void build_announce(Announce& out, uint16_t rotate = 0, uint8_t max_reports = MAX_NEIGHBORS,
-                        uint8_t routes_fit = 0) const;
+                        uint8_t routes_fit = 0, const node_id_t* prefer = nullptr) const;
+
+    // A neighbour has restarted: the alias it gave us died with its tables. Forget it, so
+    // frames to it fall back to link broadcast until its next report, instead of going
+    // out under an alias it no longer recognises.
+    void neighbor_restarted(node_id_t id) { neighbors_.set_their_alias(id, ALIAS_NONE); }
 
     // Age out dead neighbours and the routes that depended on them.
     void tick(uint32_t now_ms,

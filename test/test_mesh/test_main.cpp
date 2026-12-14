@@ -265,6 +265,15 @@ void test_announce_rotates_reports() {
     for (uint8_t i = 0; i < 6; i++) TEST_ASSERT_TRUE(seen[i]);
     Announce all; R.build_announce(all);                 // no limit: everything, as before
     TEST_ASSERT_EQUAL_UINT8(6, all.n_reports);
+
+    // A neighbour just met goes first whatever the rotation, and is not listed twice.
+    const node_id_t pref = nid_from_u32(0x205);
+    for (uint16_t rot = 0; rot < 3; rot++) {
+        Announce a; R.build_announce(a, rot, 2, 2, &pref);
+        TEST_ASSERT_EQUAL_UINT8(2, a.n_reports);
+        TEST_ASSERT_TRUE(a.reports[0].id == pref);
+        TEST_ASSERT_FALSE(a.reports[1].id == pref);
+    }
 }
 
 // The beacon itself is the route to its sender: no self-route needs to be in the announce.

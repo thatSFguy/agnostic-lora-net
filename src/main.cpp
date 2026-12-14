@@ -927,8 +927,22 @@ static node_id_t node_key_init() {
 // (which still key on full NodeId); this is the firmware-local verified set.
 static mesh::NodeTable id_table;
 
+static uint32_t last_beacon_ms = 0;
+static node_id_t beacon_prefer = {};    // a neighbour just met: its report goes in the next beacon
 static uint32_t schedule_next_beacon() {
     return millis() + beacon_period_ms() + (uint32_t)random(0, beacon_jitter_ms());
+}
+// Meeting a new neighbour brings our next beacon forward. Two nodes need a beacon each way
+// before either can address the other (link aliases, and the report that gives a link its
+// cost); on the plain schedule that took one to two periods, 40 to 90 s at 62.5 kHz/SF7.
+// The early beacon goes 1-4 s from now, never within a quarter period of our previous
+// one, so a node that keeps appearing and vanishing cannot make us talk more than that.
+static void beacon_soon(node_id_t who) {
+    beacon_prefer = who;
+    uint32_t at = millis() + 1000 + (uint32_t)random(0, 3000);
+    uint32_t floor_ms = last_beacon_ms + beacon_period_ms() / 4;
+    if (last_beacon_ms && (int32_t)(at - floor_ms) < 0) at = floor_ms + (uint32_t)random(0, 1000);
+    if ((int32_t)(next_beacon_ms - at) > 0) next_beacon_ms = at;
 }
 
 // --- Outbound TX queue -----------------------------------------------------
@@ -1194,7 +1208,9 @@ static void send_beacon() {
         if (mr > mesh::MAX_NEIGHBORS) mr = mesh::MAX_NEIGHBORS;
         uint16_t nb = router->neighbors().count(); if (nb > mr) nb = mr;
         uint8_t  rf = (uint8_t)((room - nb * mesh::ANNOUNCE_REPORT_BYTES) / mesh::ANNOUNCE_ROUTE_BYTES);
-        router->build_announce(ann, beacon_seq, (uint8_t)mr, rf);
+        router->build_announce(ann, beacon_seq, (uint8_t)mr, rf,
+                               beacon_prefer.is_zero() ? nullptr : &beacon_prefer);
+        beacon_prefer = node_id_t{};
         ann_len = mesh::announce_serialize(ann, frame + base, ann_cap);
     }
     uint16_t frame_len = base + ann_len;
@@ -1213,6 +1229,7 @@ static void send_beacon() {
             Serial.println(hdr);
         }
         beacon_seq++;
+        last_beacon_ms = millis() | 1;
     } else {
         Serial.println("[TX] queue full, beacon dropped");
     }
@@ -1969,7 +1986,14 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
             // `ann` empty if the bytes are malformed.
             ann_ok = mesh::announce_deserialize(buf + base, (uint16_t)(len - base), ann);
         }
+        bool met = router->neighbors().find(net.src) == nullptr;
+        // A beacon sent within 20 s of boot is the sender's hello after a restart. We may
+        // still list it as a neighbour, with an alias from before it restarted.
+        BeaconPayload bp; memcpy(&bp, buf + HEADER_BYTES, sizeof(bp));
+        bool hello = !met && bp.uptime_s < 20;
+        if (hello) router->neighbor_restarted(net.src);
         router->on_beacon(net.src, q, ann, millis());
+        if ((met || hello) && router->neighbors().find(net.src) != nullptr) beacon_soon(net.src);
 
         // Verify the sender's self-certifying identity ONCE (verify-once): the announce
         // body is followed by [pubkey][sig]. Confirm id == blake2b(pubkey) and the sig,
@@ -3531,7 +3555,7 @@ void setup() {
     }
     Serial.println("radio up, listening...");
     Serial.println("commands: send <hexid> <msg> | block <hexid> | unblock <hexid> | info | help");
-    next_beacon_ms = schedule_next_beacon();
+    next_beacon_ms = millis() + 2000 + (uint32_t)random(0, 4000);   // say hello soon after boot
     next_tick_ms   = millis() + TICK_PERIOD_MS;
     next_arq_ms    = millis() + ARQ_TICK_MS;
 }
