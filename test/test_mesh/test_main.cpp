@@ -220,31 +220,62 @@ static void test_legacy_neighbor_supports_nothing() {
 void setUp() {}
 void tearDown() {}
 
-// A beacon has room for only a few routes. The self-route always leads and the rest
-// rotate, so over successive beacons every route is advertised.
+// A beacon has room for only a few routes and reports. Both rotate, so over successive
+// beacons everything is advertised, and nothing is listed twice in one beacon.
 void test_announce_rotates_routes() {
     Router R(NA);
-    Announce in; in.origin = NB; in.n_reports = 0; in.caps = 0; in.n_routes = 6;
-    in.routes[0].dst = NB; in.routes[0].next_hop = NB; in.routes[0].cost = 0; in.routes[0].hops = 0;
-    for (uint8_t i = 1; i < 6; i++) {
+    Announce in; in.origin = NB; in.n_reports = 0; in.caps = 0; in.n_routes = 5;
+    for (uint8_t i = 0; i < 5; i++) {
         in.routes[i].dst = nid_from_u32(0x100 + i); in.routes[i].next_hop = NB;
         in.routes[i].cost = 16; in.routes[i].hops = 1;
     }
-    R.on_beacon(NB, 1.0f, in, 1000);          // R now has self + NB + 5 routes via NB
+    R.on_beacon(NB, 1.0f, in, 1000);          // R now has self + NB + 5 routes via NB = 7
 
     bool seen[7] = {};
-    for (uint8_t rot = 0; rot < 6; rot++) {
-        Announce a; R.build_announce(a, rot);
+    for (uint16_t rot = 0; rot < 4; rot++) {             // 2 routes fit: 4 beacons cover 7
+        Announce a; R.build_announce(a, rot, MAX_NEIGHBORS, 2);
         TEST_ASSERT_EQUAL_UINT8(7, a.n_routes);
-        TEST_ASSERT_TRUE(a.routes[0].dst == NA);                 // self first, every time
-        const node_id_t d = a.routes[1].dst;                     // the one that fits after it
-        if (d == NB) seen[0] = true;
-        for (uint8_t i = 1; i < 6; i++) if (d == nid_from_u32(0x100 + i)) seen[i] = true;
-        for (uint8_t i = 1; i < a.n_routes; i++)                 // no route listed twice
+        for (uint8_t s = 0; s < 2; s++) {                // the two that would be serialised
+            const node_id_t d = a.routes[s].dst;
+            if (d == NA) seen[5] = true;
+            if (d == NB) seen[6] = true;
+            for (uint8_t i = 0; i < 5; i++) if (d == nid_from_u32(0x100 + i)) seen[i] = true;
+        }
+        for (uint8_t i = 0; i < a.n_routes; i++)
             for (uint8_t j = (uint8_t)(i + 1); j < a.n_routes; j++)
                 TEST_ASSERT_FALSE(a.routes[i].dst == a.routes[j].dst);
     }
+    for (uint8_t i = 0; i < 7; i++) TEST_ASSERT_TRUE(seen[i]);
+}
+
+// With more neighbours than report slots, every neighbour is still reported in turn.
+void test_announce_rotates_reports() {
+    Router R(NA);
+    Announce empty; empty.n_reports = 0; empty.n_routes = 0; empty.caps = 0;
+    for (uint8_t i = 0; i < 6; i++) R.on_beacon(nid_from_u32(0x200 + i), 1.0f, empty, 1000);
+
+    bool seen[6] = {};
+    for (uint16_t rot = 0; rot < 3; rot++) {
+        Announce a; R.build_announce(a, rot, 2, 2);
+        TEST_ASSERT_EQUAL_UINT8(2, a.n_reports);
+        TEST_ASSERT_FALSE(a.reports[0].id == a.reports[1].id);
+        for (uint8_t s = 0; s < 2; s++)
+            for (uint8_t i = 0; i < 6; i++) if (a.reports[s].id == nid_from_u32(0x200 + i)) seen[i] = true;
+    }
     for (uint8_t i = 0; i < 6; i++) TEST_ASSERT_TRUE(seen[i]);
+    Announce all; R.build_announce(all);                 // no limit: everything, as before
+    TEST_ASSERT_EQUAL_UINT8(6, all.n_reports);
+}
+
+// The beacon itself is the route to its sender: no self-route needs to be in the announce.
+void test_beacon_gives_direct_route() {
+    Router R(NA);
+    Announce empty; empty.n_reports = 0; empty.n_routes = 0; empty.caps = 0;
+    R.on_beacon(NB, 1.0f, empty, 1000);
+    TEST_ASSERT_TRUE(R.next_hop(NB) == NB);
+    const Route* r = R.routes().find(NB);
+    TEST_ASSERT_NOT_NULL(r);
+    TEST_ASSERT_EQUAL_UINT8(1, r->hops);
 }
 
 int main(int, char**) {
@@ -258,5 +289,7 @@ int main(int, char**) {
     RUN_TEST(test_capability_propagation);
     RUN_TEST(test_legacy_neighbor_supports_nothing);
     RUN_TEST(test_announce_rotates_routes);
+    RUN_TEST(test_announce_rotates_reports);
+    RUN_TEST(test_beacon_gives_direct_route);
     return UNITY_END();
 }

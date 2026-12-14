@@ -820,7 +820,11 @@ static uint32_t beacon_jitter_ms()   { return beacon_period_ms() / 4; }
 // Miss ~6 beacons (incl. jitter) before declaring a neighbour dead; routes ride
 // the same horizon. At the old fixed numbers (10 s / 90 s) this is unchanged.
 static uint32_t neighbor_timeout_ms() { uint32_t t = beacon_period_ms() * 9; return t < 90000 ? 90000 : t; }
-static uint32_t route_timeout_ms()    { return neighbor_timeout_ms(); }
+// A beacon carries about two routes, in rotation, so a route learned from a neighbour is
+// refreshed once per pass through that neighbour's table, not every beacon. Three times
+// the neighbour timeout (27 beacon periods) covers a table of some 25 routes with margin
+// for lost beacons. Routes through a neighbour that goes silent still go at once, with it.
+static uint32_t route_timeout_ms()    { return neighbor_timeout_ms() * 3; }
 
 static void net_cfg_load() {
     InternalFS.begin();   // idempotent (boot-order safe — see batt_cfg_load)
@@ -1177,7 +1181,16 @@ static void send_beacon() {
                                         - (node_have_key ? mesh::ANNOUNCE_SIG_TAIL : 0));
     if (router) {
         mesh::Announce ann;
-        router->build_announce(ann, (uint8_t)beacon_seq);   // a different slice of the routes each beacon
+        // Split the room between reports and routes: always space for two routes, the
+        // rest for reports (at least one). Both lists rotate from beacon to beacon.
+        const uint16_t room = (uint16_t)(ann_cap - mesh::ANNOUNCE_HDR_BYTES - mesh::ANNOUNCE_CAPS_BYTES);
+        uint16_t mr = room > 2 * mesh::ANNOUNCE_ROUTE_BYTES
+                    ? (uint16_t)((room - 2 * mesh::ANNOUNCE_ROUTE_BYTES) / mesh::ANNOUNCE_REPORT_BYTES) : 0;
+        if (mr < 1) mr = 1;
+        if (mr > mesh::MAX_NEIGHBORS) mr = mesh::MAX_NEIGHBORS;
+        uint16_t nb = router->neighbors().count(); if (nb > mr) nb = mr;
+        uint8_t  rf = (uint8_t)((room - nb * mesh::ANNOUNCE_REPORT_BYTES) / mesh::ANNOUNCE_ROUTE_BYTES);
+        router->build_announce(ann, beacon_seq, (uint8_t)mr, rf);
         ann_len = mesh::announce_serialize(ann, frame + base, ann_cap);
     }
     uint16_t frame_len = base + ann_len;

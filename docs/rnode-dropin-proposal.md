@@ -228,9 +228,18 @@ beacon has room for the neighbour reports and about two routes, the
 same two every time, so the relay never advertised the far board. With no route a node
 sends the frame link-broadcast, which is why the end boards still reached each other
 directly. The advertised routes now rotate each beacon behind the self-route, and both
-two-hop routes appeared within 30 s. Not yet fixed: with seven or more neighbours the
-reports alone fill the beacon, and a route is refreshed only once per rotation, against
-a timeout of nine beacon periods.
+two-hop routes appeared within 30 s.
+
+The same limit was worse for a well-connected node: a signed beacon has about 110 bytes
+for reports (18 each) and routes (35 each), reports were written first, and with five
+neighbours no route fit at all, not even the node's own. Now the reports rotate too, at
+most two per signed beacon, which always leaves room for two routes; a receiver takes
+the one-hop route to a beacon's sender from the beacon itself; and routes time out
+after 27 beacon periods instead of 9, because a route is refreshed once per pass through
+the neighbour's table. Covered by host tests and the three-board bench; a neighbourhood
+of five or more has not been on hardware. What it costs: a new neighbour's link report
+and a distant route can take several beacons to appear, and a route to a node that has
+gone, two or more hops away, lingers three times as long.
 
 First numbers through the relay, all three boards within earshot of each other: a
 380-byte packet took 18 s end to end against 2.4 s direct, and Reticulum link tests

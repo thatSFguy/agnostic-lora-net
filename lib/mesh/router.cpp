@@ -56,6 +56,10 @@ void Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, ui
     //    forward and reverse paths independent.
     const float link_cost = neighbors_.tx_cost(from);
 
+    // The sender itself is one hop away. Its announce says so with a self-route, but a
+    // beacon no longer has room for every route every time, so take it from the beacon.
+    routes_.offer(from, from, link_cost, 1, now_ms);
+
     for (uint8_t i = 0; i < a.n_routes; i++) {
         const Announce::RouteAdv& adv = a.routes[i];
         if (adv.dst == my_id_)      continue;  // that's us
@@ -67,43 +71,54 @@ void Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, ui
     }
 }
 
-void Router::build_announce(Announce& out, uint8_t rotate) const {
+void Router::build_announce(Announce& out, uint16_t rotate, uint8_t max_reports,
+                            uint8_t routes_fit) const {
     out.origin    = my_id_;
     out.n_reports = 0;
     out.n_routes  = 0;
     out.caps      = NODE_CAPS;   // advertise what this firmware supports (Task 2)
 
+    // A signed beacon with 16-byte ids has about 110 bytes for reports (18 each) and
+    // routes (35 each). Written in table order, the reports of five neighbours filled it
+    // and no route was advertised at all; with fewer, the same two routes went out every
+    // time and the rest never did. So both lists rotate: at most `max_reports` reports
+    // and, after them, the routes starting `rotate * routes_fit` places in, so each beacon
+    // carries the next slice and everything gets its turn.
+
     // Report how well we hear each neighbour, so they learn their TX quality.
-    for (uint8_t i = 0; i < MAX_NEIGHBORS && out.n_reports < MAX_NEIGHBORS; i++) {
+    uint8_t n_nb = 0;
+    for (uint8_t i = 0; i < MAX_NEIGHBORS; i++) {
         const Neighbor* n = neighbors_.at(i);
-        if (!n->used || n->q_rx < 0.0f) continue;
-        out.reports[out.n_reports].id    = n->id;
-        out.reports[out.n_reports].q     = n->q_rx;
-        out.reports[out.n_reports].alias = n->my_alias;   // tell them the alias to use for me
-        out.n_reports++;
+        if (n->used && n->q_rx >= 0.0f) n_nb++;
+    }
+    if (max_reports > MAX_NEIGHBORS) max_reports = MAX_NEIGHBORS;
+    uint8_t skip = (n_nb > max_reports) ? (uint8_t)(((uint32_t)rotate * max_reports) % n_nb) : 0;
+    for (uint8_t pass = 0; pass < 2; pass++) {          // from `skip` to the end, then the start
+        uint8_t k = 0;
+        for (uint8_t i = 0; i < MAX_NEIGHBORS && out.n_reports < max_reports; i++) {
+            const Neighbor* n = neighbors_.at(i);
+            if (!n->used || n->q_rx < 0.0f) continue;
+            bool take = (pass == 0) ? (k >= skip) : (k < skip);
+            k++;
+            if (!take) continue;
+            out.reports[out.n_reports].id    = n->id;
+            out.reports[out.n_reports].q     = n->q_rx;
+            out.reports[out.n_reports].alias = n->my_alias;   // tell them the alias to use for me
+            out.n_reports++;
+        }
     }
 
-    // Advertise our routing table: the self-route (dst==me, cost 0) first, because that is
-    // what tells a neighbour it can reach us, then the others starting `rotate` places in.
-    // The serialiser keeps only as many as fit in the beacon (two or three with signed
-    // 16-byte ids), so without the rotation routes past the first slots were never
-    // advertised and multi-hop paths never formed.
-    uint8_t others = 0;
-    for (uint8_t i = 0; i < MAX_ROUTES; i++) {
-        const Route* r = routes_.at(i);
-        if (!r->used) continue;
-        if (r->dst == my_id_) {
-            out.routes[0].dst = r->dst; out.routes[0].next_hop = r->next_hop;
-            out.routes[0].cost = r->cost; out.routes[0].hops = r->hops;
-            out.n_routes = 1;
-        } else others++;
-    }
-    uint8_t skip = others ? (uint8_t)(rotate % others) : 0;
-    for (uint8_t pass = 0; pass < 2; pass++) {          // from `skip` to the end, then the start
+    // Advertise our routing table. The self-route (dst==me, cost 0) takes its turn like
+    // any other: a receiver on this firmware learns the direct route from the beacon
+    // itself (on_beacon), and older firmware still sees it once per rotation.
+    uint8_t n_rt = 0;
+    for (uint8_t i = 0; i < MAX_ROUTES; i++) if (routes_.at(i)->used) n_rt++;
+    skip = (routes_fit && n_rt > routes_fit) ? (uint8_t)(((uint32_t)rotate * routes_fit) % n_rt) : 0;
+    for (uint8_t pass = 0; pass < 2; pass++) {
         uint8_t k = 0;
         for (uint8_t i = 0; i < MAX_ROUTES && out.n_routes < MAX_ROUTES; i++) {
             const Route* r = routes_.at(i);
-            if (!r->used || r->dst == my_id_) continue;
+            if (!r->used) continue;
             bool take = (pass == 0) ? (k >= skip) : (k < skip);
             k++;
             if (!take) continue;

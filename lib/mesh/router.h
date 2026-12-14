@@ -57,10 +57,13 @@ public:
     void on_beacon(node_id_t from, float instant_q_rx, const Announce& a, uint32_t now_ms);
 
     // Produce this node's outgoing announce.
-    // `rotate` picks where the advertised routes start (after the self-route, which always
-    // goes first). A beacon only has room for a few routes, so the caller passes a value
-    // that advances each beacon and every route gets its turn.
-    void build_announce(Announce& out, uint8_t rotate = 0) const;
+    // A beacon has room for only a few reports and routes, so both lists rotate. `rotate`
+    // advances each beacon; at most `max_reports` neighbour reports are written, and the
+    // routes start `rotate * routes_fit` places into the table (`routes_fit` = how many
+    // the caller's frame has room for; 0 = no rotation). The defaults give everything in
+    // table order, for callers with no size limit.
+    void build_announce(Announce& out, uint16_t rotate = 0, uint8_t max_reports = MAX_NEIGHBORS,
+                        uint8_t routes_fit = 0) const;
 
     // Age out dead neighbours and the routes that depended on them.
     void tick(uint32_t now_ms,
