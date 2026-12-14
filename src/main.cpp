@@ -208,6 +208,7 @@ static const uint8_t TUN_ADDR_IDENTITY = 0x02;   // reserved: resolve-and-forwar
 static const uint16_t TUN_HOST_MAX     = 768;
 static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen);  // fwd decl
 static void kiss_host_write(const uint8_t* payload, uint16_t plen, bool ble = false);   // fwd decl
+static uint32_t tun_dropped = 0;        // host packets refused because the send slots were full or too big
 static void host_write(const uint8_t* d, uint16_t n);                             // fwd decl
 #ifdef AGN_BLE
 static void ble_rename();                                                         // fwd decl
@@ -455,6 +456,8 @@ static uint32_t  ble_rxb = 0, ble_txb = 0;
 // WORKING); drops = whole frames abandoned after the retry budget (client missed one
 // frame — recoverable upstream, unlike a truncation, which poisons the retry layers).
 static uint32_t  ble_tx_qfull = 0, ble_tx_drops = 0;
+static volatile uint32_t ble_rx_lost = 0;   // bytes from the central that found the receive FIFO full
+static void ble_rx_overflow_cb(uint16_t, uint16_t leftover) { ble_rx_lost += leftover; }
 // NUS-frame diagnostics (catches the classic "phone sends a frame too big for the ATT
 // MTU and doesn't chunk it" bug): completed HDLC tunnel frames seen on BLE, and the
 // largest in-progress accumulator. If a phone announce fires and `frames` does NOT
@@ -711,6 +714,7 @@ static void ble_setup() {
     Bluefruit.Security.setSecuredCallback(ble_secured_cb);             // log encryption up
     bleuart.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_ENC_WITH_MITM);  // require pairing
     bleuart.begin();
+    bleuart.setRxOverflowCallback(ble_rx_overflow_cb);
     Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
     Bluefruit.Advertising.addTxPower();
     Bluefruit.Advertising.addService(bleuart);
@@ -2629,6 +2633,7 @@ static void tunnel_send(node_id_t dst, const uint8_t* payload, uint16_t plen) {
         } else if (r == mesh::SAR_OUT_DUP) {
             snprintf(m, sizeof(m), "[tun] >%s %uB dup-drop", dsthx, (unsigned)plen);
         } else {
+            tun_dropped++;
             snprintf(m, sizeof(m), "[tun] >%s %uB DROPPED %s", dsthx, (unsigned)plen,
                      r == mesh::SAR_OUT_FULL ? "qfull" : "too-big");
         }
@@ -2884,6 +2889,12 @@ static void print_info() {
              (unsigned long)txq_ack_hold_ms(), (unsigned long)txq_holds, (unsigned long)txq_hold_acked,
              (unsigned long)txq_hold_expired, (unsigned long)txq_relay_waits, (unsigned long)txq_overheard_n);
     Serial.println(l);
+#ifdef AGN_BLE
+    snprintf(l, sizeof(l), "host ble_rx=%lu ble_frames=%lu ble_rxlost=%lu hostdrop=%lu notifydrop=%lu",
+             (unsigned long)ble_rxb, (unsigned long)ble_frames, (unsigned long)ble_rx_lost,
+             (unsigned long)tun_dropped, (unsigned long)ble_tx_drops);
+    Serial.println(l);
+#endif
     char dl[220];
     snprintf(dl, sizeof(dl), "diag resend=%lu linkdup=%lu rxerr=%lu crc=%lu hdr=%lu  cad=%lu inframe=%lu inpre=%lu waitout=%lu  ferr=%ldHz (%ld..%ld) osc=%s",
              (unsigned long)diag_resends, (unsigned long)diag_link_dups,
@@ -3451,7 +3462,12 @@ static void poll_console() {
             // (runtime only — `kiss off` clears the persisted setting).
             if (kiss_rx.feed(c)) {
                 uint8_t cmd = kiss_rx.frame()[0];
-                if (cmd == mesh::KISS_CMD_RETURN) {
+                if (cmd == 0xFE) {
+                    // Bench aid: print `info` without leaving KISS mode, so a BLE host's
+                    // session on this node is not disturbed.
+                    char c2[] = "info";
+                    usb_serial.quiet = false; console_exec(c2, &Serial); Serial.flush(); usb_serial.quiet = true;
+                } else if (cmd == mesh::KISS_CMD_RETURN) {
                     kiss_mode = false; usb_serial.quiet = false;
                     Serial.println("KISS: returned to console (persisted setting unchanged)");
                 } else {
@@ -3699,17 +3715,18 @@ static void agn_loop_once() {
                      (unsigned)batt_last_mv, (unsigned)batt_pct(batt_last_mv));
         Serial.println(hb);
 #ifdef AGN_BLE
-        static char bl[136];  // static: growing this on-stack was THE stack tipper
+        static char bl[176];  // static: growing this on-stack was THE stack tipper
         // No PIN here: the pairing PIN appears ON DEMAND only (`ble`, `blepin`) —
         // a secret has no business in 3-second telemetry that lands in every log.
         // ci = granted connection interval in 1.25ms units (24 = 30ms); qfull/drop
         // are the notify back-pressure counters (BR-11) — drop should stay 0.
-        snprintf(bl, sizeof(bl), "[ble] adv=%d connected=%d rx=%lu tx=%lu frames=%lu fmax=%u ci=%u qfull=%lu drop=%lu",
+        snprintf(bl, sizeof(bl), "[ble] adv=%d connected=%d rx=%lu tx=%lu frames=%lu fmax=%u ci=%u qfull=%lu drop=%lu rxlost=%lu hostdrop=%lu",
                  (int)ble_advertising, (int)ble_connected,
                  (unsigned long)ble_rxb, (unsigned long)ble_txb,
                  (unsigned long)ble_frames, (unsigned)ble_open_max,
                  (unsigned)ble_ci_logged,
-                 (unsigned long)ble_tx_qfull, (unsigned long)ble_tx_drops);
+                 (unsigned long)ble_tx_qfull, (unsigned long)ble_tx_drops,
+                 (unsigned long)ble_rx_lost, (unsigned long)tun_dropped);
         Serial.println(bl);   // watch this stay connected=1 through the LoRa beacons above
 #endif
 #ifdef LED_BUILTIN
