@@ -210,7 +210,7 @@ Flash and RAM use are held to a budget per board ([`docs/size-budget.md`](docs/s
 The controller is **Go** (`controller/`, standard library only) with its own tests.
 
 Not yet done or not yet measured: sleep current on a real battery, a long soak of a
-sleeping repeater, firmware update over LoRa, a per-host airtime budget.
+sleeping repeater, a per-host airtime budget, firmware update over more than one hop.
 
 ## Layout
 
@@ -300,8 +300,25 @@ A repeater has no host and is meant to be left alone on a mast.
 - **Flash wear.** Settings are written only when they change. The one routine write is
   the replay counter, once for each signed command the node accepts.
 
-There is no firmware update over LoRa yet. Until there is, a repeater needs a cable to
-update, and all nodes must run the same version.
+**Firmware update over LoRa** exists for the Pro Micro build, which has the update loader
+(the other nRF52 boards do not have the loader layout yet). A node on USB sends the image
+through the mesh with `scripts/fw_send.py`:
+
+1. A signed manifest gives the target the image size and its blake2b hash. The target
+   erases its spare slot.
+2. The image goes over in 192-byte chunks as ordinary acknowledged packets. The sender
+   asks what is missing and sends that again. A restart of the target does not lose what
+   is already stored.
+3. The target checks the hash of the whole image. Only a match can be installed.
+4. A second signed command makes it swap and restart. The new image runs on trial: it
+   must hear a verified neighbour within the trial time, or the loader puts the old
+   image back.
+
+Measured on the bench, one hop at the default radio settings: a 329 kB image in 36
+minutes (154 bytes a second), no chunk sent twice, then swap, trial and confirmation.
+A transfer fills the channel while it runs. Not tried yet: more than one hop, a sleeping
+target, and sending from the `agnctl` controller (the script is a bench tool). All
+nodes must still run the same version.
 
 ## Control plane — the `agnctl` controller
 
@@ -419,7 +436,9 @@ formal CLA. Be kind; assume good faith.
 The scope is closed, so this is **my own backlog**, not a roadmap and not a request
 queue.
 
-- **Firmware update over LoRa**, signed, for repeaters that are hard to reach. Next.
+- **Firmware update over LoRa** for the other nRF52 boards (loader layout), from the
+  controller, over several hops, and with a smaller image (compression or a difference
+  from the running one).
 - **A per-host airtime budget**, so one host cannot fill the channel. The right figure
   needs measuring first.
 - **Power**: measure sleep current on a battery, and soak a sleeping repeater for a day.

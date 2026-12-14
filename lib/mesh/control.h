@@ -43,6 +43,8 @@ enum CtrlSetKey : uint8_t {
     CTRL_SET_SLEEP   = 5,   // u8 0/1: MCU sleeps between radio events
     CTRL_SET_LOWBATT = 6,   // u16 cut-off mV | u16 resume mV; cut-off 0 = disabled
     CTRL_SET_CTRLKEY = 7,   // 32-byte Ed25519 public key that replaces the controller key
+    CTRL_SET_FW      = 8,   // firmware manifest: u32 image size | blake2b-224 of the image (28 bytes)
+    CTRL_SET_FWGO    = 9,   // install the staged image with this blake2b-224 (28 bytes), then restart
 };
 constexpr uint16_t CTRL_SET_VAL = 32;
 

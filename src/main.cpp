@@ -41,6 +41,7 @@
 // compiled in (radio config is not BLE-specific). fs_compat.h gives us the same
 // InternalFS/File surface on nRF52 (Adafruit LittleFS) and ESP32 (core LittleFS).
 #include "fs_compat.h"
+#include "fwxfer.h"
 #ifdef AGN_BLE
 #include <bluefruit.h>     // nRF52 SoftDevice BLE — Req 1 coexistence experiment
 #endif
@@ -527,8 +528,13 @@ static uint32_t  reboot_at = 0;   // millis() at which to reboot; 0 = none
 static bool      fw_heard_ann = false;   // a signed announce verified since boot (firmware trial health check)
 #ifdef AGN_FW_LOADER
 static void fw_console(char* a);   // defined with the firmware-update code below
+static void fwx_on_msg(node_id_t src, const uint8_t* pay, uint16_t plen);
+static bool fwx_manifest(const uint8_t* v);
+static bool fwx_go(const uint8_t* v);
 static void fw_boot_check();
 static void fw_tick();
+static void fwx_boot();
+static void fwx_tick();
 #endif
 static void node_reboot() {
 #if defined(ESP32)
@@ -1789,6 +1795,10 @@ static void ctrl_apply_verified(const mesh::CtrlMsg& m, node_id_t reply_to) {
             if (zero) { ok = false; break; }
             memcpy(ctrl_pubkey, v, 32); ctrl_cfg_save();
             break; }
+#ifdef AGN_FW_LOADER
+        case mesh::CTRL_SET_FW:   ok = fwx_manifest(v); break;
+        case mesh::CTRL_SET_FWGO: ok = fwx_go(v);       break;
+#endif
         default: ok = false;
         }
         snprintf(line, sizeof(line), "[ctrl] SET key=%u %s (counter=%lu)", (unsigned)m.key,
@@ -2091,6 +2101,34 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
     }
 }
 
+// Firmware image transfer (lib/mesh/fwxfer.h): routed unicast, relayed like any other.
+// Every board relays it and prints a STATUS addressed to it (the sending side); only
+// boards with the update loader take DATA and answer QUERY.
+static void on_fw_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, const LinkHeader& lh) {
+    if (!forwarder || net.dst == NODE_ID_BROADCAST) return;
+    mesh::PacketRef p{ net.src, net.dst, net.pkt_id, net.ttl };
+    mesh::Decision d = forwarder->decide(p);
+    if (d.action == mesh::Action::FORWARD && lh.next_hop != LINK_ADDR_BROADCAST) {
+        forward_frame(buf, len, d.next_hop, d.out_ttl);
+        return;
+    }
+    if (d.action != mesh::Action::DELIVER) return;
+    const uint8_t* pay = buf + HEADER_BYTES;
+    uint16_t plen = (uint16_t)(len - HEADER_BYTES);
+    mesh::FwxStatus st;
+    if (mesh::fwx_parse_status(pay, plen, &st)) {
+        static char l[340]; char hx[33]; nid_hex(net.src, hx);
+        int n = snprintf(l, sizeof(l), "[fwx] %s state=%u have=%u/%u missing=", hx, (unsigned)st.state, (unsigned)st.have, (unsigned)st.total);
+        for (uint8_t i = 0; i < st.n && n < (int)sizeof(l) - 14; i++)
+            n += snprintf(l + n, sizeof(l) - n, "%s%u+%u", i ? "," : "", (unsigned)st.r[i].start, (unsigned)st.r[i].count);
+        g_con->println(l);
+        return;
+    }
+#ifdef AGN_FW_LOADER
+    fwx_on_msg(net.src, pay, plen);
+#endif
+}
+
 static void on_loc_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, const LinkHeader& lh) {
     const uint8_t* pay = buf + HEADER_BYTES;
     uint16_t plen = (uint16_t)(len - HEADER_BYTES);
@@ -2277,6 +2315,10 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
     // --- TELEM: sparse battery floods + on-demand status query/reply ---
     if (type == PKT_TELEM) {
         on_telem_rx(buf, len, net, lh);
+        return;
+    }
+    if (type == PKT_FW) {
+        on_fw_rx(buf, len, net, lh);
         return;
     }
 
@@ -3221,6 +3263,24 @@ static void handle_command(char* line) {
                       (unsigned)pwr_resume_mv, (unsigned)batt_last_mv,
                       batt_scale > 0.0f ? "" : "; NOT calibrated, cut-off inactive until `batt cal`");
         Serial.println(l);
+    } else if (!strcmp(cmd, "fwsend")) {       // fwsend <node id> <chunk> <hex>: one chunk of an image to a node
+        char* a = strtok(nullptr, " "); char* c = strtok(nullptr, " "); char* h = strtok(nullptr, " ");
+        static uint8_t d[mesh::FWX_CHUNK]; uint8_t m[3 + mesh::FWX_CHUNK];
+        node_id_t dst = a ? parse_id(a) : node_id_t{};
+        uint16_t n = h ? hex_decode(h, d, sizeof(d)) : 0;
+        if (dst.is_zero() || !c || !n) { Serial.println("usage: fwsend <node id> <chunk> <hex>"); return; }
+        if (txq_count > 0 || arq.pending_count() > 0) { Serial.println("busy"); return; }   // one at a time
+        uint16_t idx = (uint16_t)strtoul(c, nullptr, 10);
+        uint16_t len = mesh::fwx_build_data(idx, d, n, m, sizeof(m));
+        send_loc_unicast(dst, m, len, PKT_FW);
+        char l[24]; snprintf(l, sizeof(l), "ok %u", (unsigned)idx); Serial.println(l);
+    } else if (!strcmp(cmd, "fwquery")) {      // fwquery <node id>: ask what it still misses; answer prints as [fwx]
+        char* a = strtok(nullptr, " ");
+        node_id_t dst = a ? parse_id(a) : node_id_t{};
+        if (dst.is_zero()) { Serial.println("usage: fwquery <node id>"); return; }
+        uint8_t q = mesh::FWX_QUERY;
+        send_loc_unicast(dst, &q, 1, PKT_FW);
+        Serial.println("query sent");
 #ifdef AGN_FW_LOADER
     } else if (!strcmp(cmd, "fw")) {           // firmware update: status, staging, install
         fw_console(strtok(nullptr, " "));
@@ -3577,6 +3637,7 @@ static void handle_command(char* line) {
 #endif
 extern "C" { extern uint32_t __etext; extern uint32_t __data_start__; extern uint32_t __stop_fs_data; }
 static bool     fw_trial = false, fw_hold = false;
+static void fwx_status_line(char* l, size_t cap);
 static uint32_t fw_trial_deadline = 0;
 
 static uint32_t fw_own_size() {
@@ -3657,6 +3718,7 @@ static void fw_console(char* a) {
                  (unsigned long)fw_crc(ALN_SLOT_A, own), fw_state(), fw_trial ? (fw_hold ? " (held)" : " (on trial)") : "",
                  (unsigned long)ALN_SLOT_PAGES * FWS_PAGE);
         Serial.println(l);
+        fwx_status_line(l, sizeof(l)); Serial.println(l);
     } else if (!strcmp(a, "put")) {                 // fw put <offset> <hex>
         char* o = strtok(nullptr, " "); char* h = strtok(nullptr, " ");
         static uint8_t buf[112];
@@ -3678,6 +3740,107 @@ static void fw_console(char* a) {
     } else if (!strcmp(a, "hold")) {                // bench: this boot does not confirm itself
         fw_hold = true; Serial.println("[fw] held: no automatic confirm this boot");
     } else Serial.println("usage: fw | fw put <offset> <hex> | fw crc <bytes> | fw install <bytes> <crc32> | fw confirm | fw hold");
+}
+
+// ---- Firmware update: receiving an image over the mesh ----
+// A signed manifest (SET key CTRL_SET_FW: size and blake2b-224) starts it. Slot B is erased
+// a page a loop pass, then DATA chunks are written as they arrive, each once. When all are
+// in, the hash is checked over the whole image; only a match makes it installable, by the
+// signed CTRL_SET_FWGO. The manifest is kept in a small file so a restart does not lose
+// the transfer: what is already in flash is counted again at boot.
+static mesh::FwxRx fwx;
+static uint8_t     fwx_state = mesh::FWX_IDLE;
+static uint8_t     fwx_hash[mesh::FWX_HASH_BYTES];
+static uint16_t    fwx_page = 0;
+static const char     FWX_PATH[] = "/agn_fwx.cfg";
+static const uint32_t FWX_MAGIC  = 0x58464741;   // "AGFX"
+struct __attribute__((packed)) FwxStore { uint32_t magic; uint32_t size; uint8_t hash[mesh::FWX_HASH_BYTES]; uint8_t erased; uint8_t pad[3]; };
+
+static void fwx_save(bool erased) {
+    FwxStore w; memset(&w, 0, sizeof(w));
+    w.magic = FWX_MAGIC; w.size = fwx.size(); memcpy(w.hash, fwx_hash, sizeof(w.hash)); w.erased = erased ? 1 : 0;
+    store_save(FWX_PATH, &w, sizeof(w));
+}
+static bool fwx_blank(uint32_t addr, uint32_t n) {
+    const uint8_t* p = (const uint8_t*)addr;
+    while (n--) if (*p++ != 0xFF) return false;
+    return true;
+}
+static void fwx_verify() {
+    uint8_t h[mesh::FWX_HASH_BYTES];
+    flash_nrf5x_flush();
+    crypto_blake2b(h, sizeof(h), (const uint8_t*)ALN_SLOT_B, fwx.size());
+    fwx_state = memcmp(h, fwx_hash, sizeof(h)) ? mesh::FWX_BAD : mesh::FWX_STAGED;
+    Serial.println(fwx_state == mesh::FWX_STAGED ? "[fwx] image complete, hash ok: staged" : "[fwx] image complete, hash MISMATCH");
+}
+// A chunk counts as present when flash holds something for it. One that crosses a page
+// boundary needs both parts: the second part may have been lost with the page cache.
+static bool fwx_chunk_in_flash(uint16_t idx) {
+    uint32_t a = ALN_SLOT_B + (uint32_t)idx * mesh::FWX_CHUNK, n = fwx.chunk_len(idx);
+    uint32_t split = FWS_PAGE - (a % FWS_PAGE);
+    if (split >= n) return !fwx_blank(a, n);
+    return !fwx_blank(a, split) && !fwx_blank(a + split, n - split);
+}
+static void fwx_boot() {
+    FwxStore rec; File f(InternalFS);
+    if (!f.open(FWX_PATH, FILE_O_READ)) return;
+    int n = f.read((void*)&rec, sizeof(rec)); f.close();
+    if (n != (int)sizeof(rec) || rec.magic != FWX_MAGIC || !fwx.begin(rec.size)) return;
+    memcpy(fwx_hash, rec.hash, sizeof(fwx_hash));
+    if (!rec.erased) { fwx_state = mesh::FWX_PREPARING; fwx_page = 0; return; }
+    for (uint16_t i = 0; i < fwx.total(); i++) if (fwx_chunk_in_flash(i)) fwx.mark(i);
+    fwx_state = mesh::FWX_RECEIVING;
+    if (fwx.complete()) fwx_verify();
+}
+static bool fwx_manifest(const uint8_t* v) {
+    uint32_t size = (uint32_t)v[0] | ((uint32_t)v[1] << 8) | ((uint32_t)v[2] << 16) | ((uint32_t)v[3] << 24);
+    if (size < 1024 || size > (uint32_t)ALN_SLOT_PAGES * FWS_PAGE) return false;
+    bool same = size == fwx.size() && !memcmp(v + 4, fwx_hash, sizeof(fwx_hash));
+    if (same && fwx_state != mesh::FWX_IDLE && fwx_state != mesh::FWX_BAD) return true;   // keep what has arrived
+    flash_nrf5x_flush();
+    fwx.begin(size); memcpy(fwx_hash, v + 4, sizeof(fwx_hash));
+    fwx_state = mesh::FWX_PREPARING; fwx_page = 0;
+    fwx_save(false);
+    Serial.println("[fwx] manifest accepted, erasing the slot");
+    return true;
+}
+static bool fwx_go(const uint8_t* v) {
+    if (fwx_state != mesh::FWX_STAGED || memcmp(v, fwx_hash, sizeof(fwx_hash))) return false;
+    uint32_t size = fwx.size();
+    InternalFS.remove(FWX_PATH);                 // after the swap slot B holds the old image
+    fwx_state = mesh::FWX_IDLE; fwx.clear();
+    fw_install(size, fw_crc(ALN_SLOT_B, size));
+    if (!reboot_at) return false;
+    reboot_at = millis() + 3000;                 // let the acknowledgement go out first
+    return true;
+}
+static void fwx_status_line(char* l, size_t cap) {
+    snprintf(l, cap, "fwx state=%u have=%u/%u", (unsigned)fwx_state, (unsigned)fwx.have(), (unsigned)fwx.total());
+}
+static void fwx_tick() {
+    if (fwx_state != mesh::FWX_PREPARING) return;
+    uint16_t pages = (uint16_t)((fwx.size() + FWS_PAGE - 1) / FWS_PAGE);
+    if (fwx_page < pages) {                       // one page a pass: an erase takes about 85 ms
+        uint32_t a = ALN_SLOT_B + (uint32_t)fwx_page * FWS_PAGE;
+        if (!fwx_blank(a, FWS_PAGE)) flash_nrf5x_erase(a);
+        fwx_page++;
+        return;
+    }
+    fwx_save(true);
+    fwx_state = mesh::FWX_RECEIVING;
+    Serial.println("[fwx] slot erased, receiving");
+}
+static void fwx_on_msg(node_id_t src, const uint8_t* pay, uint16_t plen) {
+    uint16_t idx, n; const uint8_t* data;
+    if (plen >= 1 && pay[0] == mesh::FWX_QUERY) {
+        mesh::FwxStatus st; fwx.status(fwx_state, &st);
+        uint8_t out[7 + 4 * mesh::FWX_MAX_RANGES];
+        uint16_t len = mesh::fwx_build_status(st, out, sizeof(out));
+        if (len) send_loc_unicast(src, out, len, PKT_FW);
+    } else if (fwx_state == mesh::FWX_RECEIVING && mesh::fwx_parse_data(pay, plen, &idx, &data, &n) && fwx.wants(idx, n)) {
+        if (fw_put((uint32_t)idx * mesh::FWX_CHUNK, data, n)) fwx.mark(idx);
+        if (fwx.complete()) fwx_verify();
+    }
 }
 #endif
 
@@ -3871,6 +4034,7 @@ void setup() {
     pwr_cfg_load();    // idle sleep and the low-battery cut-off
 #ifdef AGN_FW_LOADER
     fw_boot_check();   // a new image runs on trial until it confirms itself
+    fwx_boot();        // a transfer that was under way continues
 #endif
     net_cfg_load();    // restore the beacon-period setting (0 = auto-by-SF)
     kiss_cfg_load();   // restore KISS TNC mode (the node can boot as a TNC appliance)
@@ -4111,6 +4275,7 @@ static void agn_loop_once() {
     if (reboot_at && (int32_t)(millis() - reboot_at) >= 0) node_reboot();
 #ifdef AGN_FW_LOADER
     fw_tick();
+    fwx_tick();
 #endif
 
 #ifdef AGN_BLE
