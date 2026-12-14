@@ -26,6 +26,8 @@
 #include "kiss.h"
 #include "rnode.h"
 #include "rns_edge.h"
+#include "rns_fanout.h"
+#include "rns_replay.h"
 #include "control.h"
 #include "sar.h"
 #include "locator_dir.h"
@@ -170,6 +172,13 @@ static mesh::RNodeResponder rnode;
 // back along the reverse route. Announces and PLAIN packets fan out by unicast to the
 // nodes in the routing table, capped at RNS_FANOUT_MAX and with no airtime budget yet.
 static mesh::RnsEdge  rns_edge;
+// Fan-out (announces, PLAIN/GROUP) is held and released under an airtime budget; the
+// latest announce per destination is kept to replay to a host that connects later.
+static mesh::RnsFanout rns_fanout;
+static mesh::RnsReplay rns_replay;
+static uint32_t rns_replay_count = 0;                     // announces replayed to hosts
+static const uint16_t RNS_FANOUT_SHARE_PERMILLE = 20;      // 2 % of airtime
+static const uint32_t RNS_FANOUT_BURST_MS       = 5000;    // most credit that can be saved up
 static const uint8_t  RNS_FANOUT_MAX = 4;
 static inline bool kiss_auto() { return kiss_mode && kiss_dst.is_zero(); }
 static const char     KISS_PATH[]  = "/agn_kiss.cfg";
@@ -187,6 +196,7 @@ static const uint8_t TUN_ADDR_IDENTITY = 0x02;   // reserved: resolve-and-forwar
 // delivery at MAX_PAYLOAD(200) TRUNCATED it -> RNS rejected the broken announce.
 static const uint16_t TUN_HOST_MAX     = 768;
 static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen);  // fwd decl
+static void kiss_host_write(const uint8_t* payload, uint16_t plen);              // fwd decl
 static void tunnel_rx_frame(const uint8_t* f, uint16_t n);                       // fwd decl
 static void tunnel_send(node_id_t dst, const uint8_t* payload, uint16_t plen);   // fwd decl
 
@@ -2253,6 +2263,9 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
         // the route); a loopback of our own frame is not delivered.
         if (kiss_dst.is_zero()) {
             if (!rns_edge.from_mesh(src, payload, plen, millis())) return;
+            mesh::RnsPacket rp;        // keep the latest announce per destination for late hosts
+            if (mesh::rns_parse(payload, plen, &rp) == mesh::RNS_PARSE_OK && rp.packet_type == mesh::RNS_ANNOUNCE)
+                rns_replay.store(rp.dest, payload, plen, millis());
             // An RNode delivers nothing until the host has turned the radio on. Without
             // this a packet handed over before or during RNS's start-up handshake stalls
             // its reader past the 0.2 s detect window and the interface never comes up.
@@ -2261,9 +2274,7 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
         }
         // KISS has no addressing: the source id is dropped (RNS packets are
         // self-describing; KISS peers are point-to-point by construction).
-        static uint8_t kf[2 * mesh::KISS_MAX_FRAME + 3];   // worst-case escaping
-        uint16_t kn = mesh::kiss_encode(mesh::KISS_CMD_DATA, payload, plen, kf, sizeof(kf));
-        if (kn) usb_serial.write_raw(kf, kn);
+        kiss_host_write(payload, plen);
         return;
     }
     const uint8_t alen = (uint8_t)sizeof(node_id_t);
@@ -2279,7 +2290,40 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
 static void rns_host_send(const uint8_t* p, uint16_t n) {
     mesh::RnsDecision d = rns_edge.from_host(p, n, millis());
     if (d.action == mesh::RNS_UNICAST) { tunnel_send(d.node, p, n); return; }
-    if (d.action != mesh::RNS_FANOUT || !router) return;    // DROP / NO_ROUTE: nowhere to send
+    if (d.action != mesh::RNS_FANOUT) return;               // DROP / NO_ROUTE: nowhere to send
+    // Fan-out is queued, not sent: rns_fanout_tick() releases it under the airtime budget.
+    // A repeat of a packet already offered is dropped; a newer announce for a destination
+    // replaces the one still waiting.
+    mesh::RnsPacket rp; uint8_t h[mesh::RNS_HASH_LEN];
+    bool ok = mesh::rns_parse(p, n, &rp) == mesh::RNS_PARSE_OK;
+    if (ok) mesh::rns_packet_hash(rp, h);
+    rns_fanout.offer(p, n, ok ? h : nullptr,
+                     (ok && rp.packet_type == mesh::RNS_ANNOUNCE) ? rp.dest : nullptr, millis());
+}
+
+// Our own airtime to carry an `n`-byte app packet one hop: a single frame, or its SAR
+// fragments. Link ACKs and relays' airtime are not counted.
+static uint32_t rns_carry_airtime_ms(uint16_t n) {
+    if (n <= MAX_PAYLOAD - HEADER_BYTES) return lora_airtime_ms((uint16_t)(HEADER_BYTES + n));
+    uint32_t t = 0;
+    for (uint16_t left = n; left > 0; ) {
+        uint16_t c = left < mesh::SAR_CHUNK ? left : mesh::SAR_CHUNK;
+        t += lora_airtime_ms((uint16_t)(HEADER_BYTES + mesh::SAR_HDR_BYTES + c));
+        left = (uint16_t)(left - c);
+    }
+    return t;
+}
+
+// Release the oldest queued fan-out packet when the budget has credit and the node is
+// otherwise idle. It goes to up to RNS_FANOUT_MAX nodes from the routing table and the
+// budget is charged for all of them, which can leave a debt that delays the next release.
+// With no route yet the packet stays queued.
+static void rns_fanout_tick() {
+    if (!kiss_auto() || !router) return;
+    if (!rns_fanout.ready(millis())) return;
+    if (sar_tx_active || sar_resend_active || tq_count > 0 || txq_count > 0 || sar_rx_busy()) return;
+    const uint8_t* p; uint16_t n;
+    if (!rns_fanout.head(&p, &n)) return;
     const mesh::RoutingTable& rt = router->routes();
     uint8_t sent = 0;
     for (uint8_t i = 0; i < mesh::MAX_ROUTES && sent < RNS_FANOUT_MAX; i++) {
@@ -2287,6 +2331,32 @@ static void rns_host_send(const uint8_t* p, uint16_t n) {
         if (!r->used || r->dst == my_id) continue;
         tunnel_send(r->dst, p, n); sent++;
     }
+    if (sent) rns_fanout.sent((uint32_t)sent * rns_carry_airtime_ms(n), millis());
+}
+
+// Write one app packet to the USB host as a KISS data frame.
+static void kiss_host_write(const uint8_t* payload, uint16_t plen) {
+    static uint8_t kf[2 * mesh::KISS_MAX_FRAME + 3];   // worst-case escaping
+    uint16_t kn = mesh::kiss_encode(mesh::KISS_CMD_DATA, payload, plen, kf, sizeof(kf));
+    if (kn) usb_serial.write_raw(kf, kn);
+}
+
+// When a host switches the RNode radio on, hand it the stored announces, one every 100 ms
+// starting half a second after the handshake, so it learns the network without waiting
+// for every peer to announce again.
+static void rns_replay_tick() {
+    static uint8_t prev_state = 0; static bool active = false;
+    static uint8_t cursor = 0;     static uint32_t next_ms = 0;
+    uint8_t st = kiss_auto() ? rnode.state() : 0;
+    if (st == 1 && prev_state != 1) { active = true; cursor = 0; next_ms = millis() + 500; }
+    if (st != 1) active = false;
+    prev_state = st;
+    if (!active || (int32_t)(millis() - next_ms) < 0 || !(bool)usb_serial) return;
+    const uint8_t* p; uint16_t n;
+    if (!rns_replay.next(&cursor, &p, &n, millis())) { active = false; return; }
+    kiss_host_write(p, n);
+    rns_replay_count++;
+    next_ms = millis() + 100;
 }
 
 // Handle a frame from the host: [addr_type][addr_len][addr][payload] -> send into the mesh.
@@ -2895,6 +2965,14 @@ static void handle_command(char* line) {
                  kiss_auto() ? "auto" : "off", (unsigned)nb, (unsigned)rns_edge.local_count(),
                  (unsigned)rns_edge.link_count(now), (unsigned)rns_edge.reverse_count(now));
         Serial.println(l);
+        snprintf(l, sizeof(l), "[rns] fanout queued=%u credit=%ldms sent=%lu dup=%lu replaced=%lu lost=%lu",
+                 (unsigned)rns_fanout.queued(), (long)rns_fanout.credit_ms(now),
+                 (unsigned long)rns_fanout.sent_count(), (unsigned long)rns_fanout.dup_count(),
+                 (unsigned long)rns_fanout.replaced_count(), (unsigned long)rns_fanout.lost_count());
+        Serial.println(l);
+        snprintf(l, sizeof(l), "[rns] replay stored=%u replayed=%lu",
+                 (unsigned)rns_replay.count(now), (unsigned long)rns_replay_count);
+        Serial.println(l);
         for (uint16_t i = 0; i < nb; i++) {
             char dh[33], nh[33];
             for (uint8_t k = 0; k < 16; k++) snprintf(dh + 2 * k, 3, "%02X", bv[i].dest[k]);
@@ -2908,7 +2986,7 @@ static void handle_command(char* line) {
             kiss_mode = false; kiss_cfg_save();
             Serial.println("KISS off (persisted)");
         } else if (a && !strcmp(a, "auto")) {
-            kiss_dst = node_id_t{}; kiss_mode = true; rns_edge.clear(); kiss_cfg_save();
+            kiss_dst = node_id_t{}; kiss_mode = true; rns_edge.clear(); rns_fanout.clear(); rns_replay.clear(); kiss_cfg_save();
             Serial.println("KISS ON (persisted): USB is now an RNode, RNS packets routed by destination.");
             Serial.println("Exit: KISS cmd 0xFF (runtime), or `kiss off` over BLE console. `rns` shows what was learned.");
         } else if (a) {
@@ -3197,6 +3275,8 @@ void setup() {
     static mesh::Router router_inst(my_id);   // static storage, no heap
     router = &router_inst;
     rns_edge.init(my_id);
+    rns_fanout.init(millis(), RNS_FANOUT_SHARE_PERMILLE, RNS_FANOUT_BURST_MS);
+    rns_replay.clear();
     static mesh::Forwarder fwd_inst(my_id, router_inst);
     forwarder = &fwd_inst;
 
@@ -3385,6 +3465,8 @@ static void agn_loop_once() {
     sar_tx_tick();
     sar_rx_tick();
     tun_queue_tick();
+    rns_fanout_tick();
+    rns_replay_tick();
 
     // 6b) Locator directory: expire timed-out resolutions, and re-register our own ids
     //     before their bindings lapse (keeps the distributed cache fresh).

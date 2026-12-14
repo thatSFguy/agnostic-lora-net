@@ -110,8 +110,7 @@ into the node, once.
      After these, six link runs needed one retransmit in total.
 
    Still open: with 5 retries at the shorter timeout a node gives up on a silent
-   neighbour after about 6 s, not 30 s. Fan-out currently goes to up to 4
-   nodes from the routing table with no budget (item 4), and packets to an unknown
+   neighbour after about 6 s, not 30 s. Packets to an unknown
    destination are dropped, not buffered.
 3. **Apply the §8.2 rules itself:** unicast to the learned node when the destination is
    known; pin `link_id → node` on a LINKREQUEST in either direction; keep the reverse entry
@@ -126,6 +125,19 @@ into the node, once.
 
    Whether announces go by scoped broadcast or by unicast fan-out to known nodes is an open
    design choice; the budget is what matters.
+
+   **Status: built for USB, unicast fan-out.** Fan-out packets from the host (announces,
+   PLAIN/GROUP) go into a 3-packet queue (`lib/mesh/rns_fanout`) and are released when the
+   node is idle and the budget has credit: 2 % of time, up to 5 s saved up, charged with
+   the sender's own airtime for every target. A repeat within 10 minutes is dropped and a
+   newer announce for a destination replaces the one still queued. The latest announce
+   for up to 8 destinations is kept for 30 minutes (`lib/mesh/rns_replay`) and handed to a
+   host half a second after it switches the radio on. On two Pro Micros: 30 announces of
+   one destination offered in 60 s gave 9 released, 20 replaced and 1 still queued, and
+   the peer node stored one and replayed it to its host on each connect. Limits: a
+   fan-out packet over 256 bytes is dropped; more than 3 different packets offered while
+   the node is busy push out the oldest; acknowledgements and relays' airtime are not
+   charged. Costs 3.3 kB of RAM and about 7.6 kB of flash.
 
 ## The principle this bends
 

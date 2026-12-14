@@ -17,9 +17,9 @@ numbers here (+10%) to arm the check for that board.
 
 | env | flash budget (bytes) | RAM budget (bytes) | baseline flash | baseline RAM | baseline version |
 |---|---|---|---|---|---|
-| `wiscore_rak4631` | 319488 | 73728 | 290084 | 67020 | v0.15.0 |
-| `xiao_nrf52` | 320512 | 74752 | 290556 | 67140 | v0.15.0 |
-| `promicro` | 319488 | 74752 | 290244 | 67140 | v0.15.0 |
+| `wiscore_rak4631` | 319488 | 77824 | 290084 | 67020 | v0.15.0 |
+| `xiao_nrf52` | 320512 | 78848 | 290556 | 67140 | v0.15.0 |
+| `promicro` | 319488 | 78848 | 290244 | 67140 | v0.15.0 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
 | `heltec_v4` | 472064 | 79872 | 428945 | 68000 | v0.15.0 |
 | `xiao_esp32s3` | 476160 | 79872 | 432617 | 68268 | v0.15.0 |
@@ -57,3 +57,9 @@ Baselines were captured from the `main` CI build of v0.15.0
   pinned links, 16 reverse entries, about 2.3 kB) put `heltec_v4` 28 bytes and
   `xiao_esp32s3` 656 bytes over. Compatibility work; both boards use about 23% of
   chip RAM. The nRF52 boards stayed inside their budgets, with 2 to 3 kB left.
+- 2026-12: nRF52 RAM budgets raised by 4 KiB each (`wiscore_rak4631` 73728 -> 77824,
+  `xiao_nrf52` and `promicro` 74752 -> 78848), baselines unchanged. The Reticulum fan-out
+  queue (`rns_fanout`, 1.0 kB) and the announce replay store (`rns_replay`, 8 announces,
+  2.3 kB) put the three boards 0.5 to 1.4 kB over. Compatibility work; the boards use
+  30 to 32% of chip RAM. The same change adds about 7.6 kB of flash, which leaves the
+  nRF52 boards about 8.5 kB under their flash budgets.
