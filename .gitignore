@@ -20,8 +20,6 @@ Agent.md
 todo.md
 docs/distributed-lookup-plan.md
 docs/self-certifying-identity-plan.md
-docs/node-map-webapp-plan.md
-docs/phase4-controller-plan.md
 docs/controller-verify-acl-impl.md
 docs/node-id-widening-impl.md
 docs/node-keygen-signed-announce-impl.md
