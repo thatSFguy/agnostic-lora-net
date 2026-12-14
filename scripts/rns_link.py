@@ -8,7 +8,7 @@ import RNS, sys, time, argparse
 
 APP = "agnlora"; ASPECT = "link"
 
-def server(configdir):
+def server(configdir, push=0):
     RNS.Reticulum(configdir)
     dest = RNS.Destination(RNS.Identity(), RNS.Destination.IN, RNS.Destination.SINGLE, APP, ASPECT)
     def established(link):
@@ -17,12 +17,16 @@ def server(configdir):
                                                        RNS.Packet(link, data).send()))
         link.set_resource_strategy(RNS.Link.ACCEPT_ALL)
         link.set_resource_concluded_callback(lambda r: RNS.log("resource concluded status=%d" % r.status))
+        if push:        # send our own Resource the other way as soon as the link is up
+            import os, threading
+            threading.Timer(4.0, lambda: RNS.Resource(os.urandom(push), link, auto_compress=False,
+                callback=lambda r: RNS.log("pushed resource status=%d" % r.status))).start()
     dest.set_link_established_callback(established)
     print("DESTHASH " + dest.hash.hex(), flush=True)
     while True:
         dest.announce(); RNS.log("announce sent"); time.sleep(45)
 
-def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17), resource=0):
+def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17), resource=0, expect_push=False):
     RNS.Reticulum(configdir)
     dh = bytes.fromhex(desthash_hex)
     t0 = time.time()
@@ -35,6 +39,10 @@ def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17), resource=0)
     t1 = time.time()
     link = RNS.Link(dest)
     link.set_packet_callback(lambda data, packet: got.append(data))
+    pulled = []
+    link.set_resource_strategy(RNS.Link.ACCEPT_ALL)
+    link.set_resource_concluded_callback(lambda r: (pulled.append(r.status == RNS.Resource.COMPLETE),
+        print(f"received resource {'ok' if r.status == RNS.Resource.COMPLETE else 'FAILED'} at {time.time()-t1:.1f}s", flush=True)))
     while link.status != RNS.Link.ACTIVE:
         if link.status == RNS.Link.CLOSED or time.time() - t1 > 90:
             print("RESULT link-failed", flush=True); sys.exit(1)
@@ -59,6 +67,11 @@ def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17), resource=0)
         dt = time.time() - t3
         print(f"resource {resource} B {'ok' if good else 'FAILED'} in {dt:.1f}s ({resource/dt:.0f} B/s)", flush=True)
         ok = ok and good
+    if expect_push:
+        t4 = time.time()
+        while not pulled and time.time() - t4 < 300: time.sleep(0.2)
+        if not pulled: print("received resource MISSING", flush=True)
+        ok = ok and bool(pulled) and pulled[0]
     link.teardown(); time.sleep(2)
     print("RESULT " + ("link-ok" if ok else "link-data-lost"), flush=True); sys.exit(0 if ok else 1)
 
@@ -70,5 +83,6 @@ if __name__ == "__main__":
     ap.add_argument("--settle", type=float, default=0.0, help="seconds to wait after link-up before sending")
     ap.add_argument("--sizes", default="16,380,17", help="comma-separated packet sizes to echo over the link")
     ap.add_argument("--resource", type=int, default=0, help="also send a Resource of this many bytes over the link")
+    ap.add_argument("--push", type=int, default=0, help="server: send a Resource of this many bytes to each client; client: wait for one (any value)")
     a = ap.parse_args()
-    server(a.config) if a.role == "server" else client(a.config, a.dest, a.settle, [int(x) for x in a.sizes.split(",")], a.resource)
+    server(a.config, a.push) if a.role == "server" else client(a.config, a.dest, a.settle, [int(x) for x in a.sizes.split(",")], a.resource, bool(a.push))

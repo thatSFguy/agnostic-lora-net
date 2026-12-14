@@ -301,6 +301,7 @@ void RadioHal::start_pending_tx() {
         return;
     }
     state_ = TX;
+    tx_start_ms_ = millis(); tx_starts_++;
 }
 
 bool RadioHal::poll() {

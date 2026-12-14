@@ -106,6 +106,8 @@ public:
     bool cad_enabled() const       { return cad_enabled_; }
     uint32_t cad_busy_count() const   { return cad_busy_count_; }    // scans that found the channel busy
     uint32_t cad_forced_count() const { return cad_forced_count_; }  // sends forced after CAD_MAX_TRIES
+    uint32_t tx_start_ms() const { return tx_start_ms_; }            // when the last frame went on air
+    uint32_t tx_starts() const { return tx_starts_; }
 
     // Metrics of the most recently received frame.
     float last_rssi() const { return last_rssi_; }
@@ -166,6 +168,7 @@ private:
     bool     ferr_seen_ = false;
     bool     tcxo_ = true;
     uint32_t cad_count_ = 0, cad_in_frame_ = 0, cad_in_pre_ = 0, cad_defer_forced_ = 0;
+    uint32_t tx_start_ms_ = 0, tx_starts_ = 0;
     bool     rx_defer_ = false;      // holding a scan because a frame is arriving
     uint32_t rx_defer_t0_ = 0;
 

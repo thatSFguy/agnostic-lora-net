@@ -276,6 +276,17 @@ since nothing is deployed: firmware built at 160 and at 168 cannot exchange frag
 packets. With it the same transfer takes about 18.5 s direct (108 B/s) and 45.6 s
 through the relay (44 B/s).
 
+**Traffic both ways.** With a Reticulum resource going each way at once between two
+neighbours (`scripts/rns_link.py --resource N --push N`), 2 kB each way took 153-187 s,
+slower than through a relay. When the channel went quiet both ends scanned, found it
+clear and transmitted together, again and again. The pump now has a contention window:
+a new frame waits until the channel has been quiet for 50 ms plus 0-5 random slots of
+30 ms; link ACKs, the later frames of a burst and a relay's forward skip the wait. The
+same test now takes 46-54 s, close to two one-way transfers back to back, and one-way
+times are unchanged within a few percent. Through one relay, 2 kB each way takes
+140-180 s without loss: about half the rate the airtime allows, because the two flows
+take turns at the relay's one radio. Not pursued further.
+
 **Joining.** A node used to send its first beacon a full period after boot, and two
 nodes need a beacon each way before either can address the other, so a rebooted node
 took 40 s to see its first neighbour and minutes to be usable by all of them; they also

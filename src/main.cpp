@@ -951,13 +951,15 @@ static void beacon_soon(node_id_t who) {
 // pump drains to the radio whenever it's free. Keeps every path non-blocking and
 // stops two sends from colliding mid-air.
 static const uint8_t TXQ_DEPTH = 6;
-struct TxItem { uint16_t len; uint8_t frame[1 + MAX_PAYLOAD]; };
+struct TxItem { uint16_t len; uint8_t fast; uint8_t frame[1 + MAX_PAYLOAD]; };
+static bool    txq_next_fast = false;  // the next frame pushed continues a burst: no contention wait
 static TxItem  txq[TXQ_DEPTH];
 static uint8_t txq_head = 0, txq_tail = 0, txq_count = 0;
 
 static bool txq_push(const uint8_t* frame, uint16_t len) {
     if (txq_count >= TXQ_DEPTH || len > sizeof(txq[0].frame)) return false;
     txq[txq_tail].len = len;
+    txq[txq_tail].fast = txq_next_fast; txq_next_fast = false;
     memcpy(txq[txq_tail].frame, frame, len);
     txq_tail = (uint8_t)((txq_tail + 1) % TXQ_DEPTH);
     txq_count++;
@@ -1051,8 +1053,22 @@ static uint32_t arq_timeout_ms(uint16_t len) {
     return t;
 }
 
+// Contention window. When the channel goes quiet, every node with a frame waiting sees it
+// at the same moment; a channel scan takes a few ms, so two of them scan, find it clear
+// and transmit together. With traffic both ways between two nodes that happened again
+// and again (each end fired right after the other's link ACK): 2 kB each way took
+// 153-187 s, slower than through a relay. So a new frame waits until the channel has been
+// quiet for a fixed gap plus a random number of slots, drawn per frame; whoever draws
+// fewer goes first and the other hears its preamble. Link ACKs and the later frames of a
+// burst skip the wait: they follow their predecessor closely, inside the fixed gap, so
+// nobody else can get in between. A node whose channel has been quiet for a while sends
+// at once.
+static const uint32_t TXQ_GAP_MS = 50, TXQ_SLOT_MS = 30;
+static const uint8_t  TXQ_SLOTS  = 6;
+static uint32_t txq_last_busy = 0;      // last time the channel was in use (ours or heard)
+static uint32_t txq_cw_ms     = 0;      // this frame's wait; 0 = not drawn yet
 static void txq_pump() {
-    if (radio.busy()) return;
+    if (radio.busy()) { txq_last_busy = millis(); return; }
     if (txq_ack_wait) {
         if (txq_ack_air) { txq_ack_air = false; txq_ack_t0 = millis(); }
         else if ((uint32_t)(millis() - txq_ack_t0) >= txq_ack_hold_ms()) { txq_ack_wait = false; txq_hold_expired++; ev('H', nullptr, txq_ack_seq); }
@@ -1061,7 +1077,7 @@ static void txq_pump() {
     // A frame is arriving: keep ours queued, not parked in the radio. Parked, it would go
     // out the moment the channel clears, ahead of the link ACK we are about to owe, and
     // delay that ACK by a whole frame — past the sender's hold and retransmit timeout.
-    if (radio.receiving()) return;
+    if (radio.receiving()) { txq_last_busy = millis(); return; }
     uint8_t k = 0; bool is_ack = false;                    // first queued link ACK, if any
     for (; k < txq_count; k++) {
         const TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
@@ -1070,7 +1086,13 @@ static void txq_pump() {
     if (txq_quiet && (int32_t)(millis() - txq_quiet_until) >= 0) txq_quiet = false;
     if (!is_ack) { if (txq_ack_wait || txq_quiet) return; k = 0; }
     TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
+    if (!is_ack && !it.fast) {
+        if (!txq_cw_ms) txq_cw_ms = TXQ_GAP_MS + TXQ_SLOT_MS * (uint32_t)random(0, TXQ_SLOTS);
+        uint32_t idle = millis() - txq_last_busy;
+        if (idle < txq_cw_ms) return;
+    }
     if (!radio.send(it.frame, it.len)) return;
+    if (!is_ack) txq_cw_ms = 0;
     txq_air_len = it.len;
     ev('T', it.frame, it.len);
     if (!is_ack && it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_ACK_REQ)) {
@@ -1300,7 +1322,11 @@ static void forward_frame(const uint8_t* buf, uint16_t len, node_id_t next, uint
     net.ttl = out_ttl;
     memcpy(frame + sizeof(LinkHeader), &net, sizeof(net));
 
+    // A relay sends a frame on straight after acknowledging it, and the node it came from
+    // is keeping quiet for exactly that; no contention wait, or its quiet would run out.
+    txq_next_fast = true;
     tx_unicast(frame, len, next);            // each hop runs its own ARQ
+    txq_next_fast = false;
 }
 
 // --- distributed locator directory (Phase 2) ------------------------------------
@@ -1956,6 +1982,7 @@ static void on_loc_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, co
 
 // Called from radio.poll() (task context, not an ISR) for every received frame.
 static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
+    txq_last_busy = millis();            // a frame just ended: the contention window starts here
     if (len < HEADER_BYTES) {
         Serial.println("[RX] runt frame, dropped");
         return;
@@ -2657,7 +2684,9 @@ static void sar_tx_tick() {
     // Bench fault injection (`sardrop <n>`): lose fragment 1 of the next n first passes.
     if (bench_sar_drop > 0 && burst && p.idx == 1 && !p.last) { bench_sar_drop--; ev('D', nullptr, p.idx); return; }
 #endif
+    txq_next_fast = burst && p.idx > 0;  // later frames of a burst follow without contending
     if (flen) send_data_bytes(dst, frag, flen, false, !burst || p.last);
+    txq_next_fast = false;
 }
 
 // --- pooled reassembly: one slot per (sender, transfer), each with its own recovery ---
@@ -3640,6 +3669,10 @@ static void agn_loop_once() {
     // 1) Service the radio (TX-done / RX-done). Cheap when nothing is pending; this
     //    is the only place SPI work happens, keeping the radio core non-blocking.
     radio.poll();
+#ifdef AGN_EVLOG
+    { static uint32_t seen = 0;          // 'S' = the frame handed over at the last 'T' is now on air
+      if (radio.tx_starts() != seen) { seen = radio.tx_starts(); ev('S', nullptr, (uint16_t)(millis() - radio.tx_start_ms())); } }
+#endif
 
     // 2) Drain the outbound queue to the radio whenever it's free.
     txq_pump();
