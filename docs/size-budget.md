@@ -84,3 +84,7 @@ Baselines were captured from the `main` CI build of v0.15.0
   window was refused and cost a 15-20 s timeout. The nRF52 boards were 0.7 to 1.7 kB over
   and now use 32 to 34% of chip RAM. The ESP32 boards were inside their budget locally but
   CI reads about 4 kB more there.
+- 2026-12: all four nRF52 boards are linked for slot A of the update loader layout
+  (`loader/layout.h`). A slot holds 393216 bytes, which is now the hard limit for the
+  application; the budgets above stay well under it. The flashed image also carries the
+  1.2 kB loader in front of the application.

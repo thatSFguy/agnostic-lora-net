@@ -300,8 +300,10 @@ A repeater has no host and is meant to be left alone on a mast.
 - **Flash wear.** Settings are written only when they change. The one routine write is
   the replay counter, once for each signed command the node accepts.
 
-**Firmware update over LoRa** exists for the Pro Micro build, which has the update loader
-(the other nRF52 boards do not have the loader layout yet). A node on USB sends the image
+**Firmware update over LoRa** exists for the nRF52 boards (Pro Micro, RAK4631, XIAO nRF52,
+T1000-E), which are built with the update loader. Only the Pro Micro has been tried on
+hardware. A node flashed before the loader layout needs one cable flash first. The
+ESP32-S3 boards cannot receive an update, but relay one and can send one. A node on USB sends the image
 through the mesh with `scripts/fw_send.py`:
 
 1. A signed manifest gives the target the image size and its blake2b hash. The target
@@ -436,7 +438,7 @@ formal CLA. Be kind; assume good faith.
 The scope is closed, so this is **my own backlog**, not a roadmap and not a request
 queue.
 
-- **Firmware update over LoRa** for the other nRF52 boards (loader layout), from the
+- **Firmware update over LoRa** tried on the RAK4631, XIAO nRF52 and T1000-E, sent from the
   controller, over several hops, and with a smaller image (compression or a difference
   from the running one).
 - **A per-host airtime budget**, so one host cannot fill the channel. The right figure
