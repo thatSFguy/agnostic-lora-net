@@ -930,6 +930,7 @@ static void ev(char e, const uint8_t* f, uint16_t len) {
     r.seq   = (f && len >= sizeof(LinkHeader)) ? f[offsetof(LinkHeader, link_seq)] : 0;
     r.b4    = (f && len > sizeof(LinkHeader)) ? f[sizeof(LinkHeader)] : 0;
 }
+static uint8_t bench_sar_drop = 0;
 #else
 static inline void ev(char, const uint8_t*, uint16_t) {}
 #endif
@@ -2437,6 +2438,10 @@ static void sar_tx_tick() {
     uint16_t flen = mesh::sar_build_fragment(sar_buf, sar_len, sar_xfer_id, sar_crc,
                                              idx, frag, sizeof(frag));
     bool last = (uint16_t)(idx + 1) >= sar_tx_count;
+#ifdef AGN_EVLOG
+    // Bench fault injection (`sardrop <n>`): lose fragment 1 of the next n first passes.
+    if (bench_sar_drop > 0 && burst && idx == 1 && !last) { bench_sar_drop--; ev('D', nullptr, idx); return; }
+#endif
     if (flen) send_data_bytes(sar_tx_dst, frag, flen, false, !burst || last);
 }
 
@@ -2876,6 +2881,10 @@ static void handle_command(char* line) {
             Serial.println(l); Serial.flush();
         }
         evlog_n = 0;
+    } else if (!strcmp(cmd, "sardrop")) {      // sardrop <n> — bench: drop fragment 1 of the next n transfers
+        char* a = strtok(nullptr, " ");
+        bench_sar_drop = a ? (uint8_t)atoi(a) : 0;
+        Serial.print("sardrop "); Serial.println(bench_sar_drop);
 #endif
     } else if (!strcmp(cmd, "rns")) {          // rns — what `kiss auto` has learned
         static mesh::RnsBindingView bv[mesh::RNS_BINDINGS_CAP];     // static: 1.1 kB, off the stack
