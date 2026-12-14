@@ -25,9 +25,9 @@
 
 namespace mesh {
 
-constexpr uint8_t  SAR_OUT_SLOTS = 4;
-constexpr uint16_t SAR_OUT_MAX   = 768;                      // largest packet held
-constexpr uint8_t  SAR_OUT_FRAGS = (SAR_OUT_MAX + SAR_CHUNK - 1) / SAR_CHUNK;   // 5
+constexpr uint8_t  SAR_OUT_SLOTS = 10;                       // a full Reticulum resource window (10 on a slow link)
+constexpr uint16_t SAR_OUT_MAX   = 512;                      // largest packet held (Reticulum sends at most 500)
+constexpr uint8_t  SAR_OUT_FRAGS = (SAR_OUT_MAX + SAR_CHUNK - 1) / SAR_CHUNK;   // 4
 
 enum SarOutState : uint8_t {
     SAR_OUT_FREE = 0,

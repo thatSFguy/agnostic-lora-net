@@ -17,12 +17,12 @@ numbers here (+10%) to arm the check for that board.
 
 | env | flash budget (bytes) | RAM budget (bytes) | baseline flash | baseline RAM | baseline version |
 |---|---|---|---|---|---|
-| `wiscore_rak4631` | 335872 | 77824 | 290084 | 67020 | v0.15.0 |
-| `xiao_nrf52` | 336896 | 78848 | 290556 | 67140 | v0.15.0 |
-| `promicro` | 335872 | 78848 | 290244 | 67140 | v0.15.0 |
+| `wiscore_rak4631` | 335872 | 81920 | 290084 | 67020 | v0.15.0 |
+| `xiao_nrf52` | 336896 | 82944 | 290556 | 67140 | v0.15.0 |
+| `promicro` | 335872 | 82944 | 290244 | 67140 | v0.15.0 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
-| `heltec_v4` | 472064 | 83968 | 428945 | 68000 | v0.15.0 |
-| `xiao_esp32s3` | 476160 | 83968 | 432617 | 68268 | v0.15.0 |
+| `heltec_v4` | 472064 | 88064 | 428945 | 68000 | v0.15.0 |
+| `xiao_esp32s3` | 476160 | 88064 | 432617 | 68268 | v0.15.0 |
 
 Baselines were captured from the `main` CI build of v0.15.0
 (commit `0fa0a37`, run 28237078384, 2026-06-26).
@@ -76,3 +76,11 @@ Baselines were captured from the `main` CI build of v0.15.0
   boards had 1.2 to 2.2 kB left. The BLE work itself came out smaller than the room it
   freed: folding eight copies of the save routine into one (`store_save`) left the boards
   about 1.9 kB smaller than before, at 39% of chip flash.
+- 2026-12: RAM budgets raised by 4 KiB on every armed board at the operator's request
+  (`wiscore_rak4631` 77824 -> 81920, `xiao_nrf52` and `promicro` 78848 -> 82944, ESP32-S3
+  83968 -> 88064), baselines unchanged. The send slots (`sar_out`) went from 4 packets of
+  768 bytes to 10 of 512 (3.3 -> 5.5 kB): a Reticulum resource sends windows of up to 10
+  packets, and over BLE the node cannot make the host wait, so the fifth packet of a
+  window was refused and cost a 15-20 s timeout. The nRF52 boards were 0.7 to 1.7 kB over
+  and now use 32 to 34% of chip RAM. The ESP32 boards were inside their budget locally but
+  CI reads about 4 kB more there.

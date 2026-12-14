@@ -2,7 +2,7 @@
 
 namespace mesh {
 
-static_assert(sizeof(SarOut) <= 3300, "SarOut must stay small");
+static_assert(sizeof(SarOut) <= 5700, "SarOut must stay small");
 static_assert(SAR_OUT_FRAGS <= 8, "resend_mask is a uint8_t");
 
 void SarOut::init(uint32_t grace_ms, uint32_t done_gap_ms, uint32_t other_gap_ms) {

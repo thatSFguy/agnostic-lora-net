@@ -184,14 +184,14 @@ static void test_same_dst_order() {
 static void test_nack_during_other_first_pass() {
     SarOut& o = *mk();
     uint8_t sa, sb;
-    put(o, A, 700, 1, 0, 0, &sa);            // 5 fragments
+    put(o, A, 512, 1, 0, 0, &sa);            // 4 fragments
     drain(o, 0);
     TEST_ASSERT_EQUAL(SAR_OUT_SENT, o.at(sa)->state);
     put(o, B, 400, 2, 1, 10, &sb);           // 3 fragments
     SarOutPick p;
     TEST_ASSERT_TRUE(step(o, OTHER_GAP, &p));   // B frag 0
     TEST_ASSERT_EQUAL_UINT8(sb, p.slot);
-    uint16_t req[3] = {4, 1, 2};
+    uint16_t req[3] = {3, 1, 2};
     TEST_ASSERT_EQUAL_UINT8(3, o.on_nack(A, 1, req, 3, OTHER_GAP + 1));
     // B's first pass must finish first
     TEST_ASSERT_TRUE(step(o, OTHER_GAP + 2, &p));
@@ -199,7 +199,7 @@ static void test_nack_during_other_first_pass() {
     TEST_ASSERT_TRUE(step(o, OTHER_GAP + 3, &p));
     TEST_ASSERT_EQUAL_UINT8(sb, p.slot); TEST_ASSERT_EQUAL_UINT16(2, p.idx); TEST_ASSERT_TRUE(p.last);
     // then A's resends, ascending
-    uint16_t want[3] = {1, 2, 4};
+    uint16_t want[3] = {1, 2, 3};
     for (int i = 0; i < 3; i++) {
         TEST_ASSERT_TRUE(step(o, OTHER_GAP + 4 + i, &p));
         TEST_ASSERT_EQUAL_UINT8(sa, p.slot);
@@ -307,6 +307,8 @@ static void test_eviction_order() {
     SarOut& o = *mk();
     uint8_t s[4];
     for (int i = 0; i < 4; i++) put(o, nid_from_u32(0x100 + i), 100, i, i, 0, &s[i]);
+    // the rest of the slots hold packets that stay WAITING behind the four under test
+    for (int i = 4; i < SAR_OUT_SLOTS; i++) put(o, nid_from_u32(0x100 + i % 4), 100, 100 + i, 100 + i, 0);
     TEST_ASSERT_EQUAL(SAR_OUT_FULL, put(o, A, 100, 9, 9, 0));      // all WAITING
     TEST_ASSERT_EQUAL_UINT32(0, o.evicted_count());
     // all four sent, spaced out

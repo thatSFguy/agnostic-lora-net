@@ -201,8 +201,9 @@ Interleaved senders, and two senders using the same transfer id, are covered by 
 tests only: the bench has two boards, so on hardware this has carried single-sender
 traffic (380-byte link packets, including recovery of a dropped fragment).
 
-**Status: send side built.** Outbound fragmented packets of up to 768 bytes sit in four
-slots (`lib/mesh/sar_out`). Each keeps its bytes until the receiver's DONE or the 10 s
+**Status: send side built.** Outbound fragmented packets of up to 512 bytes sit in ten
+slots (`lib/mesh/sar_out`; four of 768 bytes until a phone's Reticulum resource showed
+that a window of up to ten packets arrives at once and BLE cannot make the host wait). Each keeps its bytes until the receiver's DONE or the 10 s
 grace, so a NACK for an earlier packet is answered after a later one has started. A
 packet to another destination starts after a short gap (the last fragment's airtime,
 three DONE-sized airtimes and the ACK hold, about 1.9 s at 62.5 kHz/SF7 from when that
