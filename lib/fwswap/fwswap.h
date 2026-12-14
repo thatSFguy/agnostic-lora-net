@@ -32,12 +32,16 @@ extern "C" {
 #define FWS_W_NPAGES      3u              // pages to swap: enough to cover the old and the new image
 #define FWS_W_CHECK       4u              // fws_req_check(size, crc, npages)
 #define FWS_W_COMMIT      5u              // FWS_COMMIT, written last: the request is complete
-#define FWS_W_LOG1        8u              // install log, 3 words a page
-#define FWS_W_TRIAL       (FWS_W_LOG1 + 3u * FWS_MAX_PAGES)   // 392: new image is in slot A
-#define FWS_W_ATTEMPT     (FWS_W_TRIAL + 1u)                  // one word for each trial boot
+// The state words sit BEFORE the logs. The loader appends single words, but the application
+// can only rewrite the whole page (erase, then program in address order). Whatever prefix
+// of the page a power cut leaves behind must read as a safe state: a log word is only ever
+// present together with the TRIAL word in front of it.
+#define FWS_W_TRIAL       6u              // new image is in slot A
+#define FWS_W_CONFIRM     7u              // written by the new image when it is healthy
+#define FWS_W_ATTEMPT     8u              // one word for each trial boot
 #define FWS_MAX_ATTEMPTS  3u
-#define FWS_W_CONFIRM     (FWS_W_ATTEMPT + FWS_MAX_ATTEMPTS)  // written by the new image when it is healthy
-#define FWS_W_LOG2        400u            // roll-back log, 3 words a page
+#define FWS_W_LOG1        16u             // install log, 3 words a page
+#define FWS_W_LOG2        (FWS_W_LOG1 + 3u * FWS_MAX_PAGES)   // 400: roll-back log
 #define FWS_W_ROLLED      (FWS_W_LOG2 + 3u * FWS_MAX_PAGES)   // 784: old image is back in slot A
 #define FWS_W_ABORT       (FWS_W_ROLLED + 1u)                 // slot B failed its CRC; nothing was changed
 #define FWS_WORDS         (FWS_PAGE / 4u)
@@ -139,6 +143,14 @@ static inline int fws_request_valid(const fws_ctx* c, uint32_t* size, uint32_t* 
     if (*npages == 0 || *npages > c->slot_pages || *npages > FWS_MAX_PAGES) return 0;
     if (*size == 0 || *size > *npages * FWS_PAGE) return 0;
     return 1;
+}
+
+// Fill the header words of a request into a blank page image (the application writes it).
+static inline void fws_make_request(uint32_t* page_words, uint32_t size, uint32_t crc, uint32_t npages) {
+    page_words[FWS_W_MAGIC] = FWS_MAGIC;  page_words[FWS_W_SIZE] = size;
+    page_words[FWS_W_CRC] = crc;          page_words[FWS_W_NPAGES] = npages;
+    page_words[FWS_W_CHECK] = fws_req_check(size, crc, npages);
+    page_words[FWS_W_COMMIT] = FWS_COMMIT;
 }
 
 // The loader calls this once at every boot, before starting slot A.

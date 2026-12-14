@@ -136,6 +136,32 @@ At the default radio settings (62.5 kHz, SF7), on the bench, nodes a few metres 
 
 These settings favour range over speed. A wider bandwidth is faster and reaches less far.
 
+### How large a mesh
+
+The largest mesh tried so far is five nodes on a bench. The limits below come from the
+firmware's table sizes and from airtime arithmetic, not from a large deployment.
+
+| Limit | Value | Set by |
+|---|---|---|
+| Nodes a node can route to | 64, so about 65 nodes in one mesh | table size in firmware (RAM) |
+| Direct neighbours of one node | 32 | table size in firmware (RAM) |
+| Hops | 16 | routing constant |
+| Reticulum destinations one companion keeps track of | 32, and 8 links at once | table size in firmware (RAM) |
+| Nodes within radio range of each other | a few tens at most | airtime |
+
+The table sizes are compile-time constants chosen to fit the nRF52840's RAM budget
+([`docs/size-budget.md`](docs/size-budget.md)). Node ids are 16 bytes, so the wire format
+itself does not limit the node count.
+
+Airtime is the limit that arrives first. Every node sends a signed beacon about every
+40 s at the default settings, and a full beacon is about 0.8 s on air, so each node
+within earshot can take up to 2 % of the channel before any traffic. Twenty nodes that
+all hear each other would spend up to 40 % of the airtime on beacons. A beacon also
+carries only about three routes, so a large routing table takes many beacon periods to
+spread, and the mesh reacts to changes more slowly as it grows. A mesh spread out over
+distance, where each node hears only a few others, gets much closer to the table limits
+than one where every node hears every other.
+
 ## Why not just Meshtastic / MeshCore?
 
 Same radios, same physics, different job. Meshtastic and MeshCore are complete

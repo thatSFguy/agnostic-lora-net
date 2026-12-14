@@ -168,8 +168,29 @@ void test_power_cut_torn_confirm()   { power_cut_sweep(true,  true); }
 void test_power_cut_clean_rollback() { power_cut_sweep(false, false); }
 void test_power_cut_torn_rollback()  { power_cut_sweep(true,  false); }
 
+// The application confirms by rewriting the whole status page: erase, then program in
+// address order. Cut that rewrite after any number of words: the new image must stay in
+// slot A and must never be half swapped.
+void test_confirm_by_page_rewrite_is_safe_at_any_cut() {
+    for (uint32_t words = 0; words <= FWS_WORDS; words += (words < 24 ? 1 : 37)) {
+        stage(13000, 17000);
+        fws_result r; TEST_ASSERT(boot(-1, false, &r)); TEST_ASSERT_EQUAL(FWS_INSTALLED, r);
+        std::vector<uint8_t> want(flash.begin() + (STATUS - BASE), flash.begin() + (STATUS - BASE) + FWS_PAGE);
+        uint32_t mark = FWS_MARK; memcpy(&want[4 * FWS_W_CONFIRM], &mark, 4);
+        memset(&flash[STATUS - BASE], 0xFF, FWS_PAGE);                       // erased ...
+        memcpy(&flash[STATUS - BASE], want.data(), 4 * words);               // ... and partly programmed
+        for (int i = 0; i < 6; i++) {                                        // boots until it settles
+            TEST_ASSERT(boot(-1, false, &r));
+            TEST_ASSERT(holds(SLOT_A, NEW));
+            if (r == FWS_TRIAL) word(FWS_W_CONFIRM, FWS_MARK);               // the healthy image confirms again
+        }
+        TEST_ASSERT(r == FWS_NONE || r == FWS_ABORTED || r == FWS_CONFIRMED);
+    }
+}
+
 void test_status_layout_fits() {
-    TEST_ASSERT(FWS_W_CONFIRM < FWS_W_LOG2);
+    TEST_ASSERT(FWS_W_COMMIT < FWS_W_TRIAL && FWS_W_ATTEMPT + FWS_MAX_ATTEMPTS <= FWS_W_LOG1);
+    TEST_ASSERT(FWS_W_TRIAL < FWS_W_LOG1 && FWS_W_CONFIRM < FWS_W_LOG1);
     TEST_ASSERT(FWS_W_ABORT < FWS_WORDS);
     for (uint32_t k = 0; k < 3 * FWS_MAX_PAGES; k++) {
         TEST_ASSERT(fws_log_word(1, k) != FWS_ERASED && fws_log_word(1, k) != fws_log_word(2, k));
@@ -187,6 +208,7 @@ int main(int, char**) {
     RUN_TEST(test_power_cut_torn_confirm);
     RUN_TEST(test_power_cut_clean_rollback);
     RUN_TEST(test_power_cut_torn_rollback);
+    RUN_TEST(test_confirm_by_page_rewrite_is_safe_at_any_cut);
     RUN_TEST(test_status_layout_fits);
     return UNITY_END();
 }

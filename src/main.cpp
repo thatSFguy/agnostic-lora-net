@@ -524,6 +524,12 @@ static inline bool host_tunnel_active() {
 // Scheduled reboot (board-agnostic — used by remote CTRL_BLE-on and CTRL_RETUNE, neither of which
 // is BLE-only). They persist their change to flash then reboot; the boot path applies it cleanly.
 static uint32_t  reboot_at = 0;   // millis() at which to reboot; 0 = none
+static bool      fw_heard_ann = false;   // a signed announce verified since boot (firmware trial health check)
+#ifdef AGN_FW_LOADER
+static void fw_console(char* a);   // defined with the firmware-update code below
+static void fw_boot_check();
+static void fw_tick();
+#endif
 static void node_reboot() {
 #if defined(ESP32)
     esp_restart();
@@ -2196,6 +2202,7 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
                         char l[120];
                         snprintf(l, sizeof(l), "[ann] %s pub=%s sig=ok", idhx, pubhx);
                         g_con->println(l);
+                        fw_heard_ann = true;
                     } else {
                         char l[64];
                         snprintf(l, sizeof(l), "[ann] %s sig=bad", idhx);
@@ -3214,6 +3221,10 @@ static void handle_command(char* line) {
                       (unsigned)pwr_resume_mv, (unsigned)batt_last_mv,
                       batt_scale > 0.0f ? "" : "; NOT calibrated, cut-off inactive until `batt cal`");
         Serial.println(l);
+#ifdef AGN_FW_LOADER
+    } else if (!strcmp(cmd, "fw")) {           // firmware update: status, staging, install
+        fw_console(strtok(nullptr, " "));
+#endif
     } else if (!strcmp(cmd, "reboot")) {
         Serial.println("rebooting"); reboot_at = millis() + 500;
     } else if (!strcmp(cmd, "mobile")) {       // mobile [on|off] — flag a moving node (controller keeps TX-power headroom)
@@ -3550,6 +3561,126 @@ static void handle_command(char* line) {
 
 // Run one console line, routing its output to `out` (the transport it came in on),
 // then restore the default sink. Used by both the USB console and the BLE demux.
+// ---- Firmware update: staging and install (boards with the update loader, loader/) ----
+// A new image is written into slot B while this one runs. `install` checks it, writes a
+// request into the status page and restarts; the loader swaps the slots. The new image
+// then runs on trial: it confirms itself once it has been up for a minute and has
+// verified a neighbour's signed announce. If it has not confirmed when the trial time
+// runs out it restarts, and after FWS_MAX_ATTEMPTS trial boots the loader puts the old
+// image back. A hang or crash ends in the watchdog and counts the same way.
+#ifdef AGN_FW_LOADER
+#include "flash/flash_nrf5x.h"
+#include "../loader/layout.h"
+#include "fwswap.h"
+#ifndef AGN_FW_TRIAL_MS
+#  define AGN_FW_TRIAL_MS (10UL * 60UL * 1000UL)
+#endif
+extern "C" { extern uint32_t __etext; extern uint32_t __data_start__; extern uint32_t __stop_fs_data; }
+static bool     fw_trial = false, fw_hold = false;
+static uint32_t fw_trial_deadline = 0;
+
+static uint32_t fw_own_size() {
+    // code and constants, then the initial values of .data and of the two small sections
+    // the linker script places after it (.svc_data, .fs_data)
+    return ((uint32_t)&__etext - ALN_SLOT_A) + ((uint32_t)&__stop_fs_data - (uint32_t)&__data_start__);
+}
+static const uint32_t* fw_st() { return (const uint32_t*)ALN_STATUS; }
+static bool fw_req_ok() {
+    const uint32_t* w = fw_st();
+    return w[FWS_W_MAGIC] == FWS_MAGIC && w[FWS_W_COMMIT] == FWS_COMMIT &&
+           w[FWS_W_CHECK] == fws_req_check(w[FWS_W_SIZE], w[FWS_W_CRC], w[FWS_W_NPAGES]);
+}
+static const char* fw_state() {
+    const uint32_t* w = fw_st();
+    if (!fw_req_ok())                  return "none";
+    if (w[FWS_W_ABORT] == FWS_MARK)    return "aborted";       // the staged image failed the loader's check
+    if (w[FWS_W_ROLLED] == FWS_MARK)   return "rolled-back";
+    if (w[FWS_W_CONFIRM] == FWS_MARK)  return "confirmed";
+    if (w[FWS_W_TRIAL] == FWS_MARK)    return "trial";
+    return "requested";
+}
+static uint32_t fw_crc(uint32_t addr, uint32_t size) { return fws_crc32_update(0, (const uint8_t*)addr, size); }
+
+static void fw_confirm() {
+    uint32_t v = FWS_MARK;
+    flash_nrf5x_write(ALN_STATUS + 4u * FWS_W_CONFIRM, &v, 4);
+    flash_nrf5x_flush();
+    fw_trial = false;
+    Serial.println(fw_st()[FWS_W_CONFIRM] == FWS_MARK ? "[fw] confirmed: this image stays" : "[fw] confirm FAILED to write");
+}
+static void fw_boot_check() {
+    if (strcmp(fw_state(), "trial")) return;
+    fw_trial = true; fw_trial_deadline = millis() + AGN_FW_TRIAL_MS;
+    Serial.println("[fw] trial boot of a new image");
+}
+static void fw_tick() {
+    if (!fw_trial) return;
+    if (!fw_hold && fw_heard_ann && millis() > 60000UL) fw_confirm();
+    else if ((int32_t)(millis() - fw_trial_deadline) >= 0) {
+        Serial.println("[fw] trial not confirmed, restarting");
+        Serial.flush(); node_reboot();
+    }
+}
+// Write part of a new image into slot B. Whole pages are erased and written as they fill.
+static bool fw_put(uint32_t off, const uint8_t* data, uint32_t n) {
+    if (off + n > (uint32_t)ALN_SLOT_PAGES * FWS_PAGE || off + n < off) return false;
+    return flash_nrf5x_write(ALN_SLOT_B + off, data, n) == (int)n;
+}
+static void fw_install(uint32_t size, uint32_t crc) {
+    char l[112];
+    flash_nrf5x_flush();
+    if (size < 1024 || size > (uint32_t)ALN_SLOT_PAGES * FWS_PAGE) { Serial.println("[fw] install refused: size"); return; }
+    uint32_t have = fw_crc(ALN_SLOT_B, size);
+    const uint32_t* v = (const uint32_t*)ALN_SLOT_B;
+    bool vec_ok = v[0] >= 0x20000000UL && v[0] <= 0x20040000UL && (v[1] & 1) && v[1] >= ALN_SLOT_A && v[1] < ALN_SLOT_B;
+    if (have != crc || !vec_ok) {
+        snprintf(l, sizeof(l), "[fw] install refused: staged crc=%08lX want=%08lX vectors=%s", (unsigned long)have, (unsigned long)crc, vec_ok ? "ok" : "bad");
+        Serial.println(l); return;
+    }
+    uint32_t own = fw_own_size() + 256;          // a little over: the old image must come back whole
+    uint32_t big = size > own ? size : own;
+    uint32_t hdr[8]; memset(hdr, 0xFF, sizeof(hdr));
+    fws_make_request(hdr, size, crc, (big + FWS_PAGE - 1) / FWS_PAGE);
+    flash_nrf5x_erase(ALN_STATUS);
+    flash_nrf5x_write(ALN_STATUS, hdr, sizeof(hdr));
+    flash_nrf5x_flush();
+    if (!fw_req_ok()) { Serial.println("[fw] install FAILED: could not write the request"); return; }
+    snprintf(l, sizeof(l), "[fw] install requested: %lu bytes crc=%08lX, restarting", (unsigned long)size, (unsigned long)crc);
+    Serial.println(l);
+    reboot_at = millis() + 1500;
+}
+static void fw_console(char* a) {
+    char l[128];
+    if (!a) {
+        uint32_t own = fw_own_size();
+        snprintf(l, sizeof(l), "fw running=%lu bytes crc=%08lX  state=%s%s  slot=%lu bytes", (unsigned long)own,
+                 (unsigned long)fw_crc(ALN_SLOT_A, own), fw_state(), fw_trial ? (fw_hold ? " (held)" : " (on trial)") : "",
+                 (unsigned long)ALN_SLOT_PAGES * FWS_PAGE);
+        Serial.println(l);
+    } else if (!strcmp(a, "put")) {                 // fw put <offset> <hex>
+        char* o = strtok(nullptr, " "); char* h = strtok(nullptr, " ");
+        static uint8_t buf[112];
+        uint16_t n = h ? hex_decode(h, buf, sizeof(buf)) : 0;
+        uint32_t off = o ? strtoul(o, nullptr, 10) : 0;
+        snprintf(l, sizeof(l), (n && fw_put(off, buf, n)) ? "ok %lu" : "err %lu", (unsigned long)off);
+        Serial.println(l);
+    } else if (!strcmp(a, "crc")) {                 // fw crc <size>: CRC-32 of what is staged
+        char* z = strtok(nullptr, " "); uint32_t size = z ? strtoul(z, nullptr, 10) : 0;
+        flash_nrf5x_flush();
+        if (!size || size > (uint32_t)ALN_SLOT_PAGES * FWS_PAGE) { Serial.println("usage: fw crc <bytes>"); return; }
+        snprintf(l, sizeof(l), "fw staged crc=%08lX", (unsigned long)fw_crc(ALN_SLOT_B, size)); Serial.println(l);
+    } else if (!strcmp(a, "install")) {             // fw install <size> <crc32 hex>
+        char* z = strtok(nullptr, " "); char* c = strtok(nullptr, " ");
+        if (!z || !c) { Serial.println("usage: fw install <bytes> <crc32 hex>"); return; }
+        fw_install(strtoul(z, nullptr, 10), strtoul(c, nullptr, 16));
+    } else if (!strcmp(a, "confirm")) {
+        if (fw_trial) fw_confirm(); else Serial.println("[fw] not on trial");
+    } else if (!strcmp(a, "hold")) {                // bench: this boot does not confirm itself
+        fw_hold = true; Serial.println("[fw] held: no automatic confirm this boot");
+    } else Serial.println("usage: fw | fw put <offset> <hex> | fw crc <bytes> | fw install <bytes> <crc32> | fw confirm | fw hold");
+}
+#endif
+
 static void console_exec(char* line, Print* out) {
     g_con = out;
     handle_command(line);
@@ -3738,6 +3869,9 @@ void setup() {
     batt_cfg_load();   // restore the battery calibration scale (LittleFS, like rf/ble)
     batt_refresh();
     pwr_cfg_load();    // idle sleep and the low-battery cut-off
+#ifdef AGN_FW_LOADER
+    fw_boot_check();   // a new image runs on trial until it confirms itself
+#endif
     net_cfg_load();    // restore the beacon-period setting (0 = auto-by-SF)
     kiss_cfg_load();   // restore KISS TNC mode (the node can boot as a TNC appliance)
     node_cfg_load();   // restore the mobile flag
@@ -3975,6 +4109,9 @@ static void agn_loop_once() {
     // Scheduled reboot: a remote BLE-ON or RETUNE staged its change to flash and asked for a
     // reboot; the boot path applies it cleanly. Delayed so the ack drains the TX queue first.
     if (reboot_at && (int32_t)(millis() - reboot_at) >= 0) node_reboot();
+#ifdef AGN_FW_LOADER
+    fw_tick();
+#endif
 
 #ifdef AGN_BLE
     ble_poll();    // service the BLE UART (echo) — must stay non-blocking
