@@ -199,8 +199,27 @@ DONE (`lib/mesh/sar_pool`); larger transfers still use the single 8 kB reassembl
 packet is handed to the host once, so a late duplicate fragment no longer redelivers it.
 Interleaved senders, and two senders using the same transfer id, are covered by host
 tests only: the bench has two boards, so on hardware this has carried single-sender
-traffic (380-byte link packets, including recovery of a dropped fragment). The send side
-is unchanged: one outbound transfer at a time, the rest queued.
+traffic (380-byte link packets, including recovery of a dropped fragment).
+
+**Status: send side built.** Outbound fragmented packets of up to 768 bytes sit in four
+slots (`lib/mesh/sar_out`). Each keeps its bytes until the receiver's DONE or the 10 s
+grace, so a NACK for an earlier packet is answered after a later one has started. A
+packet to another destination starts after a short gap (the last fragment's airtime,
+three DONE-sized airtimes and the ACK hold, about 1.9 s at 62.5 kHz/SF7 from when that
+fragment was queued) without waiting for the first one's DONE. Packets to
+the same destination still go one at a time, in order, each after the previous DONE plus
+1.5 s or the grace. When the slots are full a new packet replaces the oldest one that is
+only being held for recovery. On a three-board bench, four 380-byte packets queued at
+once to two neighbours, alternating, arrived in 10.4 s with no resend requests; with one
+fragment dropped, in 12 s, and the fourth packet started before the third one's DONE
+came back. A first version measured the gap without the last fragment's airtime, and the
+next burst went out on top of the DONE. The console file send (`xfer`, up to 8 kB) keeps its own single
+buffer.
+
+The same test found an older fault. A node started its data packet ids at 0 on every
+boot, and peers keep the last 64 (sender, packet id) pairs with no ageing, so the first
+packets from a rebooted node were link-ACKed and then dropped as duplicates. Packet ids
+and transfer ids now start at a value from the hardware RNG.
 
 ### Full-size packets: send the fragments as one burst
 

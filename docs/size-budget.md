@@ -21,8 +21,8 @@ numbers here (+10%) to arm the check for that board.
 | `xiao_nrf52` | 320512 | 78848 | 290556 | 67140 | v0.15.0 |
 | `promicro` | 319488 | 78848 | 290244 | 67140 | v0.15.0 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
-| `heltec_v4` | 472064 | 79872 | 428945 | 68000 | v0.15.0 |
-| `xiao_esp32s3` | 476160 | 79872 | 432617 | 68268 | v0.15.0 |
+| `heltec_v4` | 472064 | 83968 | 428945 | 68000 | v0.15.0 |
+| `xiao_esp32s3` | 476160 | 83968 | 432617 | 68268 | v0.15.0 |
 
 Baselines were captured from the `main` CI build of v0.15.0
 (commit `0fa0a37`, run 28237078384, 2026-06-26).
@@ -63,3 +63,10 @@ Baselines were captured from the `main` CI build of v0.15.0
   2.3 kB) put the three boards 0.5 to 1.4 kB over. Compatibility work; the boards use
   30 to 32% of chip RAM. The same change adds about 7.6 kB of flash, which leaves the
   nRF52 boards about 8.5 kB under their flash budgets.
+- 2026-12: ESP32-S3 RAM budgets raised 79872 -> 83968 (+4 KiB), baselines unchanged.
+  The reassembly pool (`sar_pool`, 1.7 kB) put `heltec_v4` 1036 bytes and `xiao_esp32s3`
+  1648 bytes over on CI, which reads about 4 kB more ESP32 RAM than a local build; that
+  commit went in with a failing size check. Both boards use about 25% of chip RAM. The
+  send slots that followed (`sar_out`) replace the old tunnel queue and add about 0.1 kB
+  of RAM and 2.8 kB of flash, leaving the nRF52 boards about 3 kB under their flash
+  budgets.

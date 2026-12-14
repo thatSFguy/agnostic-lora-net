@@ -29,6 +29,7 @@
 #include "rns_fanout.h"
 #include "rns_replay.h"
 #include "sar_pool.h"
+#include "sar_out.h"
 #include "control.h"
 #include "sar.h"
 #include "locator_dir.h"
@@ -136,13 +137,15 @@ static inline void led_off() { digitalWrite(LED_BUILTIN, !LED_STATE_ON); }
 static uint8_t   sar_buf[mesh::SAR_MAX_FILE];   // outbound load buffer
 static uint32_t  sar_len      = 0;              // bytes loaded
 static uint32_t  sar_crc      = 0;              // expected CRC of the load
-static uint16_t  sar_xfer_id  = 0;              // increments per transfer
+static uint16_t  sar_xfer_id  = 0;              // increments per transfer (file or app packet)
+static uint16_t  sar_file_xid = 0;              // transfer id of the console file send in sar_buf
 static bool      sar_tx_active = false;
 static node_id_t sar_tx_dst   = {};
 static uint16_t  sar_tx_idx   = 0;
 static uint16_t  sar_tx_count = 0;
 static mesh::SarReassembler sar_rx;             // inbound reassembly (one transfer, up to 8 kB)
 static mesh::SarPool        sar_pool;           // inbound app packets (<= 512 B), several senders at once
+static mesh::SarOut         sar_out;            // outbound app packets needing SAR, several at once
 static void sar_pool_rx(node_id_t src, const uint8_t* pay, uint16_t plen);   // fwd decl
 static uint32_t  sar_quiet_until = 0;           // suppress our beacons during a transfer
 // Tunnel mode: USB serial becomes a binary HDLC pipe carrying [u32 node][payload],
@@ -759,19 +762,24 @@ static bool sar_rx_busy() {
     return sar_rx.active() && !sar_rx.complete() &&
            (int32_t)(millis() - sar_rx_last_ms) < (int32_t)SAR_RX_DEFER_MS;
 }
-// Outbound tunnel ingest queue (BR-6): a host frame needing SAR while a transfer is
-// already airing used to be DROPPED busy — the app's RNS retry redelivered it ~70 s
-// later, which reads as a "stuck in sending" message. Queue it instead and start it
-// once the active transfer ends. The drain waits out the receiver's NACK window first:
-// NACKs only match the live sar_xfer_id, so starting the next transfer too early
-// forfeits resend recovery for the previous one.
-struct TunPending { node_id_t dst; uint16_t len; uint8_t buf[TUN_HOST_MAX]; };
-static const uint8_t  TQ_CAP = 4;
-static TunPending tq[TQ_CAP];
-static uint8_t   tq_head = 0, tq_count = 0;
-static uint32_t  sar_tx_done_ms = 0;                 // when the last outbound pass finished
+// Outbound app packets that need SAR live in sar_out (lib/mesh/sar_out): four slots,
+// each keeping its bytes until the receiver's DONE or the grace below, so a NACK for an
+// earlier packet is still answered after a later one has started. One transfer per
+// destination at a time; a packet to another destination starts after a short gap and
+// does not wait for the first one's DONE (BR-6 queued these behind a single buffer).
+// The grace covers the receiver's NACK timer; the DONE gap leaves the channel clear for
+// the receiver's own replies (part-request, proof) before the next packet to it.
 static const uint32_t TQ_DRAIN_GRACE_MS = SAR_NACK_TIMEOUT_MS + 4000;
-static const uint32_t TQ_DONE_GAP_MS    = 1500;   // post-DONE breathing room for the receiver's replies
+static const uint32_t TQ_DONE_GAP_MS    = 1500;
+static uint8_t   sar_out_queued = 0;    // slots reported "queued", for the "dequeued" line
+// True while an app packet's fragments are going out (first pass or resends).
+static bool sar_out_airing() {
+    for (uint8_t i = 0; i < mesh::SAR_OUT_SLOTS; i++) {
+        const mesh::SarOutSlot* s = sar_out.at(i);
+        if (s->state == mesh::SAR_OUT_SENDING || (s->state == mesh::SAR_OUT_SENT && s->resend_mask)) return true;
+    }
+    return false;
+}
 
 // Cadence for ageing out dead neighbours/routes.
 static const uint32_t TICK_PERIOD_MS = 5000;
@@ -2021,8 +2029,8 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
                     // zero-gap drain lost a fragment on nearly every chunk and NACK
                     // churn made it SLOWER than the full 10 s grace).
                     uint16_t xid = mesh::sar_parse_done(pay, plen);
-                    if (xid == sar_xfer_id && !sar_tx_active && !sar_resend_active) {
-                        sar_tx_done_ms = millis() - (TQ_DRAIN_GRACE_MS - TQ_DONE_GAP_MS);
+                    if (sar_out.on_done(net.src, xid, millis()) ||
+                        (xid == sar_file_xid && !sar_tx_active && !sar_resend_active)) {
                         snprintf(line, sizeof(line), "[SAR] done xfer=%u acked", (unsigned)xid);
                         Serial.println(line);
                     }
@@ -2032,7 +2040,13 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
                     // A receiver is asking us to resend the fragments it's missing.
                     uint16_t xid; uint16_t req[mesh::SAR_MAX_FRAGS];
                     uint16_t nr = mesh::sar_parse_nack(pay, plen, &xid, req, mesh::SAR_MAX_FRAGS);
-                    if (xid == sar_xfer_id && sar_len > 0 && nr > 0) {
+                    uint8_t na = sar_out.on_nack(net.src, xid, req, nr, millis());
+                    if (na > 0) {
+                        char srchx[33]; nid_hex(net.src, srchx);
+                        snprintf(line, sizeof(line), "[SAR] NACK from %s: resending %u frag(s)",
+                                 srchx, (unsigned)na);
+                        Serial.println(line);
+                    } else if (xid == sar_file_xid && sar_len > 0 && nr > 0) {
                         memcpy(sar_resend, req, nr * sizeof(uint16_t));
                         sar_resend_n = nr; sar_resend_idx = 0; sar_resend_active = true;
                         sar_tx_dst = net.src;
@@ -2332,7 +2346,7 @@ static uint32_t rns_carry_airtime_ms(uint16_t n) {
 static void rns_fanout_tick() {
     if (!kiss_auto() || !router) return;
     if (!rns_fanout.ready(millis())) return;
-    if (sar_tx_active || sar_resend_active || tq_count > 0 || txq_count > 0 || sar_rx_busy()) return;
+    if (sar_tx_active || sar_resend_active || sar_out.busy() || txq_count > 0 || sar_rx_busy()) return;
     const uint8_t* p; uint16_t n;
     if (!rns_fanout.head(&p, &n)) return;
     const mesh::RoutingTable& rt = router->routes();
@@ -2371,12 +2385,6 @@ static void rns_replay_tick() {
 }
 
 // Handle a frame from the host: [addr_type][addr_len][addr][payload] -> send into the mesh.
-static void sar_start(node_id_t dst, const uint8_t* payload, uint16_t plen) {
-    memcpy(sar_buf, payload, plen);
-    sar_len = plen; sar_crc = mesh::sar_crc32(sar_buf, plen); sar_xfer_id++;
-    sar_tx_dst = dst; sar_tx_count = mesh::sar_frag_count(plen); sar_tx_idx = 0; sar_tx_active = true;
-}
-
 static void tunnel_rx_frame(const uint8_t* f, uint16_t n) {
     // Envelope rejects must be LOUD: a silently-eaten host frame looks like an app
     // that never sent — that ambiguity hid a vanishing first-send for a whole morning.
@@ -2418,34 +2426,28 @@ static void tunnel_send(node_id_t dst, const uint8_t* payload, uint16_t plen) {
     if (plen <= MAX_PAYLOAD - HEADER_BYTES) {
         send_data_bytes(dst, payload, plen, false);   // fits one frame
         snprintf(m, sizeof(m), "[tun] >%s %uB 1-frame", dsthx, (unsigned)plen);
-    } else if (!sar_tx_active && !sar_resend_active && tq_count == 0 && plen <= mesh::SAR_MAX_FILE) {
-        sar_start(dst, payload, plen);                 // larger: segment over the mesh
-        snprintf(m, sizeof(m), "[tun] >%s %uB sar=%u", dsthx, (unsigned)plen,
-                 (unsigned)sar_tx_count);
-    } else if (tq_count < TQ_CAP && plen <= TUN_HOST_MAX) {  // dsthx in scope
-        // An identical payload already airing or queued is an app-layer retry of a
-        // packet we haven't delivered yet — a second copy would only double airtime
-        // (the original's delivery proof satisfies the retry: same packet, same hash).
-        bool dup = (sar_tx_active || sar_resend_active) && sar_tx_dst == dst &&
-                   sar_len == plen && memcmp(sar_buf, payload, plen) == 0;
-        for (uint8_t k = 0; !dup && k < tq_count; k++) {
-            TunPending& q = tq[(tq_head + k) % TQ_CAP];
-            dup = q.dst == dst && q.len == plen && memcmp(q.buf, payload, plen) == 0;
-        }
-        if (dup) {
+    } else {
+        // Larger: segment over the mesh. An identical payload already waiting or airing
+        // is an app-layer retry of a packet we haven't delivered yet; a second copy would
+        // only double airtime (the original's delivery proof satisfies the retry).
+        uint8_t slot = 0;
+        mesh::SarOutOffer r = sar_out.offer(dst, payload, plen, (uint16_t)(sar_xfer_id + 1), millis(), &slot);
+        if (r == mesh::SAR_OUT_QUEUED) {
+            sar_xfer_id++;
+            if (sar_out.used_count() == 1 && !sar_tx_active && !sar_resend_active) {
+                snprintf(m, sizeof(m), "[tun] >%s %uB sar=%u", dsthx, (unsigned)plen,
+                         (unsigned)sar_out.at(slot)->count);
+            } else {
+                sar_out_queued |= (uint8_t)(1u << slot);
+                snprintf(m, sizeof(m), "[tun] >%s %uB queued=%u", dsthx, (unsigned)plen,
+                         (unsigned)sar_out.waiting_count());
+            }
+        } else if (r == mesh::SAR_OUT_DUP) {
             snprintf(m, sizeof(m), "[tun] >%s %uB dup-drop", dsthx, (unsigned)plen);
         } else {
-            // big packet while a transfer is busy — hold it; tun_queue_tick starts it
-            // after the active transfer (and its NACK window) ends
-            uint8_t tail = (uint8_t)((tq_head + tq_count) % TQ_CAP);
-            tq[tail].dst = dst; tq[tail].len = plen;
-            memcpy(tq[tail].buf, payload, plen);
-            tq_count++;
-            snprintf(m, sizeof(m), "[tun] >%s %uB queued=%u", dsthx, (unsigned)plen,
-                     (unsigned)tq_count);
+            snprintf(m, sizeof(m), "[tun] >%s %uB DROPPED %s", dsthx, (unsigned)plen,
+                     r == mesh::SAR_OUT_FULL ? "qfull" : "too-big");
         }
-    } else {
-        snprintf(m, sizeof(m), "[tun] >%s %uB DROPPED qfull", dsthx, (unsigned)plen);
     }
     Serial.println(m);
 }
@@ -2476,25 +2478,11 @@ static uint16_t hex_decode(const char* s, uint8_t* out, uint16_t cap) {
     return n;
 }
 
-// Pace the SAR send: stop-and-wait, one fragment fully sent + ACKed before the next
-// (each ~2 s frame + ~1 s ACK at SF11). The per-hop ARQ recovers single-hop loss; the
-// NACK loop (below) recovers anything lost end-to-end. Handles both the initial pass
-// and resend requests.
-static void sar_tx_tick() {
-    if (!sar_tx_active && !sar_resend_active) return;
-    // Burst: when the destination is a direct neighbour, the first pass goes out back to
-    // back. Only the last fragment asks for a link ACK; the others are sent unacknowledged
-    // and never wait for one, which saves an ACK's airtime and a turnaround per fragment.
-    // The receiver answers the last fragment with DONE, or at once with a NACK naming what
-    // it missed, and those are resent the old way, one at a time with a link ACK each.
-    // Through a relay the first pass stays stop-and-wait: the relay cannot forward one
-    // fragment and hear the next at the same time.
-    bool burst = sar_tx_active && router && router->next_hop(sar_tx_dst) == sar_tx_dst;
-    if (burst && sar_tx_idx > 0) {
-        if (txq_count > 0) return;             // keep one fragment queued behind the radio
-    } else {
-        if (radio.busy() || txq_count > 0 || arq.pending_count() > 0) return;  // wait for prev
-    }
+// Pace the console file send (`xfer`): stop-and-wait, one fragment fully sent + ACKed
+// before the next. The per-hop ARQ recovers single-hop loss; the NACK loop recovers
+// anything lost end-to-end. Handles both the initial pass and resend requests.
+static void sar_file_tx_tick() {
+    if (radio.busy() || txq_count > 0 || arq.pending_count() > 0) return;  // wait for prev
     // Half-duplex courtesy: hold our initial-pass fragments while mid-receiving someone
     // else's transfer (talking = not hearing the fragments we're missing — the embrace
     // where both sides transmit at each other and both transfers stall). NACK answers
@@ -2509,37 +2497,68 @@ static void sar_tx_tick() {
                                  (unsigned)sar_tx_idx, (unsigned)sar_tx_count);
             Serial.println(l);
         }
-        if (sar_tx_idx >= sar_tx_count) { sar_tx_active = false; sar_tx_done_ms = millis(); }
+        if (sar_tx_idx >= sar_tx_count) sar_tx_active = false;
     } else {                                   // resending NACKed fragments
         idx = sar_resend[sar_resend_idx++];
-        if (sar_resend_idx >= sar_resend_n) { sar_resend_active = false; sar_tx_done_ms = millis(); }
+        if (sar_resend_idx >= sar_resend_n) sar_resend_active = false;
     }
 
     uint8_t  frag[1 + mesh::SAR_HDR_BYTES + mesh::SAR_CHUNK];
-    uint16_t flen = mesh::sar_build_fragment(sar_buf, sar_len, sar_xfer_id, sar_crc,
+    uint16_t flen = mesh::sar_build_fragment(sar_buf, sar_len, sar_file_xid, sar_crc,
                                              idx, frag, sizeof(frag));
-    bool last = (uint16_t)(idx + 1) >= sar_tx_count;
-#ifdef AGN_EVLOG
-    // Bench fault injection (`sardrop <n>`): lose fragment 1 of the next n first passes.
-    if (bench_sar_drop > 0 && burst && idx == 1 && !last) { bench_sar_drop--; ev('D', nullptr, idx); return; }
-#endif
-    if (flen) send_data_bytes(sar_tx_dst, frag, flen, false, !burst || last);
+    if (flen) send_data_bytes(sar_tx_dst, frag, flen, false);
 }
 
-// Start the next queued tunnel frame (BR-6) once the slot is free AND the receiver's
-// NACK window for the previous transfer has lapsed — a NACK arriving after sar_xfer_id
-// moves on is ignored, so draining early would forfeit the previous transfer's resends.
-static void tun_queue_tick() {
-    if (tq_count == 0 || sar_tx_active || sar_resend_active) return;
-    if ((int32_t)(millis() - sar_tx_done_ms) < (int32_t)TQ_DRAIN_GRACE_MS) return;
-    if (sar_rx_busy()) return;   // don't claim the slot while an inbound transfer needs the air
-    TunPending& p = tq[tq_head];
-    sar_start(p.dst, p.buf, p.len);
-    char m[80]; char dsthx[33]; nid_hex(p.dst, dsthx);
-    snprintf(m, sizeof(m), "[tun] >%s %uB sar=%u dequeued", dsthx,
-             (unsigned)p.len, (unsigned)sar_tx_count);
-    Serial.println(m);
-    tq_head = (uint8_t)((tq_head + 1) % TQ_CAP); tq_count--;
+// Pace app packets that need SAR. sar_out picks the fragment: the first pass in progress,
+// else a fragment a receiver asked for again, else the oldest waiting packet whose
+// destination has no transfer outstanding.
+static void sar_tx_tick() {
+    if (sar_tx_active || sar_resend_active) { sar_file_tx_tick(); return; }
+    uint32_t now = millis();
+    // A packet to another destination starts once the previous one's last fragment has
+    // gone out and its link ACK and DONE have had time to come back. The gap runs from
+    // when that fragment was queued, so it includes the fragment's own airtime; without
+    // that the next burst went out on top of the DONE and both lost frames.
+    sar_out.set_other_gap(lora_airtime_ms((uint16_t)(HEADER_BYTES + mesh::SAR_HDR_BYTES + mesh::SAR_CHUNK)) +
+                          (uint32_t)3 * lora_airtime_ms((uint16_t)(HEADER_BYTES + mesh::SAR_DONE_BYTES)) +
+                          txq_ack_hold_ms() + 200);
+    sar_out.tick(now);
+    mesh::SarOutPick p;
+    if (!sar_out.peek(now, &p)) return;
+    const mesh::SarOutSlot* s = sar_out.at(p.slot);
+    // Burst: when the destination is a direct neighbour, the first pass goes out back to
+    // back. Only the last fragment asks for a link ACK; the others are sent unacknowledged
+    // and never wait for one, which saves an ACK's airtime and a turnaround per fragment.
+    // The receiver answers the last fragment with DONE, or at once with a NACK naming what
+    // it missed, and those are resent one at a time with a link ACK each.
+    // Through a relay the first pass stays stop-and-wait: the relay cannot forward one
+    // fragment and hear the next at the same time.
+    bool burst = !p.resend && router && router->next_hop(s->dst) == s->dst;
+    if (burst && p.idx > 0) {
+        if (txq_count > 0) return;             // keep one fragment queued behind the radio
+    } else {
+        if (radio.busy() || txq_count > 0 || arq.pending_count() > 0) return;  // wait for prev
+    }
+    // Half-duplex courtesy, as for the file send: resends are exempt.
+    if (!p.resend && sar_rx_busy()) return;
+
+    if (!p.resend && p.idx == 0 && (sar_out_queued & (1u << p.slot))) {
+        sar_out_queued &= (uint8_t)~(1u << p.slot);
+        char m[80]; char dsthx[33]; nid_hex(s->dst, dsthx);
+        snprintf(m, sizeof(m), "[tun] >%s %uB sar=%u dequeued", dsthx,
+                 (unsigned)s->len, (unsigned)s->count);
+        Serial.println(m);
+    }
+    uint8_t  frag[1 + mesh::SAR_HDR_BYTES + mesh::SAR_CHUNK];
+    uint16_t flen = mesh::sar_build_fragment(s->buf, s->len, s->xfer_id, s->crc,
+                                             p.idx, frag, sizeof(frag));
+    node_id_t dst = s->dst;
+    sar_out.advance(p, now);
+#ifdef AGN_EVLOG
+    // Bench fault injection (`sardrop <n>`): lose fragment 1 of the next n first passes.
+    if (bench_sar_drop > 0 && burst && p.idx == 1 && !p.last) { bench_sar_drop--; ev('D', nullptr, p.idx); return; }
+#endif
+    if (flen) send_data_bytes(dst, frag, flen, false, !burst || p.last);
 }
 
 // --- pooled reassembly: one slot per (sender, transfer), each with its own recovery ---
@@ -2787,7 +2806,7 @@ static void handle_command(char* line) {
     } else if (!strcmp(cmd, "xfer")) {              // segment+send the blob to <hexid>
         char* ids = strtok(nullptr, " ");
         if (!ids) { Serial.println("usage: xfer <hexid>"); return; }
-        sar_tx_dst = parse_id(ids); sar_xfer_id++;
+        sar_tx_dst = parse_id(ids); sar_file_xid = ++sar_xfer_id;
         sar_tx_count = mesh::sar_frag_count(sar_len); sar_tx_idx = 0; sar_tx_active = true;
         char l[80]; char dsthx[33]; nid_hex(sar_tx_dst, dsthx);
         snprintf(l, sizeof(l), "[SAR] xfer start -> %s len=%lu frags=%u",
@@ -3028,6 +3047,14 @@ static void handle_command(char* line) {
         char* a = strtok(nullptr, " ");
         bench_sar_drop = a ? (uint8_t)atoi(a) : 0;
         Serial.print("sardrop "); Serial.println(bench_sar_drop);
+    } else if (!strcmp(cmd, "tunsend")) {      // tunsend <hexid> <len> [fill] — bench: send a test packet as a host would
+        char* ids = strtok(nullptr, " "); char* ls = strtok(nullptr, " "); char* fs = strtok(nullptr, " ");
+        if (!ids || !ls) { Serial.println("usage: tunsend <hexid> <len> [fill]"); return; }
+        static uint8_t tb[TUN_HOST_MAX];
+        uint16_t n = (uint16_t)atoi(ls); if (n > sizeof(tb)) n = sizeof(tb);
+        uint8_t fill = fs ? (uint8_t)atoi(fs) : 0;
+        for (uint16_t i = 0; i < n; i++) tb[i] = (uint8_t)(i ^ fill);
+        tunnel_send(parse_id(ids), tb, n);
 #endif
     } else if (!strcmp(cmd, "rns")) {          // rns — what `kiss auto` has learned
         static mesh::RnsBindingView bv[mesh::RNS_BINDINGS_CAP];     // static: 1.1 kB, off the stack
@@ -3349,6 +3376,16 @@ void setup() {
     router = &router_inst;
     rns_edge.init(my_id);
     rns_fanout.init(millis(), RNS_FANOUT_SHARE_PERMILLE, RNS_FANOUT_BURST_MS);
+    sar_out.init(TQ_DRAIN_GRACE_MS, TQ_DONE_GAP_MS, 700);   // the gap is re-derived from the PHY in sar_tx_tick
+    // Start data packet ids and transfer ids somewhere new on each boot. Peers remember
+    // the last 64 (sender, packet id) pairs with no ageing, and finished transfers by
+    // (sender, transfer id), to drop duplicates. A rebooted node that began at 0 again
+    // had its first packets link-ACKed and then dropped as duplicates by every peer that
+    // had heard it before. Drawn from the hardware RNG, like the node key just above
+    // and still before the SoftDevice starts: random() is seeded from the node id and
+    // boot timing repeats to the microsecond, so neither changes between boots.
+    { uint8_t r[4]; entropy_fill(r, sizeof(r));
+      sar_xfer_id = (uint16_t)(r[0] | (r[1] << 8)); data_seq = (uint16_t)(r[2] | (r[3] << 8)); }
     rns_replay.clear();
     static mesh::Forwarder fwd_inst(my_id, router_inst);
     forwarder = &fwd_inst;
@@ -3512,7 +3549,7 @@ static void agn_loop_once() {
     //    (sending, or recently received a fragment): half-duplex means our beacon
     //    would clobber an in-flight fragment/ACK. Reschedule so we resume after.
     if ((int32_t)(millis() - next_beacon_ms) >= 0) {
-        if (sar_tx_active || sar_resend_active || (int32_t)(millis() - sar_quiet_until) < 0) {
+        if (sar_tx_active || sar_resend_active || sar_out_airing() || (int32_t)(millis() - sar_quiet_until) < 0) {
             next_beacon_ms = millis() + 2000;   // defer; recheck shortly
         } else {
             send_beacon();
@@ -3537,7 +3574,6 @@ static void agn_loop_once() {
     //    then start the next queued tunnel frame once the slot truly frees.
     sar_tx_tick();
     sar_rx_tick();
-    tun_queue_tick();
     rns_fanout_tick();
     rns_replay_tick();
 
