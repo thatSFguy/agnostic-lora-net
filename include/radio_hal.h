@@ -97,6 +97,10 @@ public:
     // True while a send is pending or in flight (radio can't accept another send()).
     bool busy() const { return state_ != RX || pend_len_ > 0; }
 
+    // True while a frame is arriving. The transmit queue checks this before handing over
+    // a frame, so it can still put a link ACK first once the arriving frame is in.
+    bool receiving();
+
     // Runtime CSMA switch + visibility (console `cad on|off`, `info`).
     void set_cad(bool on)          { cad_enabled_ = on; }
     bool cad_enabled() const       { return cad_enabled_; }

@@ -241,38 +241,46 @@ bool RadioHal::send(const uint8_t* buf, uint16_t len) {
     return true;
 }
 
+// True while a frame is arriving (header decoded, or preamble just detected). A scan or a
+// transmit now would take the radio out of receive and destroy that frame: it was the
+// cause of about one unicast in nine being lost on its first try. The answer is bounded —
+// a full frame's airtime after a header, preamble + header after a bare preamble detect
+// (which can be a false alarm) — after which it reports false so nothing waits forever.
+bool RadioHal::receiving() {
+#if defined(AGN_RADIO_LR1110)
+    return false;
+#else
+    if (state_ != RX) return false;
+    uint32_t f = radio_.getIrqFlags();
+    bool hdr = (f & (1UL << RADIOLIB_IRQ_HEADER_VALID)) != 0;
+    bool pre = (f & (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED)) != 0;
+    if (!hdr && !pre) { rx_defer_ = false; return false; }
+    uint32_t now = millis();
+    if (!rx_defer_) { rx_defer_ = true; rx_defer_t0_ = now; }
+    float tsym = (float)(1UL << cfg_.sf) * 1000.0f / (float)cfg_.bw_hz;      // ms
+    uint32_t pre_ms = (uint32_t)(((float)cfg_.preamble + 16.0f) * tsym) + 1;
+    // Longest payload: 255 bytes -> ceil(bits / (4*SF)) blocks of CR symbols, plus 8.
+    uint32_t pay_sym = (uint32_t)((8 * 255 + 44) / (4 * (int)cfg_.sf) + 1) * cfg_.cr + 8;
+    uint32_t limit   = hdr ? pre_ms + (uint32_t)((float)pay_sym * tsym) + 50 : pre_ms;
+    if ((uint32_t)(now - rx_defer_t0_) < limit) {
+        if (hdr) cad_in_frame_++; else cad_in_pre_++;
+        return true;
+    }
+    cad_defer_forced_++;
+    return false;
+#endif
+}
+
 // Listen-before-talk: ask the SX1262 to scan for LoRa activity. DIO1 fires on
 // CAD_DONE and poll() reads the verdict. If the scan can't even start, fall
 // through to transmitting — a send must never be lost to a scan hiccup.
 void RadioHal::start_cad() {
-#if !defined(AGN_RADIO_LR1110)
-    // A scan takes the radio out of receive. If a frame is arriving, scanning would
-    // report "busy" correctly and destroy that frame anyway: it was the cause of about
-    // one unicast in nine being lost on its first try. So while the radio has decoded a
-    // header (or just detected a preamble), stay in receive and look again shortly. The
-    // wait is bounded — a full frame's airtime after a header, preamble + header after a
-    // bare preamble detect (which can be a false alarm) — then we scan regardless.
-    uint32_t f = radio_.getIrqFlags();
-    bool hdr = (f & (1UL << RADIOLIB_IRQ_HEADER_VALID)) != 0;
-    bool pre = (f & (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED)) != 0;
-    if (hdr || pre) {
-        uint32_t now = millis();
-        if (!rx_defer_) { rx_defer_ = true; rx_defer_t0_ = now; }
-        float tsym = (float)(1UL << cfg_.sf) * 1000.0f / (float)cfg_.bw_hz;      // ms
-        uint32_t pre_ms = (uint32_t)(((float)cfg_.preamble + 16.0f) * tsym) + 1;
-        // Longest payload: 255 bytes -> ceil(bits / (4*SF)) blocks of CR symbols, plus 8.
-        uint32_t pay_sym = (uint32_t)((8 * 255 + 44) / (4 * (int)cfg_.sf) + 1) * cfg_.cr + 8;
-        uint32_t limit   = hdr ? pre_ms + (uint32_t)((float)pay_sym * tsym) + 50 : pre_ms;
-        if ((uint32_t)(now - rx_defer_t0_) < limit) {
-            if (hdr) cad_in_frame_++; else cad_in_pre_++;
-            next_cad_ms_ = now + 10 + (uint32_t)random(0, 20);
-            state_ = RX;                 // still listening; poll() calls back here
-            return;
-        }
-        cad_defer_forced_++;
+    // Never scan over an arriving frame: stay in receive and look again shortly.
+    if (receiving()) {
+        next_cad_ms_ = millis() + 10 + (uint32_t)random(0, 20);
+        state_ = RX;                     // still listening; poll() calls back here
+        return;
     }
-    rx_defer_ = false;
-#endif
     cad_count_++;
     state_ = CAD;
     if (radio_.startChannelScan() != RADIOLIB_ERR_NONE) start_pending_tx();

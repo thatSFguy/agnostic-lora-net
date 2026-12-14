@@ -911,6 +911,23 @@ static bool txq_push(const uint8_t* frame, uint16_t len) {
     return true;
 }
 
+// Bench event log (build with -DAGN_EVLOG): a ring of link-level events with ms
+// timestamps, dumped and cleared by the `evlog` console command. Off in normal builds.
+#ifdef AGN_EVLOG
+struct EvRec { uint32_t t; char ev; uint8_t flags, seq, b4; uint16_t len; };
+static EvRec   evlog[256];
+static uint16_t evlog_n = 0;           // total recorded (ring index = n % 256)
+static void ev(char e, const uint8_t* f, uint16_t len) {
+    EvRec& r = evlog[evlog_n++ % 256];
+    r.t = millis(); r.ev = e; r.len = len;
+    r.flags = (f && len >= sizeof(LinkHeader)) ? f[offsetof(LinkHeader, flags)] : 0;
+    r.seq   = (f && len >= sizeof(LinkHeader)) ? f[offsetof(LinkHeader, link_seq)] : 0;
+    r.b4    = (f && len > sizeof(LinkHeader)) ? f[sizeof(LinkHeader)] : 0;
+}
+#else
+static inline void ev(char, const uint8_t*, uint16_t) {}
+#endif
+
 // On-air time of a `len`-byte frame at the active PHY (Semtech LoRa formula, explicit
 // header, CRC on), in ms.
 static uint32_t lora_airtime_ms(uint16_t len) {
@@ -959,9 +976,13 @@ static void txq_pump() {
     if (radio.busy()) return;
     if (txq_ack_wait) {
         if (txq_ack_air) { txq_ack_air = false; txq_ack_t0 = millis(); }
-        else if ((uint32_t)(millis() - txq_ack_t0) >= txq_ack_hold_ms()) { txq_ack_wait = false; txq_hold_expired++; }
+        else if ((uint32_t)(millis() - txq_ack_t0) >= txq_ack_hold_ms()) { txq_ack_wait = false; txq_hold_expired++; ev('H', nullptr, txq_ack_seq); }
     }
     if (txq_count == 0) return;
+    // A frame is arriving: keep ours queued, not parked in the radio. Parked, it would go
+    // out the moment the channel clears, ahead of the link ACK we are about to owe, and
+    // delay that ACK by a whole frame — past the sender's hold and retransmit timeout.
+    if (radio.receiving()) return;
     uint8_t k = 0; bool is_ack = false;                    // first queued link ACK, if any
     for (; k < txq_count; k++) {
         const TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
@@ -971,6 +992,7 @@ static void txq_pump() {
     TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
     if (!radio.send(it.frame, it.len)) return;
     txq_air_len = it.len;
+    ev('T', it.frame, it.len);
     if (!is_ack && it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_ACK_REQ)) {
         txq_ack_wait = true; txq_ack_air = true; txq_holds++;
         txq_ack_seq = it.frame[offsetof(LinkHeader, link_seq)];
@@ -986,6 +1008,7 @@ static uint32_t diag_resends = 0;      // ARQ retransmits queued
 static uint32_t diag_link_dups = 0;    // ACK_REQ frames heard twice: our ACK was lost or late
 static void arq_resend(void* /*ctx*/, const uint8_t* frame, uint16_t len) {
     diag_resends++;
+    ev('X', frame, len);
     txq_push(frame, len);
 }
 
@@ -1898,6 +1921,7 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
     // corrupted ARQ state and collapsed 3-node throughput ~10x).
     LinkHeader lh;
     memcpy(&lh, buf, sizeof(lh));
+    ev('R', buf, len);
     node_id_t link_from = {};
     if (lh.next_hop != LINK_ADDR_BROADCAST) {
         link_from = router ? router->link_sender(lh.next_hop, lh.prev_hop) : node_id_t{};
@@ -2796,6 +2820,18 @@ static void handle_command(char* line) {
             send_loc_flood(blob, n, DEFAULT_TTL, PKT_CONTROL);
             Serial.println("[ctrl] command flooded");
         }
+#ifdef AGN_EVLOG
+    } else if (!strcmp(cmd, "evlog")) {        // evlog — dump + clear the bench event log
+        uint16_t n = evlog_n < 256 ? evlog_n : 256;
+        for (uint16_t i = 0; i < n; i++) {
+            const EvRec& r = evlog[(uint16_t)(evlog_n - n + i) % 256];
+            char l[64];
+            snprintf(l, sizeof(l), "ev %lu %c fl=%02X seq=%u len=%u b4=%02X", (unsigned long)r.t, r.ev,
+                     (unsigned)r.flags, (unsigned)r.seq, (unsigned)r.len, (unsigned)r.b4);
+            Serial.println(l); Serial.flush();
+        }
+        evlog_n = 0;
+#endif
     } else if (!strcmp(cmd, "rns")) {          // rns — what `kiss auto` has learned
         static mesh::RnsBindingView bv[mesh::RNS_BINDINGS_CAP];     // static: 1.1 kB, off the stack
         uint32_t now = millis();

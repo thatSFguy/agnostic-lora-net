@@ -20,7 +20,7 @@ def server(configdir):
     while True:
         dest.announce(); RNS.log("announce sent"); time.sleep(45)
 
-def client(configdir, desthash_hex, settle=0.0):
+def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17)):
     RNS.Reticulum(configdir)
     dh = bytes.fromhex(desthash_hex)
     t0 = time.time()
@@ -40,8 +40,8 @@ def client(configdir, desthash_hex, settle=0.0):
     print(f"link active in {time.time()-t1:.1f}s", flush=True)
     ok = True
     time.sleep(settle)
-    for n in (16, min(380, RNS.Link.MDU), 17):
-        payload = bytes((i * 7 + n) & 0xFF for i in range(n)); t2 = time.time()
+    for k, n in enumerate(min(x, RNS.Link.MDU) for x in sizes):
+        payload = bytes((i * 7 + n + k * 31) & 0xFF for i in range(n)); t2 = time.time()
         RNS.Packet(link, payload).send()
         while payload not in got and time.time() - t2 < 25: time.sleep(0.1)
         if payload in got: print(f"link echo {n} B ok in {time.time()-t2:.1f}s", flush=True)
@@ -55,5 +55,6 @@ if __name__ == "__main__":
     ap.add_argument("--config", required=True)
     ap.add_argument("--dest")
     ap.add_argument("--settle", type=float, default=0.0, help="seconds to wait after link-up before sending")
+    ap.add_argument("--sizes", default="16,380,17", help="comma-separated packet sizes to echo over the link")
     a = ap.parse_args()
-    server(a.config) if a.role == "server" else client(a.config, a.dest, a.settle)
+    server(a.config) if a.role == "server" else client(a.config, a.dest, a.settle, [int(x) for x in a.sizes.split(",")])
