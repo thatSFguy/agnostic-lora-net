@@ -17,9 +17,9 @@ numbers here (+10%) to arm the check for that board.
 
 | env | flash budget (bytes) | RAM budget (bytes) | baseline flash | baseline RAM | baseline version |
 |---|---|---|---|---|---|
-| `wiscore_rak4631` | 319488 | 77824 | 290084 | 67020 | v0.15.0 |
-| `xiao_nrf52` | 320512 | 78848 | 290556 | 67140 | v0.15.0 |
-| `promicro` | 319488 | 78848 | 290244 | 67140 | v0.15.0 |
+| `wiscore_rak4631` | 335872 | 77824 | 290084 | 67020 | v0.15.0 |
+| `xiao_nrf52` | 336896 | 78848 | 290556 | 67140 | v0.15.0 |
+| `promicro` | 335872 | 78848 | 290244 | 67140 | v0.15.0 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
 | `heltec_v4` | 472064 | 83968 | 428945 | 68000 | v0.15.0 |
 | `xiao_esp32s3` | 476160 | 83968 | 432617 | 68268 | v0.15.0 |
@@ -70,3 +70,9 @@ Baselines were captured from the `main` CI build of v0.15.0
   send slots that followed (`sar_out`) replace the old tunnel queue and add about 0.1 kB
   of RAM and 2.8 kB of flash, leaving the nRF52 boards about 3 kB under their flash
   budgets.
+- 2026-12: nRF52 flash budgets raised by 16 KiB each at the operator's request
+  (`wiscore_rak4631` and `promicro` 319488 -> 335872, `xiao_nrf52` 320512 -> 336896),
+  baselines unchanged, to make room for RNode emulation over BLE and what follows it. The
+  boards had 1.2 to 2.2 kB left. The BLE work itself came out smaller than the room it
+  freed: folding eight copies of the save routine into one (`store_save`) left the boards
+  about 1.9 kB smaller than before, at 39% of chip flash.

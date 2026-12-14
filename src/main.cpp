@@ -172,6 +172,11 @@ static mesh::RNodeResponder rnode(mesh::RN_PLATFORM_ESP32, mesh::RN_MCU_ESP32);
 #else
 static mesh::RNodeResponder rnode;
 #endif
+#ifdef AGN_BLE
+// A second RNode session for a host on the BLE UART (Sideband, Columba, rnsd with
+// port = ble://). Its radio is "on" only between the host's handshake and its disconnect.
+static mesh::RNodeResponder rnode_ble;
+#endif
 // `kiss auto`: no pinned destination (kiss_dst stays zero). The node reads each RNS
 // packet's header and routes it itself (lib/mesh/rns_edge.h): unicast to the node a
 // destination was learned from, link traffic pinned to the LINKREQUEST's node, proofs
@@ -202,7 +207,14 @@ static const uint8_t TUN_ADDR_IDENTITY = 0x02;   // reserved: resolve-and-forwar
 // delivery at MAX_PAYLOAD(200) TRUNCATED it -> RNS rejected the broken announce.
 static const uint16_t TUN_HOST_MAX     = 768;
 static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen);  // fwd decl
-static void kiss_host_write(const uint8_t* payload, uint16_t plen);              // fwd decl
+static void kiss_host_write(const uint8_t* payload, uint16_t plen, bool ble = false);   // fwd decl
+static void host_write(const uint8_t* d, uint16_t n);                             // fwd decl
+#ifdef AGN_BLE
+static void ble_rename();                                                         // fwd decl
+#else
+static inline void ble_rename() {}
+#endif
+static void rns_host_send(const uint8_t* p, uint16_t n);                          // fwd decl
 static void tunnel_rx_frame(const uint8_t* f, uint16_t n);                       // fwd decl
 static void tunnel_send(node_id_t dst, const uint8_t* payload, uint16_t plen);   // fwd decl
 
@@ -227,6 +239,24 @@ static const uint32_t RF_MAGIC   = 0x46524741;   // "AGRF"
 static RadioCfg       rf_work;                   // staged edits (committed by `rf apply`)
 struct __attribute__((packed)) RfStore { uint32_t magic; RadioCfg cfg; };
 
+// Every persisted record goes through here. Flash is written only when the record differs
+// from what is stored, so a repeated command (or a save at boot) costs no erase cycles.
+static void store_save(const char* path, const void* want, uint16_t n) {
+    static uint8_t cur[104];   // the largest record (the node key) is 100 bytes
+    if (n <= sizeof(cur)) {
+        File r(InternalFS);
+        if (r.open(path, FILE_O_READ)) {
+            int got = r.read((void*)cur, n);
+            r.close();
+            if (got == (int)n && memcmp(cur, want, n) == 0) return;
+        }
+    }
+    InternalFS.remove(path);
+    File f(InternalFS);
+    if (f.open(path, FILE_O_WRITE)) { f.write((const uint8_t*)want, n); f.close(); }
+}
+
+
 static bool rf_read(RadioCfg& out) {
     RfStore rec;
     File f(InternalFS);
@@ -239,12 +269,8 @@ static bool rf_read(RadioCfg& out) {
 }
 
 static void rf_save(const RadioCfg& c) {
-    RadioCfg cur;
-    if (rf_read(cur) && memcmp(&cur, &c, sizeof(RadioCfg)) == 0) return;  // unchanged -> no write
     RfStore want; want.magic = RF_MAGIC; want.cfg = c;
-    InternalFS.remove(RF_PATH);
-    File f(InternalFS);
-    if (f.open(RF_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(RF_PATH, &want, sizeof(want));
 }
 
 // --- battery sense (solar telemetry) ----------------------------------------
@@ -315,9 +341,7 @@ static void batt_cfg_load() {
 
 static void batt_cfg_save() {
     BattStore want; want.magic = BATT_MAGIC; want.scale = batt_scale;
-    InternalFS.remove(BATT_PATH);
-    File f(InternalFS);
-    if (f.open(BATT_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(BATT_PATH, &want, sizeof(want));
 }
 
 static void kiss_cfg_load() {
@@ -335,9 +359,7 @@ static void kiss_cfg_load() {
 }
 static void kiss_cfg_save() {
     KissStore want; want.magic = KISS_MAGIC; want.dst = kiss_dst; want.enabled = kiss_mode ? (kiss_dst.is_zero() ? 2 : 1) : 0;
-    InternalFS.remove(KISS_PATH);
-    File f(InternalFS);
-    if (f.open(KISS_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(KISS_PATH, &want, sizeof(want));
 }
 
 // Node mobility flag (operator metadata): is this node one that moves around? Reported in
@@ -365,9 +387,7 @@ static void node_cfg_load() {
 static void node_cfg_save() {
     NodeStore want = {}; want.magic = NODE_MAGIC; want.mobile = node_mobile ? 1 : 0;
     strncpy(want.name, node_name, AGN_NAME_MAX); want.name[AGN_NAME_MAX] = 0;
-    InternalFS.remove(NODE_PATH);
-    File f(InternalFS);
-    if (f.open(NODE_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(NODE_PATH, &want, sizeof(want));
 }
 
 static void batt_refresh() {            // cheap cached read for heartbeat/info
@@ -471,7 +491,9 @@ static void node_reboot() {
 // the LoRa mesh and deliver mesh packets back out over BLE. So the full path is
 // webapp -> BLE -> LoRa mesh -> BLE -> webapp, with the node also proving Req 1
 // (BLE link stays up while the LoRa radio is busy).
-static BLEUart   bleuart;
+// 768-byte receive FIFO (default 256): a Reticulum host writes a whole 500-byte packet in
+// back-to-back chunks, faster than the loop drains it while a LoRa frame is being handled.
+static BLEUart   bleuart(768);
 static char      ble_pin[7]      = "000000";   // 6-digit pairing PIN
 static bool      ble_advertising = false;
 static bool      ble_inited      = false;      // SoftDevice/BLE stack brought up yet?
@@ -484,6 +506,8 @@ static volatile bool    ble_evt_conn = false, ble_evt_disc = false;
 static volatile bool    ble_evt_pair = false, ble_evt_sec  = false;
 static volatile uint8_t ble_evt_disc_reason = 0, ble_evt_auth = 0;
 static volatile bool    ble_dump_pending = false;   // new client owed the binding dump
+// A BLE host has finished the RNode handshake: it gets KISS frames and nothing else.
+static inline bool ble_rnode_on() { return ble_connected && kiss_mode && rnode_ble.state() == 1; }
 static void ble_connect_cb(uint16_t)            { ble_connected = true;  ble_evt_conn = true; ble_dump_pending = true; }
 static void ble_disconnect_cb(uint16_t, uint8_t reason) {
     ble_connected = false; ble_evt_disc_reason = reason; ble_evt_disc = true;
@@ -599,9 +623,7 @@ static void cfg_save() {
     want.enabled = ble_advertising ? 1 : 0;
     AgnBleCfg cur;
     if (cfg_read(cur) && memcmp(&cur, &want, sizeof(want)) == 0) return;  // unchanged -> no write
-    InternalFS.remove(CFG_PATH);
-    File f(InternalFS);
-    if (f.open(CFG_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(CFG_PATH, &want, sizeof(want));
 }
 
 // Load PIN + enabled state at boot. On the very first boot (no config yet) a stable
@@ -649,9 +671,21 @@ static void ble_stop_adv() {
 // 32-hex id from `registered … at <node>` / `[hb] node=` after connecting.
 static const uint8_t BLE_NAME_BUF = AGN_NAME_MAX + 6;   // "ALN-" + up to 20 chars + NUL
 static void ble_adv_name(char* out, size_t cap) {
-    if (node_name[0]) { snprintf(out, cap, "ALN-%s", node_name); return; }
     char idhx[33]; nid_hex(my_id, idhx);
+    // Reticulum clients look for a bonded device named "RNode ...": in KISS mode be one.
+    if (kiss_mode) { snprintf(out, cap, "RNode %.4s", idhx); return; }
+    if (node_name[0]) { snprintf(out, cap, "ALN-%s", node_name); return; }
     snprintf(out, cap, "ALN-%.8s", idhx);               // e.g. "ALN-B0459C80"
+}
+
+// Apply the advertised name live (after `name` or a `kiss` mode change).
+static void ble_rename() {
+    if (!ble_inited) return;
+    char nm[BLE_NAME_BUF]; ble_adv_name(nm, sizeof(nm));
+    Bluefruit.setName(nm);
+    Bluefruit.ScanResponse.clearData();
+    Bluefruit.ScanResponse.addName();
+    if (ble_advertising && !ble_connected) { ble_stop_adv(); ble_start_adv(); }
 }
 
 static void ble_setup() {
@@ -693,6 +727,21 @@ static void ble_setup() {
 //   * HDLC frames ([type][len][id][payload])  -> the mesh tunnel (web/chat-demo.html, Reticulum).
 //   * plain text lines ending in '\n'   -> the management console (config-over-BLE),
 //     with responses sent back over BLE. This is the field-config / retune-rescue path.
+// One KISS frame from a BLE host: frame[0] = command, the rest its payload.
+static void ble_kiss_frame(const uint8_t* fr, uint16_t n) {
+    mesh::RNodeReply rr;
+    mesh::RNodeResponder::Result res = rnode_ble.handle(fr, n, &rr);
+    if (rr.len) {
+        uint8_t rf[16]; uint16_t rn = mesh::kiss_encode(rr.cmd, rr.data, rr.len, rf, sizeof(rf));
+        if (rn) host_write(rf, rn);                 // BLE is connected, so this goes to BLE
+    }
+    if (res == mesh::RNodeResponder::DATA) {
+        ble_frames++;
+        if (kiss_dst.is_zero()) rns_host_send(fr + 1, (uint16_t)(n - 1));
+        else tunnel_send(kiss_dst, fr + 1, (uint16_t)(n - 1));
+    }
+}
+
 static void ble_poll() {
     if (!ble_inited) return;   // stack not up (BLE never enabled) — nothing to service
     ble_evt_drain();           // print latched BLE events from loop context (never in callbacks)
@@ -702,9 +751,26 @@ static void ble_poll() {
     static bool     inf = false, esc = false;
     static char     cl[160];               // text console-line accumulator
     static uint16_t cn = 0;
+    // KISS (RNode) channel: 0xC0-delimited, shares bf with the HDLC channel, since a host
+    // speaks one or the other. Only in KISS mode, so 0xC0 stays free for text otherwise.
+    static bool     kin = false, kesc = false;
+    if (!ble_connected) { rnode_ble = mesh::RNodeResponder(); kin = false; inf = false; }
     while (bleuart.available()) {
         uint8_t c = (uint8_t)bleuart.read();
         ble_rxb++;
+        if (kiss_mode && !inf) {
+            if (c == mesh::KISS_FEND) {
+                if (kin && bl > 0) ble_kiss_frame(bf, bl);
+                kin = true; bl = 0; kesc = false; cn = 0;
+                continue;
+            }
+            if (kin) {
+                if (c == mesh::KISS_FESC) { kesc = true; continue; }
+                if (kesc) { kesc = false; c = (c == mesh::KISS_TFEND) ? mesh::KISS_FEND : (c == mesh::KISS_TFESC) ? mesh::KISS_FESC : c; }
+                if (bl < sizeof(bf)) bf[bl++] = c;
+                continue;
+            }
+        }
         if (c == HDLC_FLAG) {                       // frame boundary -> tunnel channel
             if (inf) { inf = false; if (bl > 0) { ble_frames++; tunnel_rx_frame(bf, bl); } }
             else     { inf = true; bl = 0; esc = false; }
@@ -841,9 +907,7 @@ static void net_cfg_load() {
 }
 static void net_cfg_save() {
     NetStore want; want.magic = NET_MAGIC; want.beacon_ms = net_beacon_cfg;
-    InternalFS.remove(NET_PATH);
-    File f(InternalFS);
-    if (f.open(NET_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(NET_PATH, &want, sizeof(want));
 }
 
 // --- Node identity keypair (self-certifying id) ---
@@ -897,9 +961,7 @@ static bool key_cfg_load() {
 static void key_cfg_save() {
     KeyStore want; want.magic = KEY_MAGIC;
     memcpy(want.sk, node_sk, 64); memcpy(want.pk, node_pk, 32);
-    InternalFS.remove(KEY_PATH);
-    File f(InternalFS);
-    if (f.open(KEY_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(KEY_PATH, &want, sizeof(want));
 }
 
 // Load the persisted keypair, or mint one on first boot, and return the self-certifying
@@ -1479,7 +1541,7 @@ static void loc_push_notify(const uint8_t* id, uint8_t id_len, node_id_t loc) {
     char lochx[33]; nid_hex(loc, lochx);
     char line[96]; snprintf(line, sizeof(line), "loc %s %s", hx, lochx);
 #ifdef AGN_BLE
-    if (ble_connected) bleuart.println(line);
+    if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
     Serial.println(line);
 }
@@ -1592,9 +1654,7 @@ static void ctrl_cfg_load() {
 static void ctrl_cfg_save() {
     CtrlStore want; want.magic = CTRL_MAGIC;
     memcpy(want.pubkey, ctrl_pubkey, 32); want.counter = ctrl_counter;
-    InternalFS.remove(CTRL_PATH);
-    File f(InternalFS);
-    if (f.open(CTRL_PATH, FILE_O_WRITE)) { f.write((const uint8_t*)&want, sizeof(want)); f.close(); }
+    store_save(CTRL_PATH, &want, sizeof(want));
 }
 
 static void ctrl_apply_power(int8_t dbm, bool persist) {
@@ -1796,7 +1856,7 @@ static void on_control_rx(const uint8_t* buf, uint16_t len, const NetHeader& net
                      orighx, (unsigned)a.cmd, (int)a.applied,
                      (unsigned)a.provisional, (unsigned long)a.counter);
 #ifdef AGN_BLE
-            if (ble_connected) bleuart.println(line);
+            if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
             Serial.println(line);
         }
@@ -1834,7 +1894,7 @@ static void telem_print_status(node_id_t origin, const mesh::TelemMsg& m) {
         snprintf(line, sizeof(line), "[status] %s fw=%s up=%umin sf=%u pwr=%d batt=? mob=%u ble=%u name=%s",
                  orighx, m.fw, (unsigned)m.uptime_min, (unsigned)m.sf, (int)m.power_dbm, mob, ble, m.name);
 #ifdef AGN_BLE
-    if (ble_connected) bleuart.println(line);
+    if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
     Serial.println(line);
     for (uint8_t i = 0; i < m.n_nbrs; i++) {
@@ -1847,7 +1907,7 @@ static void telem_print_status(node_id_t origin, const mesh::TelemMsg& m) {
             snprintf(line, sizeof(line), "  nbr %s q_rx=%u q_tx=%u",
                      nbrhx, (unsigned)m.nbrs[i].q_rx, (unsigned)m.nbrs[i].q_tx);
 #ifdef AGN_BLE
-        if (ble_connected) bleuart.println(line);
+        if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
         Serial.println(line);
     }
@@ -2396,10 +2456,12 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
     if (plen > TUN_HOST_MAX) plen = TUN_HOST_MAX;
 #ifdef AGN_BLE
     bool usb_leg = !ble_connected;     // host_write prefers a connected BLE client
+    bool ble_rn  = ble_rnode_on();     // ...which is a Reticulum host if it did the handshake
 #else
     bool usb_leg = true;
+    const bool ble_rn = false;
 #endif
-    if (kiss_mode && usb_leg) {
+    if (kiss_mode && (usb_leg || ble_rn)) {
         // kiss auto: learn from the packet before the host sees it (its reply may need
         // the route); a loopback of our own frame is not delivered.
         if (kiss_dst.is_zero()) {
@@ -2411,11 +2473,11 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
             // this a packet handed over before or during RNS's start-up handshake stalls
             // its reader past the 0.2 s detect window and the interface never comes up.
             // DTR down = no host: do not leave frames in the USB FIFO for the next one.
-            if (rnode.state() != 1 || !(bool)usb_serial) return;
+            if (!ble_rn && (rnode.state() != 1 || !(bool)usb_serial)) return;
         }
         // KISS has no addressing: the source id is dropped (RNS packets are
         // self-describing; KISS peers are point-to-point by construction).
-        kiss_host_write(payload, plen);
+        kiss_host_write(payload, plen, ble_rn);
         return;
     }
     const uint8_t alen = (uint8_t)sizeof(node_id_t);
@@ -2476,10 +2538,12 @@ static void rns_fanout_tick() {
 }
 
 // Write one app packet to the USB host as a KISS data frame.
-static void kiss_host_write(const uint8_t* payload, uint16_t plen) {
+static void kiss_host_write(const uint8_t* payload, uint16_t plen, bool ble) {
     static uint8_t kf[2 * mesh::KISS_MAX_FRAME + 3];   // worst-case escaping
     uint16_t kn = mesh::kiss_encode(mesh::KISS_CMD_DATA, payload, plen, kf, sizeof(kf));
-    if (kn) usb_serial.write_raw(kf, kn);
+    if (!kn) return;
+    if (ble) host_write(kf, kn);                       // a connected BLE client takes host_write
+    else usb_serial.write_raw(kf, kn);
 }
 
 // When a host switches the RNode radio on, hand it the stored announces, one every 100 ms
@@ -2488,14 +2552,18 @@ static void kiss_host_write(const uint8_t* payload, uint16_t plen) {
 static void rns_replay_tick() {
     static uint8_t prev_state = 0; static bool active = false;
     static uint8_t cursor = 0;     static uint32_t next_ms = 0;
-    uint8_t st = kiss_auto() ? rnode.state() : 0;
-    if (st == 1 && prev_state != 1) { active = true; cursor = 0; next_ms = millis() + 500; }
-    if (st != 1) active = false;
+    // 0 = no host, 1 = USB host with its radio on, 2 = BLE host with its radio on
+    uint8_t st = kiss_auto() ? (rnode.state() == 1 ? 1 : 0) : 0;
+#ifdef AGN_BLE
+    if (kiss_auto() && ble_rnode_on()) st = 2;
+#endif
+    if (st != 0 && prev_state != st) { active = true; cursor = 0; next_ms = millis() + 500; }
+    if (st == 0) active = false;
     prev_state = st;
-    if (!active || (int32_t)(millis() - next_ms) < 0 || !(bool)usb_serial) return;
+    if (!active || (int32_t)(millis() - next_ms) < 0 || (st == 1 && !(bool)usb_serial)) return;
     const uint8_t* p; uint16_t n;
     if (!rns_replay.next(&cursor, &p, &n, millis())) { active = false; return; }
-    kiss_host_write(p, n);
+    kiss_host_write(p, n, st == 2);
     rns_replay_count++;
     next_ms = millis() + 100;
 }
@@ -3037,13 +3105,7 @@ static void handle_command(char* line) {
             strncpy(node_name, rest, AGN_NAME_MAX); node_name[AGN_NAME_MAX] = 0;
             node_cfg_save();
             char l[48]; snprintf(l, sizeof(l), "name set: %s", node_name); Serial.println(l);
-#ifdef AGN_BLE
-            if (ble_inited) {                  // apply live: re-name + restart advertising
-                char nm[BLE_NAME_BUF]; ble_adv_name(nm, sizeof(nm));
-                Bluefruit.setName(nm);
-                if (ble_advertising && !ble_connected) { ble_stop_adv(); ble_start_adv(); }
-            }
-#endif
+            ble_rename();
         } else {
             char l[48]; snprintf(l, sizeof(l), "name: %s", node_name[0] ? node_name : "(none — ALN-<id>)");
             Serial.println(l);
@@ -3208,19 +3270,19 @@ static void handle_command(char* line) {
             snprintf(l, sizeof(l), "  dest %s -> %s ttl=%lus", dh, nh, (unsigned long)bv[i].ttl_s);
             Serial.println(l);
         }
-    } else if (!strcmp(cmd, "kiss")) {         // kiss <node8hex> | kiss auto | kiss off — USB KISS TNC mode
+    } else if (!strcmp(cmd, "kiss")) {         // kiss <node id> | kiss auto | kiss off — KISS TNC / RNode on USB and BLE
         char* a = strtok(nullptr, " ");
         if (a && !strcmp(a, "off")) {
-            kiss_mode = false; kiss_cfg_save();
+            kiss_mode = false; kiss_cfg_save(); ble_rename();
             Serial.println("KISS off (persisted)");
         } else if (a && !strcmp(a, "auto")) {
-            kiss_dst = node_id_t{}; kiss_mode = true; rns_edge.clear(); rns_fanout.clear(); rns_replay.clear(); kiss_cfg_save();
+            kiss_dst = node_id_t{}; kiss_mode = true; rns_edge.clear(); rns_fanout.clear(); rns_replay.clear(); kiss_cfg_save(); ble_rename();
             Serial.println("KISS ON (persisted): USB is now an RNode, RNS packets routed by destination.");
             Serial.println("Exit: KISS cmd 0xFF (runtime), or `kiss off` over BLE console. `rns` shows what was learned.");
         } else if (a) {
             node_id_t d = parse_id(a);
             if (d.is_zero()) { Serial.println("usage: kiss <dest node id> | kiss auto | kiss off"); return; }
-            kiss_dst = d; kiss_mode = true; kiss_cfg_save();
+            kiss_dst = d; kiss_mode = true; kiss_cfg_save(); ble_rename();
             char l[96]; char dsthx[33]; nid_hex(kiss_dst, dsthx);
             snprintf(l, sizeof(l), "KISS ON (persisted): USB is now a TNC, data -> %s.",
                      dsthx);

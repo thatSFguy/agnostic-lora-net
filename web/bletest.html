@@ -163,7 +163,7 @@ function handleFrame(f, now){
 // ---- connection ----
 $('btnConnect').onclick = async () => {
   try {
-    dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ALN'}], optionalServices:[NUS]});
+    dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ALN'},{namePrefix:'RNode'}], optionalServices:[NUS]});
     dev.addEventListener('gattserverdisconnected', ()=>{ connected=false;
       $('connState').textContent='disconnected'; $('connState').className='pill bad'; $('btnRun').disabled=true; });
     const srv=await (await dev.gatt.connect()).getPrimaryService(NUS);

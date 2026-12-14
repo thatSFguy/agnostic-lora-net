@@ -181,7 +181,7 @@ function makeConn() {
       return 'USB';
     },
     async ble() {
-      dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ALN'}], optionalServices:[NUS]});
+      dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ALN'},{namePrefix:'RNode'}], optionalServices:[NUS]});
       const srv = await (await dev.gatt.connect()).getPrimaryService(NUS);
       const rx = await srv.getCharacteristic(NUS_RX), tx = await srv.getCharacteristic(NUS_TX);
       await tx.startNotifications();

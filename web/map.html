@@ -173,7 +173,7 @@ async function connectSerial() {
 }
 
 async function connectBle() {
-  const dev = await navigator.bluetooth.requestDevice({ filters:[{namePrefix:'ALN'}], optionalServices:[NUS] });
+  const dev = await navigator.bluetooth.requestDevice({ filters:[{namePrefix:'ALN'},{namePrefix:'RNode'}], optionalServices:[NUS] });
   dev.addEventListener('gattserverdisconnected', gwDown);
   const srv = await (await dev.gatt.connect()).getPrimaryService(NUS);
   const rx = await srv.getCharacteristic(NUS_RX), tx = await srv.getCharacteristic(NUS_TX);

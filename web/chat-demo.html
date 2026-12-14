@@ -237,7 +237,7 @@ function setConn(on){
 async function connect(){
   try{
     $('connect').textContent='Connecting…'; $('connect').disabled=true;
-    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ALN'}],optionalServices:[NUS]});
+    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ALN'},{namePrefix:'RNode'}],optionalServices:[NUS]});
     dev.addEventListener('gattserverdisconnected',()=>{setConn(false);log('DISCONNECTED');$('connect').textContent='Connect a node';});
     log('connecting to '+dev.name+'…');
     const srv=await dev.gatt.connect();

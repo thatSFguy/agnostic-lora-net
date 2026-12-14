@@ -366,7 +366,17 @@ set of scenarios; the scenarios are worth rebuilding around ALN's real code:
 4. Announce handling with the airtime budget and the replay cache. Start with unicast
    fan-out to known nodes: it needs nothing new in the mesh core, where a scoped broadcast
    would.
-5. The same over BLE.
+5. The same over BLE. **Built, not yet tried against a phone.** In KISS mode (`kiss auto`
+   or `kiss <id>`, with `ble on`) the node advertises as `RNode <4 hex>` and the Nordic
+   UART service carries a third channel beside the console text and the HDLC tunnel:
+   0xC0-delimited KISS frames, answered by a second RNode responder. Once the host has
+   turned the "radio" on it receives KISS data frames and the stored announces, and no
+   console text; when it disconnects the session ends. Pairing is unchanged (six-digit
+   passkey, bonded), which is what Reticulum's BLE transport expects: pair in the phone's
+   Bluetooth settings first, then pick the device in Sideband or set
+   `port = ble://RNode xxxx` for rnsd. A USB host and a BLE host are not served at once:
+   a BLE host that has done the handshake takes delivery. The web tools scan for names
+   starting `ALN` or `RNode`, so a node in KISS mode can still be configured over BLE.
 6. Re-measure the §9 timings at the default PHY; then a three-node bench with paths that
    differ.
 7. Fragment bursts, independently of the above: they speed up every SAR transfer, tunnel
