@@ -157,6 +157,10 @@ function markReady() {
   $('readyNode').textContent = provNodeId || 'node';
   setStep(4);
 }
+function setMode(m) {
+  $('tab-flash').classList.toggle('hide', m!=='flash'); $('tab-remote').classList.toggle('hide', m!=='remote');
+  $('mode-flash').classList.toggle('on', m==='flash');   $('mode-remote').classList.toggle('on', m==='remote');
+}
 function resetWizard() { provDisconnect(); setStep(1); }
 
 // ---------- a reusable node connection (USB serial or BLE NUS), text console ----------
@@ -225,6 +229,7 @@ function formRf(){
 
 prov.onLine = t => {
   plog(t);
+  if (typeof remoteLine === 'function') remoteLine(t);
   let m;
   // Node id = the full 32-hex from id=/node=/registered…at; fall back to the ALN- adv name.
   if ((m=t.match(/(?:\bid=|node[= ]|registered.* at )([0-9A-F]{8,64})/i)) || (m=t.match(/ALN-([0-9A-F]{8,64})/i))) {

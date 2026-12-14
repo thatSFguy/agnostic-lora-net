@@ -23,6 +23,14 @@
   nav { display:flex; gap:4px; margin-left:auto; }
   nav a { color:var(--dim); padding:7px 12px; border-radius:8px; font-size:14px; text-decoration:none; }
   nav a:hover { color:var(--fg); background:#1f2b3a; }
+  nav button { background:transparent; border:1px solid transparent; color:var(--dim); padding:7px 12px;
+               border-radius:8px; cursor:pointer; font-size:14px; }
+  nav { flex-wrap:wrap; justify-content:flex-end; } nav a, nav button, header h1 { white-space:nowrap; }
+  span.hint { color:var(--dim); font-size:13.5px; }
+  nav button:hover { color:var(--fg); } nav button.on { color:var(--acc); border-color:var(--line); }
+  #remLog { font-family:ui-monospace,monospace; font-size:11.5px; color:var(--dim); white-space:pre-wrap;
+            background:#0b1118; border-radius:8px; padding:10px; max-height:220px; min-height:3em; overflow:auto; }
+  .lab { min-width:9.5rem; color:var(--dim); font-size:13.5px; }
   .roles { display:grid; grid-template-columns:repeat(auto-fit,minmax(15rem,1fr)); gap:12px; margin:10px 0 4px; }
   .role { background:#13233b; border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
   .role b { display:block; font-size:15px; margin-bottom:2px; }
@@ -75,9 +83,11 @@
 </head>
 <body>
 <header>
-  <h1>agnostic-LoRa-Net</h1><span class="sub">flash and set up a node</span>
+  <h1>agnostic-LoRa-Net</h1>
   <span id="fwver" class="pill" title="firmware version served from ./fw/">fw …</span>
   <nav>
+    <button id="mode-flash" class="on" onclick="setMode('flash')">Flash &amp; set up</button>
+    <button id="mode-remote" onclick="setMode('remote')">Remote nodes</button>
     <a href="https://thatsfguy.github.io/reticulum-webclient/" target="_blank" rel="noopener">Web client ↗</a>
     <a href="https://github.com/thatSFguy/agnostic-lora-net#readme" target="_blank" rel="noopener">Docs ↗</a>
   </nav>
@@ -379,9 +389,106 @@
   </div>
 </section>
 
+<section id="tab-remote" class="hide">
+  <div class="card">
+    <h2>Remote nodes</h2>
+    <p class="hint">Change settings or update the firmware of a node you cannot reach with a cable.
+      Commands go out by radio through a node plugged into this computer, and are signed with
+      the controller key. A node obeys them only if it was given that key during set-up.</p>
+    <div class="row">
+      <button class="act primary" id="rem_connect">Connect a node (USB)</button>
+      <span class="hint" style="margin:0">Any node of the mesh will do. Bluetooth cannot carry these commands.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Controller key</h3>
+    <p class="hint">This browser made the key pair itself the first time the page was opened, and
+      keeps it in this browser's storage. The private half never leaves the browser unless you
+      export it. Give a node the public half under <i>Set up → Controller key</i>.</p>
+    <div class="row"><span class="mono" id="rem_pub" style="font-size:12px;word-break:break-all">…</span></div>
+    <div class="row">
+      <button class="act" id="rem_key_copy">Copy public key</button>
+      <button class="act" id="rem_key_export">Back up key to a file</button>
+      <button class="act" id="rem_key_import">Restore from a file</button>
+      <input type="file" id="rem_key_file" accept="application/json,.json" class="hide">
+    </div>
+    <p class="hint" style="margin-bottom:0">Back it up. If this browser's storage is cleared, the key is
+      gone and every node has to be given a new one by cable. The backup file holds the private
+      key: whoever has it can command your nodes.</p>
+  </div>
+
+  <div class="card">
+    <h3>Target node</h3>
+    <div class="row">
+      <input type="text" id="rem_target" list="rem_nodes" placeholder="node id, 32 hex characters" maxlength="32" class="mono" style="flex:1;min-width:18rem">
+      <datalist id="rem_nodes"></datalist>
+      <button class="act" id="rem_list">List nodes heard</button>
+    </div>
+    <p class="hint" style="margin-bottom:0">The list offers the nodes the connected node knows of. Every
+      command below goes to this node and reports here when the node acknowledges it.</p>
+  </div>
+
+  <div class="card">
+    <h3>Settings</h3>
+    <div class="row"><span class="lab">Name</span>
+      <input type="text" id="rem_name" maxlength="20" placeholder="empty clears it" style="width:14rem">
+      <button class="act" id="rem_name_set">Set</button></div>
+    <div class="row"><span class="lab">Beacon interval</span>
+      <input type="number" id="rem_beacon" min="0" max="600" placeholder="seconds, 0 = automatic" style="width:14rem">
+      <button class="act" id="rem_beacon_set">Set</button></div>
+    <div class="row"><span class="lab">Sleep</span>
+      <button class="act" id="rem_sleep_on">On</button><button class="act" id="rem_sleep_off">Off</button></div>
+    <div class="row"><span class="lab">Low-battery cut-off</span>
+      <input type="number" id="rem_cut" placeholder="cut mV (3300)" style="width:9rem">
+      <input type="number" id="rem_res" placeholder="resume mV" style="width:9rem">
+      <button class="act" id="rem_lb_set">Set</button><button class="act" id="rem_lb_off">Off</button></div>
+    <div class="row"><span class="lab">TX power</span>
+      <input type="range" id="rem_pwr" min="-9" max="22" value="14" style="flex:1;min-width:10rem">
+      <span class="mono"><span id="rem_pwr_val">14</span> dBm</span>
+      <button class="act" id="rem_pwr_set">Set</button></div>
+    <p class="hint">Power set this way is temporary: the node goes back to its own setting after
+      6 hours without a controller command, and at a restart. The other settings are saved.</p>
+    <div class="row"><span class="lab">Restart</span><button class="act" id="rem_reboot">Restart node</button></div>
+  </div>
+
+  <div class="card">
+    <h3>Firmware update</h3>
+    <p class="hint">Sends a new application image by radio. The node checks the whole image
+      against a signed hash before it can be installed, runs it on trial, and goes back to the
+      old one if the new one hears no neighbour. About 35 minutes at the default radio
+      settings, and the channel is busy for that time. Works for nRF52 nodes whose firmware
+      has the update loader; tried on hardware over one hop, on the Pro Micro only.</p>
+    <div class="row"><span class="lab">Image for</span>
+      <select id="rem_fw_board">
+        <option value="agn-promicro">Pro Micro nRF52840</option>
+        <option value="agn-rak">RAK4631</option>
+        <option value="agn-xiao">XIAO nRF52840</option>
+        <option value="agn-t1000">SenseCAP T1000-E</option>
+      </select>
+      <span class="hint" style="margin:0">or a file:</span>
+      <input type="file" id="rem_fw_file" accept=".bin"></div>
+    <p class="hint">Pick the board the <b>target</b> is. The wrong image is refused by the trial
+      (it hears nothing and the node goes back), at the cost of the transfer.</p>
+    <div class="row">
+      <button class="act primary" id="rem_fw_start">Send image</button>
+      <button class="act" id="rem_fw_stop">Stop</button>
+      <button class="act" id="rem_fw_install" disabled>Install and restart</button>
+    </div>
+    <div class="bar"><div id="rem_fw_bar"></div></div>
+    <p class="hint" id="rem_fw_txt" style="margin-bottom:0">Stopping, or closing the page, loses nothing: start again and only the missing part is sent.</p>
+  </div>
+
+  <div class="card">
+    <h3>Log</h3>
+    <div id="remLog"></div>
+  </div>
+</section>
+
 <p class="foot">Needs Chrome or Edge on a computer (Web Serial). Firmware and this page:
   <a href="https://github.com/thatSFguy/agnostic-lora-net">github.com/thatSFguy/agnostic-lora-net</a>.</p>
 </main>
 <script src="hub.js"></script>
+<script src="remote.js"></script>
 </body>
 </html>

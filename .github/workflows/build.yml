@@ -73,6 +73,14 @@ jobs:
           python scripts/mk_dfu_json.py .pio/build/xiao_nrf52/firmware.zip      agn-xiao.dfu.json
           python scripts/mk_dfu_json.py .pio/build/promicro/firmware.zip        agn-promicro.dfu.json
 
+      # The application image alone (no loader), which is what a node receives over LoRa.
+      - name: Package application images (firmware update over LoRa)
+        run: |
+          cp .pio/build/wiscore_rak4631/app.bin agn-rak.app.bin
+          cp .pio/build/xiao_nrf52/app.bin      agn-xiao.app.bin
+          cp .pio/build/promicro/app.bin        agn-promicro.app.bin
+          cp .pio/build/tracker_t1000_e/app.bin agn-t1000.app.bin
+
       - name: Package ESP32 (parts + ESP Web Tools manifest)
         run: bash scripts/pkg_esp32_webtools.sh
 
@@ -93,6 +101,10 @@ jobs:
             agn-rak.dfu.json
             agn-xiao.dfu.json
             agn-promicro.dfu.json
+            agn-rak.app.bin
+            agn-xiao.app.bin
+            agn-promicro.app.bin
+            agn-t1000.app.bin
             agn-xiao-s3.manifest.json
             agn-xiao-s3-bootloader.bin
             agn-xiao-s3-partitions.bin
@@ -116,6 +128,10 @@ jobs:
             agn-rak.dfu.json
             agn-xiao.dfu.json
             agn-promicro.dfu.json
+            agn-rak.app.bin
+            agn-xiao.app.bin
+            agn-promicro.app.bin
+            agn-t1000.app.bin
             agn-xiao-s3.manifest.json
             agn-xiao-s3-bootloader.bin
             agn-xiao-s3-partitions.bin

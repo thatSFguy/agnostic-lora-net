@@ -231,7 +231,7 @@ hostlib/                  aln_session: an encrypted session layer for custom (no
 test/test_*/              host unit tests (Unity)
 fuzz/                     fuzz targets for the wire parsers
 scripts/                  host tools: tcp_bridge · rns_echo · rns_link · size_report · gen_readme_figures
-web/index.html · hub.js   the web page: flash a board and set it up (served from GitHub Pages)
+web/index.html · hub.js · remote.js   the web page: flash, set up, remote settings and update (GitHub Pages)
 docs/                     hardware-bringup · tcp-bridge · remote-config · idle-power · size-budget ·
                           identity-vs-locator · rnode-dropin-proposal (design notes and backlog)
 ```
@@ -304,7 +304,7 @@ A repeater has no host and is meant to be left alone on a mast.
 T1000-E), which are built with the update loader. Only the Pro Micro has been tried on
 hardware. A node flashed before the loader layout needs one cable flash first. The
 ESP32-S3 boards cannot receive an update, but relay one and can send one. A node on USB sends the image
-through the mesh with `scripts/fw_send.py`:
+through the mesh, from the web page (*Remote nodes*) or with `scripts/fw_send.py`:
 
 1. A signed manifest gives the target the image size and its blake2b hash. The target
    erases its spare slot.
@@ -319,7 +319,7 @@ through the mesh with `scripts/fw_send.py`:
 Measured on the bench, one hop at the default radio settings: a 329 kB image in 36
 minutes (154 bytes a second), no chunk sent twice, then swap, trial and confirmation.
 A transfer fills the channel while it runs. Not tried yet: more than one hop, a sleeping
-target, and sending from the `agnctl` controller (the script is a bench tool). All
+target, and sending from the `agnctl` controller. All
 nodes must still run the same version.
 
 ## Control plane — the `agnctl` controller
@@ -374,7 +374,12 @@ One page, `web/index.html` with `hub.js`:
   Bluetooth PIN, Reticulum mode, radio, battery calibration, sleep and low-battery
   cut-off, controller key, and a raw console.
 
-The map and the signed remote settings are in the `agnctl` dashboard.
+- **Remote nodes** (`remote.js`): through a node on USB, send signed settings (name,
+  beacon interval, sleep, low-battery cut-off, power, restart) and a firmware update to a
+  node you cannot reach with a cable. The browser makes the controller key pair itself
+  and keeps it in its own storage; back it up to a file from the page.
+
+The map is in the `agnctl` dashboard.
 
 For messaging, use the [Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/).
 

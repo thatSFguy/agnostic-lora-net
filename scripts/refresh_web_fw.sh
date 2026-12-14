@@ -13,6 +13,7 @@ for b in wiscore_rak4631:agn-rak xiao_nrf52:agn-xiao promicro:agn-promicro track
   env=${b%%:*}; name=${b##*:}
   python3 "$UF2CONV" .pio/build/$env/firmware.hex -c -f 0xADA52840 -o web/fw/$name.uf2
   python3 scripts/mk_dfu_json.py .pio/build/$env/firmware.zip web/fw/$name.dfu.json
+  cp .pio/build/$env/app.bin web/fw/$name.app.bin      # application alone: sent over LoRa
 done
 
 # ESP32-S3 boards (XIAO ESP32-S3, Heltec V4): in-browser flashing via ESP Web Tools.
