@@ -7,18 +7,37 @@
 
 using namespace mesh;
 
+static const uint8_t FRAME[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
 // Captures retransmit callbacks from tick().
 struct Cap {
     int      resends  = 0;
     uint16_t last_len = 0;
 };
-static void cap_fn(void* ctx, const uint8_t* /*frame*/, uint16_t len) {
+static bool cap_fn(void* ctx, const uint8_t* /*frame*/, uint16_t len) {
     Cap* c = (Cap*)ctx;
     c->resends++;
     c->last_len = len;
+    return true;
+}
+static bool busy_fn(void* ctx, const uint8_t*, uint16_t) { ((Cap*)ctx)->resends++; return false; }
+
+// A retry the caller could not queue (the previous copy is still waiting) is not spent.
+static void test_unqueued_retry_is_not_spent() {
+    LinkArq arq; Cap cap;
+    arq.track(9, nid_from_u32(2), FRAME, sizeof(FRAME), 0, 100, 2);
+    for (uint32_t t = 100; t <= 1000; t += 100) TEST_ASSERT_EQUAL_UINT8(0, arq.tick(t, busy_fn, &cap));
+    TEST_ASSERT_EQUAL_INT(10, cap.resends);
+    TEST_ASSERT_EQUAL_UINT8(1, arq.pending_count());          // still alive after ten refusals
+    TEST_ASSERT_EQUAL_UINT8(0, arq.retries_used(9));
+    arq.tick(1100, cap_fn, &cap);
+    TEST_ASSERT_EQUAL_UINT8(1, arq.retries_used(9));
+    arq.tick(1200, cap_fn, &cap);
+    TEST_ASSERT_EQUAL_UINT8(2, arq.retries_used(9));
+    TEST_ASSERT_EQUAL_UINT8(1, arq.tick(1300, cap_fn, &cap)); // both retries used: given up
+    TEST_ASSERT_EQUAL_UINT8(0, arq.retries_used(9));
 }
 
-static const uint8_t FRAME[8] = {1, 2, 3, 4, 5, 6, 7, 8};
 
 // An ACK clears the pending frame; nothing is retransmitted afterwards.
 static void test_ack_clears_pending() {
@@ -128,6 +147,7 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_ack_clears_pending);
     RUN_TEST(test_on_sent_restarts_wait);
+    RUN_TEST(test_unqueued_retry_is_not_spent);
     RUN_TEST(test_timeout_triggers_resend);
     RUN_TEST(test_retries_exhaust_then_drop);
     RUN_TEST(test_unmatched_ack_ignored);

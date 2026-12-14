@@ -22,6 +22,7 @@ bool LinkArq::track(uint8_t link_seq, node_id_t next_hop, const uint8_t* frame,
     slot->seq          = link_seq;
     slot->next_hop     = next_hop;
     slot->retries_left = max_retries;
+    slot->retries_used = 0;
     slot->timeout_ms   = timeout_ms;
     slot->next_tx_ms   = now_ms + timeout_ms;
     slot->len          = len;
@@ -64,11 +65,16 @@ uint8_t LinkArq::tick(uint32_t now_ms, ArqResendFn fn, void* ctx) {
             dropped_now++;
             continue;
         }
-        p.retries_left--;
         p.next_tx_ms = now_ms + p.timeout_ms;
-        if (fn) fn(ctx, p.frame, p.len);
+        if (!fn || fn(ctx, p.frame, p.len)) { p.retries_left--; p.retries_used++; }
     }
     return dropped_now;
+}
+
+uint8_t LinkArq::retries_used(uint8_t link_seq) const {
+    for (uint8_t i = 0; i < ARQ_MAX_PENDING; i++)
+        if (slots_[i].used && slots_[i].seq == link_seq) return slots_[i].retries_used;
+    return 0;
 }
 
 uint8_t LinkArq::pending_count() const {

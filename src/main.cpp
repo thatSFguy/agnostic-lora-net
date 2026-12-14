@@ -985,8 +985,28 @@ static bool     txq_ack_air  = false;  // the ACK_REQ frame is still being sent
 static uint32_t txq_ack_t0   = 0;      // when it left the air
 static uint32_t txq_holds = 0, txq_hold_acked = 0, txq_hold_expired = 0;   // `info` counters
 static uint32_t txq_ack_hold_ms() { return lora_airtime_ms(HEADER_BYTES) * 3 / 2 + 120; }
+// Relay turn. When the next hop is not the frame's destination, its link ACK means it is
+// about to send the frame on, then wait for that hop's ACK. Our next frame would land on
+// top of the forward: both nodes start within milliseconds, too close for a channel scan
+// to catch, the relay misses ours while it transmits and its receiver gets both at once.
+// (Bench, three boards: every fragment through a relay collided this way and a 380-byte
+// packet took 18 s.) So after such an ACK we keep quiet for the forward's airtime and its
+// ACK turnaround. Link ACKs we owe are exempt, as with the hold above.
+static uint32_t txq_fwd_quiet_ms = 0;   // quiet time the frame on air will need, 0 if delivered by the next hop
+static uint32_t txq_quiet_until  = 0;
+static bool     txq_quiet        = false;
+static uint32_t txq_relay_waits  = 0;   // `info` counter
+static uint32_t txq_overheard_n = 0;    // `info` counter
+static void txq_overheard(uint32_t quiet_ms) {
+    uint32_t until = millis() + quiet_ms;
+    if (!txq_quiet || (int32_t)(until - txq_quiet_until) > 0) { txq_quiet = true; txq_quiet_until = until; }
+    txq_overheard_n++;
+}
 static void txq_ack_seen(uint8_t seq) {
-    if (txq_ack_wait && seq == txq_ack_seq) { txq_ack_wait = false; txq_hold_acked++; }
+    if (txq_ack_wait && seq == txq_ack_seq) {
+        txq_ack_wait = false; txq_hold_acked++;
+        if (txq_fwd_quiet_ms) { txq_quiet = true; txq_quiet_until = millis() + txq_fwd_quiet_ms; txq_relay_waits++; }
+    }
 }
 
 static uint16_t txq_air_len = 0;       // length of the frame most recently handed to the radio
@@ -1025,7 +1045,8 @@ static void txq_pump() {
         const TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
         if (it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_IS_ACK)) { is_ack = true; break; }
     }
-    if (!is_ack) { if (txq_ack_wait) return; k = 0; }
+    if (txq_quiet && (int32_t)(millis() - txq_quiet_until) >= 0) txq_quiet = false;
+    if (!is_ack) { if (txq_ack_wait || txq_quiet) return; k = 0; }
     TxItem& it = txq[(txq_head + k) % TXQ_DEPTH];
     if (!radio.send(it.frame, it.len)) return;
     txq_air_len = it.len;
@@ -1033,7 +1054,21 @@ static void txq_pump() {
     if (!is_ack && it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_ACK_REQ)) {
         txq_ack_wait = true; txq_ack_air = true; txq_holds++;
         txq_ack_seq = it.frame[offsetof(LinkHeader, link_seq)];
-        arq.on_sent(txq_ack_seq, millis(), arq_sent_timeout_ms(it.len));
+        // Each retransmit waits a random extra of up to one more frame-and-ACK time per
+        // retry already made. Two nodes whose frames collided at a common neighbour
+        // otherwise retry in step and collide again until both give up.
+        uint8_t  tries = arq.retries_used(txq_ack_seq);
+        uint32_t slot  = lora_airtime_ms(it.len) + txq_ack_hold_ms();
+        arq.on_sent(txq_ack_seq, millis(),
+                    arq_sent_timeout_ms(it.len) + (tries ? (uint32_t)random(0, (long)(tries * slot)) : 0));
+        // Will the next hop have to send this on? (Its alias differs from the destination's.)
+        txq_fwd_quiet_ms = 0;
+        if (it.len >= HEADER_BYTES && router) {
+            NetHeader nh; memcpy(&nh, it.frame + sizeof(LinkHeader), sizeof(nh));
+            link_addr_t to = it.frame[offsetof(LinkHeader, next_hop)];
+            if (!(nh.dst == NODE_ID_BROADCAST) && router->link_addr_for(nh.dst) != to)
+                txq_fwd_quiet_ms = lora_airtime_ms(it.len) + txq_ack_hold_ms() + 100;
+        }
     }
     for (uint8_t j = k; j > 0; j--)                        // close the gap an out-of-order ACK left
         txq[(txq_head + j) % TXQ_DEPTH] = txq[(txq_head + j - 1) % TXQ_DEPTH];
@@ -1044,15 +1079,17 @@ static void txq_pump() {
 // ARQ retransmit callback — re-enqueue the stored frame bytes verbatim.
 static uint32_t diag_resends = 0;      // ARQ retransmits queued
 static uint32_t diag_link_dups = 0;    // ACK_REQ frames heard twice: our ACK was lost or late
-static void arq_resend(void* /*ctx*/, const uint8_t* frame, uint16_t len) {
-    diag_resends++;
-    ev('X', frame, len);
-    // A copy still waiting in the queue will do: do not stack a second one behind it.
+static bool arq_resend(void* /*ctx*/, const uint8_t* frame, uint16_t len) {
+    // A copy still waiting in the queue will do: do not stack a second one behind it, and
+    // do not count a retry that never reached the air. (Counted, a frame stuck behind a
+    // busy channel was given up after one or two real transmissions.)
     for (uint8_t k = 0; k < txq_count; k++) {
         const TxItem& q = txq[(txq_head + k) % TXQ_DEPTH];
-        if (q.len == len && memcmp(q.frame, frame, len) == 0) return;
+        if (q.len == len && memcmp(q.frame, frame, len) == 0) return false;
     }
-    txq_push(frame, len);
+    diag_resends++;
+    ev('X', frame, len);
+    return txq_push(frame, len);
 }
 
 // Send a frame addressed to a specific next hop. If the link header carries a real
@@ -1968,7 +2005,18 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
     node_id_t link_from = {};
     if (lh.next_hop != LINK_ADDR_BROADCAST) {
         link_from = router ? router->link_sender(lh.next_hop, lh.prev_hop) : node_id_t{};
-        if (link_from.is_zero()) return; // someone else's link — not ours to act on
+        if (link_from.is_zero()) {       // someone else's link — not ours to act on
+            // But a link ACK overheard on it says its sender has just taken a frame in and
+            // may send it on at once, perhaps to us. Starting our own frame in that instant
+            // collides with the forward; a short pause lets its preamble reach our receiver,
+            // and from there the usual wait for an arriving frame takes over.
+            // And a frame that asks for a link ACK is answered at once by its receiver.
+            // Sending into that slot loses the ACK for its sender and our frame for
+            // whoever is busy sending the ACK, so leave the slot free.
+            if (lh.flags & LINK_FLAG_IS_ACK) txq_overheard(200);
+            else if (lh.flags & LINK_FLAG_ACK_REQ) txq_overheard(txq_ack_hold_ms());
+            return;
+        }
     }
 
     // A link-layer ACK addressed to us: clear the matching pending frame, done.
@@ -2512,6 +2560,7 @@ static void sar_file_tx_tick() {
 // Pace app packets that need SAR. sar_out picks the fragment: the first pass in progress,
 // else a fragment a receiver asked for again, else the oldest waiting packet whose
 // destination has no transfer outstanding.
+static uint32_t sar_out_relay_gap_ms = 0;   // extra gap after a pass that went through relays
 static void sar_tx_tick() {
     if (sar_tx_active || sar_resend_active) { sar_file_tx_tick(); return; }
     uint32_t now = millis();
@@ -2521,7 +2570,7 @@ static void sar_tx_tick() {
     // that the next burst went out on top of the DONE and both lost frames.
     sar_out.set_other_gap(lora_airtime_ms((uint16_t)(HEADER_BYTES + mesh::SAR_HDR_BYTES + mesh::SAR_CHUNK)) +
                           (uint32_t)3 * lora_airtime_ms((uint16_t)(HEADER_BYTES + mesh::SAR_DONE_BYTES)) +
-                          txq_ack_hold_ms() + 200);
+                          txq_ack_hold_ms() + 200 + sar_out_relay_gap_ms);
     sar_out.tick(now);
     mesh::SarOutPick p;
     if (!sar_out.peek(now, &p)) return;
@@ -2553,6 +2602,15 @@ static void sar_tx_tick() {
     uint16_t flen = mesh::sar_build_fragment(s->buf, s->len, s->xfer_id, s->crc,
                                              p.idx, frag, sizeof(frag));
     node_id_t dst = s->dst;
+    if (p.last) {
+        // Through relays the last fragment still has to be sent on, and the DONE has to
+        // come back the same way: per extra hop, one fragment and one DONE with their ACKs.
+        const mesh::Route* r = router ? router->routes().find(dst) : nullptr;
+        uint8_t extra = (r && r->hops > 1) ? (uint8_t)(r->hops - 1) : 0;
+        sar_out_relay_gap_ms = (uint32_t)extra *
+            (lora_airtime_ms((uint16_t)(HEADER_BYTES + mesh::SAR_HDR_BYTES + mesh::SAR_CHUNK)) +
+             lora_airtime_ms((uint16_t)(HEADER_BYTES + mesh::SAR_DONE_BYTES)) + 2 * txq_ack_hold_ms());
+    }
     sar_out.advance(p, now);
 #ifdef AGN_EVLOG
     // Bench fault injection (`sardrop <n>`): lose fragment 1 of the next n first passes.
@@ -2648,7 +2706,7 @@ static void sar_rx_tick() {
 static void print_info() {
     if (!router) return;
     Print& Serial = *g_con;   // route to the active console sink (USB or BLE)
-    char l[160];
+    char l[192];
     snprintf(l, sizeof(l), "fw %s  built %s", AGN_FW_VERSION, FW_BUILD);
     Serial.println(l);
     char myidhx[33]; nid_hex(my_id, myidhx);
@@ -2681,12 +2739,12 @@ static void print_info() {
              radio.cad_enabled() ? "on" : "off",
              (unsigned long)radio.cad_busy_count(), (unsigned long)radio.cad_forced_count());
     Serial.println(l);
-    snprintf(l, sizeof(l), "arq acked=%lu dropped=%lu pending=%u rto=%lu-%lums  ackhold=%lums holds=%lu acked=%lu expired=%lu",
+    snprintf(l, sizeof(l), "arq acked=%lu dropped=%lu pending=%u rto=%lu-%lums  ackhold=%lums holds=%lu acked=%lu expired=%lu relaywait=%lu overheard=%lu",
              (unsigned long)arq.acked_count(), (unsigned long)arq.dropped_count(), (unsigned)arq.pending_count(),
              (unsigned long)(lora_airtime_ms(HEADER_BYTES) + txq_ack_hold_ms() + 300),
              (unsigned long)(lora_airtime_ms(255) + txq_ack_hold_ms() + 500),
              (unsigned long)txq_ack_hold_ms(), (unsigned long)txq_holds, (unsigned long)txq_hold_acked,
-             (unsigned long)txq_hold_expired);
+             (unsigned long)txq_hold_expired, (unsigned long)txq_relay_waits, (unsigned long)txq_overheard_n);
     Serial.println(l);
     char dl[220];
     snprintf(dl, sizeof(dl), "diag resend=%lu linkdup=%lu rxerr=%lu crc=%lu hdr=%lu  cad=%lu inframe=%lu inpre=%lu waitout=%lu  ferr=%ldHz (%ld..%ld) osc=%s",

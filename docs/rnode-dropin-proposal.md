@@ -233,10 +233,35 @@ reports alone fill the beacon, and a route is refreshed only once per rotation, 
 a timeout of nine beacon periods.
 
 First numbers through the relay, all three boards within earshot of each other: a
-380-byte packet took 18 s end to end against 2.4 s direct, and a packet to the relay
-itself, started while the relayed one was still in flight, needed four resend requests
-and 25 s. The sender's gap before the next destination counts only its own frames, not
-the relay's. Relay pacing is the next thing to look at.
+380-byte packet took 18 s end to end against 2.4 s direct, and Reticulum link tests
+across the relay passed one time in three. The event logs showed four causes, each
+fixed in the transmit pump (`src/main.cpp`, `txq_pump`):
+
+- The relay's link ACK and its forward follow each other within 30 ms, and the sender
+  started its next frame in the same instant. Now a node whose frame must be sent on
+  stays quiet after the ACK for the forward's airtime and its ACK turnaround.
+- A third node, waiting for the channel to clear, transmitted in the slot where the
+  receiver was sending its link ACK. Now a node that overhears a frame asking for an
+  ACK leaves that slot free, and one that overhears an ACK waits 200 ms for a forward.
+- Retransmits used a fixed delay, so two nodes whose frames collided retried in step.
+  Each retry now adds a random wait of up to one frame-and-ACK time per retry made.
+- A retry was counted even when the previous copy was still queued, so a frame behind a
+  busy channel was given up after one or two real transmissions.
+
+The sender's gap before the next destination also grows by one fragment and one DONE
+per extra hop. After these, on the same bench:
+
+| | before | after |
+|---|---|---|
+| 380 B packet through one relay | 18 s | 5.5 s, DONE at 6.4 s |
+| four 380 B packets, two via the relay, one to it | 42 s, 4 resend requests | 17.6 s, none |
+| Reticulum link across the relay (16 B, 380 B, 380 B echoes) | 1 of 3 runs | 3 of 3; 2.9 s, 13.3-14.0 s, 14.6-15.1 s; no retransmits |
+| Reticulum link direct | 1-6 retransmits a run | 0-1; times unchanged |
+
+Per fragment through one relay the cost is now about 2.2 s, close to the stop-and-wait
+floor of two frames and two ACKs. The bench cannot show the hidden-node case, where the
+two ends cannot hear each other at all: there the overheard-frame rules do not apply
+and only the retry backoff helps.
 
 ### Full-size packets: send the fragments as one burst
 

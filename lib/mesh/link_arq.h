@@ -33,8 +33,11 @@ constexpr uint16_t ARQ_FRAME_MAX   = 255;   // the radio's hard frame cap — an
                                             // not retransmit) and loss recovery degraded from a
                                             // ~300ms ARQ retry to the 6s+ end-to-end NACK loop.
 
-// Called by tick() for each frame that needs (re)transmission now.
-typedef void (*ArqResendFn)(void* ctx, const uint8_t* frame, uint16_t len);
+// Called by tick() for each frame that needs (re)transmission now. Returns true if the
+// frame was queued for sending. False means the previous copy has not gone out yet: the
+// retry is not spent and the wait starts again (on_sent() restarts it properly once that
+// copy reaches the radio).
+typedef bool (*ArqResendFn)(void* ctx, const uint8_t* frame, uint16_t len);
 
 class LinkArq {
 public:
@@ -61,6 +64,11 @@ public:
     // up on those out of retries. Returns how many were given up this call.
     uint8_t tick(uint32_t now_ms, ArqResendFn fn, void* ctx);
 
+    // Retransmits queued so far for a pending frame (0 on its first send or if unknown).
+    // The caller widens the wait with it, so two nodes whose frames collided do not
+    // retry in step.
+    uint8_t  retries_used(uint8_t link_seq) const;
+
     uint8_t  pending_count() const;
     uint32_t acked_count()   const { return acked_; }
     uint32_t dropped_count() const { return dropped_; }
@@ -71,6 +79,7 @@ private:
         uint8_t   seq          = 0;
         node_id_t next_hop     = {};
         uint8_t   retries_left = 0;
+        uint8_t   retries_used = 0;
         uint32_t  next_tx_ms   = 0;
         uint32_t  timeout_ms   = 0;
         uint16_t  len          = 0;
