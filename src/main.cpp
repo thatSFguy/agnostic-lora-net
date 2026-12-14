@@ -437,6 +437,7 @@ static bool pwr_batt_low() {
     return pwr_cut_mv && batt_last_mv >= PWR_PLAUSIBLE_MV && batt_last_mv < pwr_cut_mv;
 }
 static void lowbatt_cutoff();   // fwd decl: needs the radio and the watchdog
+static uint32_t pwr_slept = 0;  // loop passes that ended in an MCU sleep (`info`)
 
 // --- announce cache (passive 1-hop topology for the map app) ----------------
 // Last announce heard from each direct neighbour + its RF metrics. The beacons
@@ -2979,6 +2980,9 @@ static void print_info() {
              (unsigned long)txq_ack_hold_ms(), (unsigned long)txq_holds, (unsigned long)txq_hold_acked,
              (unsigned long)txq_hold_expired, (unsigned long)txq_relay_waits, (unsigned long)txq_overheard_n);
     Serial.println(l);
+    snprintf(l, sizeof(l), "pwr sleep=%s slept=%lu lowbatt=%u/%umV batt=%umV", pwr_sleep ? "on" : "off",
+             (unsigned long)pwr_slept, (unsigned)pwr_cut_mv, (unsigned)pwr_resume_mv, (unsigned)batt_last_mv);
+    Serial.println(l);
 #ifdef AGN_BLE
     snprintf(l, sizeof(l), "host ble_rx=%lu ble_frames=%lu ble_rxlost=%lu hostdrop=%lu notifydrop=%lu",
              (unsigned long)ble_rxb, (unsigned long)ble_frames, (unsigned long)ble_rx_lost,
@@ -4031,6 +4035,7 @@ static inline void agn_idle_wait() {
     const bool on = pwr_sleep;
 #endif
     if (!on || (bool)Serial) { yield(); return; }   // a USB host has the port open -> stay hot
+    pwr_slept++;
     vTaskDelay(1);                                   // ~1 tick: idle task runs -> MCU sleeps
 }
 

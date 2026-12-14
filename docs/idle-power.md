@@ -116,3 +116,14 @@ scheduled deadline via an ISR task-notification) for even lower wake rates — s
   the radio HAL to expose its DIO1 ISR as a notification source.
 - **Out of scope:** deep-sleep leaf/tracker role (duty-cycled RX changes mesh
   semantics — fork territory). This task must not change on-air behaviour at all.
+
+## Bench check (2026-12-14)
+
+Three Pro Micro boards at 906.625 MHz / 62.5 kHz / SF7, the middle one forced to relay
+(`block` on the two ends) with `sleep on` and its USB port closed, so it slept between
+radio events (about 280,000 sleeps counted over the two runs; `info` shows `pwr slept=`).
+A Reticulum link across it, two runs: 16-byte echo 2.9 and 4.7 s, 380-byte echo 13.7 and
+13.6 s, 2 kB resource 48.3 and 47.1 s, no link-layer resends on any board. The same test
+with the relay awake gave 2.8 s, 13.4 s and 48.3 s, so sleeping costs nothing measurable
+in timing. Not measured: the current, and anything longer than a few minutes. The boards
+were USB-powered, so the saving itself is still unknown.
