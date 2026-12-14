@@ -1140,7 +1140,7 @@ static void send_beacon() {
                                         - (node_have_key ? mesh::ANNOUNCE_SIG_TAIL : 0));
     if (router) {
         mesh::Announce ann;
-        router->build_announce(ann);
+        router->build_announce(ann, (uint8_t)beacon_seq);   // a different slice of the routes each beacon
         ann_len = mesh::announce_serialize(ann, frame + base, ann_cap);
     }
     uint16_t frame_len = base + ann_len;

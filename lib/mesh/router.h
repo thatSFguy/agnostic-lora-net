@@ -57,7 +57,10 @@ public:
     void on_beacon(node_id_t from, float instant_q_rx, const Announce& a, uint32_t now_ms);
 
     // Produce this node's outgoing announce.
-    void build_announce(Announce& out) const;
+    // `rotate` picks where the advertised routes start (after the self-route, which always
+    // goes first). A beacon only has room for a few routes, so the caller passes a value
+    // that advances each beacon and every route gets its turn.
+    void build_announce(Announce& out, uint8_t rotate = 0) const;
 
     // Age out dead neighbours and the routes that depended on them.
     void tick(uint32_t now_ms,

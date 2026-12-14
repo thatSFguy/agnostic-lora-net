@@ -221,6 +221,23 @@ boot, and peers keep the last 64 (sender, packet id) pairs with no ageing, so th
 packets from a rebooted node were link-ACKed and then dropped as duplicates. Packet ids
 and transfer ids now start at a value from the hardware RNG.
 
+**Relay bench (three boards in one room).** The direct link between the two end boards
+is blocked from each one's console (`block <id>`), which leaves the third board, at
+-9 dBm, as the only route. This first showed that no two-hop route ever formed: a signed
+beacon has room for the neighbour reports and about two routes, the
+same two every time, so the relay never advertised the far board. With no route a node
+sends the frame link-broadcast, which is why the end boards still reached each other
+directly. The advertised routes now rotate each beacon behind the self-route, and both
+two-hop routes appeared within 30 s. Not yet fixed: with seven or more neighbours the
+reports alone fill the beacon, and a route is refreshed only once per rotation, against
+a timeout of nine beacon periods.
+
+First numbers through the relay, all three boards within earshot of each other: a
+380-byte packet took 18 s end to end against 2.4 s direct, and a packet to the relay
+itself, started while the relayed one was still in flight, needed four resend requests
+and 25 s. The sender's gap before the next destination counts only its own frames, not
+the relay's. Relay pacing is the next thing to look at.
+
 ### Full-size packets: send the fragments as one burst
 
 255 bytes is the LoRa format's limit, not ours: the packet's length field is one byte and

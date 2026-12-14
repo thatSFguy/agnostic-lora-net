@@ -67,7 +67,7 @@ void Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, ui
     }
 }
 
-void Router::build_announce(Announce& out) const {
+void Router::build_announce(Announce& out, uint8_t rotate) const {
     out.origin    = my_id_;
     out.n_reports = 0;
     out.n_routes  = 0;
@@ -83,15 +83,36 @@ void Router::build_announce(Announce& out) const {
         out.n_reports++;
     }
 
-    // Advertise our routing table (including the self-route, dst==me cost 0).
-    for (uint8_t i = 0; i < MAX_ROUTES && out.n_routes < MAX_ROUTES; i++) {
+    // Advertise our routing table: the self-route (dst==me, cost 0) first, because that is
+    // what tells a neighbour it can reach us, then the others starting `rotate` places in.
+    // The serialiser keeps only as many as fit in the beacon (two or three with signed
+    // 16-byte ids), so without the rotation routes past the first slots were never
+    // advertised and multi-hop paths never formed.
+    uint8_t others = 0;
+    for (uint8_t i = 0; i < MAX_ROUTES; i++) {
         const Route* r = routes_.at(i);
         if (!r->used) continue;
-        out.routes[out.n_routes].dst      = r->dst;
-        out.routes[out.n_routes].next_hop = r->next_hop;
-        out.routes[out.n_routes].cost     = r->cost;
-        out.routes[out.n_routes].hops     = r->hops;
-        out.n_routes++;
+        if (r->dst == my_id_) {
+            out.routes[0].dst = r->dst; out.routes[0].next_hop = r->next_hop;
+            out.routes[0].cost = r->cost; out.routes[0].hops = r->hops;
+            out.n_routes = 1;
+        } else others++;
+    }
+    uint8_t skip = others ? (uint8_t)(rotate % others) : 0;
+    for (uint8_t pass = 0; pass < 2; pass++) {          // from `skip` to the end, then the start
+        uint8_t k = 0;
+        for (uint8_t i = 0; i < MAX_ROUTES && out.n_routes < MAX_ROUTES; i++) {
+            const Route* r = routes_.at(i);
+            if (!r->used || r->dst == my_id_) continue;
+            bool take = (pass == 0) ? (k >= skip) : (k < skip);
+            k++;
+            if (!take) continue;
+            out.routes[out.n_routes].dst      = r->dst;
+            out.routes[out.n_routes].next_hop = r->next_hop;
+            out.routes[out.n_routes].cost     = r->cost;
+            out.routes[out.n_routes].hops     = r->hops;
+            out.n_routes++;
+        }
     }
 }
 

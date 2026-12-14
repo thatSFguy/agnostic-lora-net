@@ -220,6 +220,33 @@ static void test_legacy_neighbor_supports_nothing() {
 void setUp() {}
 void tearDown() {}
 
+// A beacon has room for only a few routes. The self-route always leads and the rest
+// rotate, so over successive beacons every route is advertised.
+void test_announce_rotates_routes() {
+    Router R(NA);
+    Announce in; in.origin = NB; in.n_reports = 0; in.caps = 0; in.n_routes = 6;
+    in.routes[0].dst = NB; in.routes[0].next_hop = NB; in.routes[0].cost = 0; in.routes[0].hops = 0;
+    for (uint8_t i = 1; i < 6; i++) {
+        in.routes[i].dst = nid_from_u32(0x100 + i); in.routes[i].next_hop = NB;
+        in.routes[i].cost = 16; in.routes[i].hops = 1;
+    }
+    R.on_beacon(NB, 1.0f, in, 1000);          // R now has self + NB + 5 routes via NB
+
+    bool seen[7] = {};
+    for (uint8_t rot = 0; rot < 6; rot++) {
+        Announce a; R.build_announce(a, rot);
+        TEST_ASSERT_EQUAL_UINT8(7, a.n_routes);
+        TEST_ASSERT_TRUE(a.routes[0].dst == NA);                 // self first, every time
+        const node_id_t d = a.routes[1].dst;                     // the one that fits after it
+        if (d == NB) seen[0] = true;
+        for (uint8_t i = 1; i < 6; i++) if (d == nid_from_u32(0x100 + i)) seen[i] = true;
+        for (uint8_t i = 1; i < a.n_routes; i++)                 // no route listed twice
+            for (uint8_t j = (uint8_t)(i + 1); j < a.n_routes; j++)
+                TEST_ASSERT_FALSE(a.routes[i].dst == a.routes[j].dst);
+    }
+    for (uint8_t i = 0; i < 6; i++) TEST_ASSERT_TRUE(seen[i]);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_link_metric_monotonic_and_clamped);
@@ -230,5 +257,6 @@ int main(int, char**) {
     RUN_TEST(test_blocked_link_forces_relay);
     RUN_TEST(test_capability_propagation);
     RUN_TEST(test_legacy_neighbor_supports_nothing);
+    RUN_TEST(test_announce_rotates_routes);
     return UNITY_END();
 }
