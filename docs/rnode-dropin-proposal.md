@@ -395,3 +395,16 @@ set of scenarios; the scenarios are worth rebuilding around ALN's real code:
   Not yet checked against the Reticulum source.
 - Path requests (`DEST_PLAIN`): answer from the node's table instead of forwarding them?
 - Whether the controller's global link view should inform announce distribution.
+
+## Backlog
+
+- **Airtime budget per attached host.** A 20 kB image from a phone held a direct link for
+  three minutes, and each relay hop multiplies that. The node cannot cap message size: it
+  sees Reticulum packets of at most 500 bytes, and the total is inside the link's
+  encryption. What it can do is limit the share of airtime one USB or BLE host may use
+  over a rolling window, with a burst allowance so ordinary messages are not delayed, and
+  refuse or delay packets past that; Reticulum backs off. The announce fan-out budget
+  (`rns_fanout`) is the same idea for announces. Needs discovery before building: what
+  share and window, whether relayed traffic counts more, and how each client app behaves
+  when packets are refused. Not urgent on the bench. A size limit proper belongs in the
+  apps (LXMF receivers advertise a per-transfer limit).
