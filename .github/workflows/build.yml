@@ -185,5 +185,9 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web            # site root = web/, so index.html (the landing) is at the root and ./fw/ is same-origin
+      # The deploy step looks the artifact up by name; asked within a second or two of the
+      # upload it sometimes is not listed yet and the job fails ("No artifacts named github-pages").
+      - name: Let the artifact become visible
+        run: sleep 20
       - id: deploy
         uses: actions/deploy-pages@v4
