@@ -982,7 +982,10 @@ static void txq_pump() {
 }
 
 // ARQ retransmit callback — re-enqueue the stored frame bytes verbatim.
+static uint32_t diag_resends = 0;      // ARQ retransmits queued
+static uint32_t diag_link_dups = 0;    // ACK_REQ frames heard twice: our ACK was lost or late
 static void arq_resend(void* /*ctx*/, const uint8_t* frame, uint16_t len) {
+    diag_resends++;
     txq_push(frame, len);
 }
 
@@ -1911,6 +1914,13 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
     // A directed frame that requested an ACK: acknowledge the previous hop now —
     // even for a duplicate, so the sender's retransmit stops.
     if ((lh.flags & LINK_FLAG_ACK_REQ) && !link_from.is_zero()) {
+        // Diagnostics: same previous hop + link sequence seen recently = a retransmit of
+        // a frame we already had, so the frame got through and its ACK did not.
+        static uint16_t seen[8]; static uint8_t seen_i = 0;
+        uint16_t key = (uint16_t)(((uint16_t)lh.prev_hop << 8) | lh.link_seq);
+        bool dup = false;
+        for (uint8_t i = 0; i < 8; i++) if (seen[i] == key) dup = true;
+        if (dup) diag_link_dups++; else { seen[seen_i] = key; seen_i = (uint8_t)((seen_i + 1) % 8); }
         send_ack(link_from, lh.link_seq);
     }
 
@@ -2442,6 +2452,16 @@ static void print_info() {
              (unsigned long)txq_ack_hold_ms(), (unsigned long)txq_holds, (unsigned long)txq_hold_acked,
              (unsigned long)txq_hold_expired);
     Serial.println(l);
+    char dl[220];
+    snprintf(dl, sizeof(dl), "diag resend=%lu linkdup=%lu rxerr=%lu crc=%lu hdr=%lu  cad=%lu inframe=%lu inpre=%lu waitout=%lu  ferr=%ldHz (%ld..%ld) osc=%s",
+             (unsigned long)diag_resends, (unsigned long)diag_link_dups,
+             (unsigned long)radio.rx_err_count(), (unsigned long)radio.rx_crc_err_count(),
+             (unsigned long)radio.rx_hdr_err_count(), (unsigned long)radio.cad_count(),
+             (unsigned long)radio.cad_in_frame_count(), (unsigned long)radio.cad_in_pre_count(),
+             (unsigned long)radio.cad_defer_forced_count(),
+             (long)radio.last_ferr_hz(), (long)radio.min_ferr_hz(), (long)radio.max_ferr_hz(),
+             radio.tcxo() ? "tcxo" : "xtal");
+    Serial.println(dl);
 #ifdef AGN_VBAT_PIN
     if (batt_scale > 0.0f) {
         snprintf(l, sizeof(l), "batt mv=%u pct=%u", (unsigned)batt_last_mv,

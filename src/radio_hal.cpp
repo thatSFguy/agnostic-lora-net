@@ -132,6 +132,7 @@ int16_t RadioHal::begin(RadioRxCallback on_rx, const RadioCfg& cfg) {
     // TCXO voltage makes the SPI command fail, retry in crystal mode (tcxo = 0).
     // (MeshCore does exactly this fallback.)
     if (st == RADIOLIB_ERR_SPI_CMD_FAILED || st == RADIOLIB_ERR_SPI_CMD_INVALID) {
+        tcxo_ = false;
         st = radio_.begin(freq_mhz, bw_khz, cfg_.sf, cfg_.cr,
                           cfg_.sync, power, cfg_.preamble, 0.0f);
     }
@@ -207,7 +208,16 @@ int16_t RadioHal::apply_config(const RadioCfg& c) {
 void RadioHal::arm_rx() {
     state_ = RX;
     fem_set_tx(false);   // FEM to RX/bypass (no-op without a FEM)
+    rx_defer_ = false;
+#if defined(AGN_RADIO_LR1110)
     radio_.startReceive();
+#else
+    // Also latch "preamble detected" in the IRQ status (not on DIO1) so start_cad()
+    // can tell that a frame is arriving.
+    radio_.startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF,
+                        RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED),
+                        RADIOLIB_IRQ_RX_DEFAULT_MASK, 0);
+#endif
 }
 
 bool RadioHal::send(const uint8_t* buf, uint16_t len) {
@@ -235,6 +245,35 @@ bool RadioHal::send(const uint8_t* buf, uint16_t len) {
 // CAD_DONE and poll() reads the verdict. If the scan can't even start, fall
 // through to transmitting — a send must never be lost to a scan hiccup.
 void RadioHal::start_cad() {
+#if !defined(AGN_RADIO_LR1110)
+    // A scan takes the radio out of receive. If a frame is arriving, scanning would
+    // report "busy" correctly and destroy that frame anyway: it was the cause of about
+    // one unicast in nine being lost on its first try. So while the radio has decoded a
+    // header (or just detected a preamble), stay in receive and look again shortly. The
+    // wait is bounded — a full frame's airtime after a header, preamble + header after a
+    // bare preamble detect (which can be a false alarm) — then we scan regardless.
+    uint32_t f = radio_.getIrqFlags();
+    bool hdr = (f & (1UL << RADIOLIB_IRQ_HEADER_VALID)) != 0;
+    bool pre = (f & (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED)) != 0;
+    if (hdr || pre) {
+        uint32_t now = millis();
+        if (!rx_defer_) { rx_defer_ = true; rx_defer_t0_ = now; }
+        float tsym = (float)(1UL << cfg_.sf) * 1000.0f / (float)cfg_.bw_hz;      // ms
+        uint32_t pre_ms = (uint32_t)(((float)cfg_.preamble + 16.0f) * tsym) + 1;
+        // Longest payload: 255 bytes -> ceil(bits / (4*SF)) blocks of CR symbols, plus 8.
+        uint32_t pay_sym = (uint32_t)((8 * 255 + 44) / (4 * (int)cfg_.sf) + 1) * cfg_.cr + 8;
+        uint32_t limit   = hdr ? pre_ms + (uint32_t)((float)pay_sym * tsym) + 50 : pre_ms;
+        if ((uint32_t)(now - rx_defer_t0_) < limit) {
+            if (hdr) cad_in_frame_++; else cad_in_pre_++;
+            next_cad_ms_ = now + 10 + (uint32_t)random(0, 20);
+            state_ = RX;                 // still listening; poll() calls back here
+            return;
+        }
+        cad_defer_forced_++;
+    }
+    rx_defer_ = false;
+#endif
+    cad_count_++;
     state_ = CAD;
     if (radio_.startChannelScan() != RADIOLIB_ERR_NONE) start_pending_tx();
 }
@@ -304,12 +343,18 @@ bool RadioHal::poll() {
     if (st == RADIOLIB_ERR_NONE) {
         last_rssi_ = radio_.getRSSI();
         last_snr_  = radio_.getSNR();
+        ferr_last_ = (int32_t)radio_.getFrequencyError();
+        if (!ferr_seen_ || ferr_last_ < ferr_min_) ferr_min_ = ferr_last_;
+        if (!ferr_seen_ || ferr_last_ > ferr_max_) ferr_max_ = ferr_last_;
+        ferr_seen_ = true;
         rx_count_++;
         if (on_rx_) on_rx_(buf, len, last_rssi_, last_snr_);
     } else {
         // CRC failure / header error / etc. Count it and keep listening — a bad
         // frame is normal on a lossy link and must never wedge the receiver.
         rx_err_count_++;
+        if (st == RADIOLIB_ERR_CRC_MISMATCH) rx_crc_err_++;
+        else if (st == RADIOLIB_ERR_LORA_HEADER_DAMAGED) rx_hdr_err_++;
     }
 
     arm_rx();

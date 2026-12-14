@@ -112,6 +112,22 @@ public:
     uint32_t tx_count()      const { return tx_count_; }
     uint32_t rx_err_count()  const { return rx_err_count_; }
 
+    // Loss diagnostics (`info`). rx errors split by cause; the carrier offset the radio
+    // measured on the last good frame and its range since boot; whether the module came
+    // up on its TCXO or fell back to crystal mode; and how often a channel scan was put
+    // off because a frame was arriving (header decoded / preamble detected), and how
+    // often that wait ran out and the scan went ahead anyway.
+    uint32_t rx_crc_err_count() const { return rx_crc_err_; }
+    uint32_t rx_hdr_err_count() const { return rx_hdr_err_; }
+    int32_t  last_ferr_hz() const { return ferr_last_; }
+    int32_t  min_ferr_hz()  const { return ferr_min_; }
+    int32_t  max_ferr_hz()  const { return ferr_max_; }
+    bool     tcxo() const         { return tcxo_; }
+    uint32_t cad_count() const        { return cad_count_; }
+    uint32_t cad_in_frame_count() const { return cad_in_frame_; }
+    uint32_t cad_in_pre_count() const   { return cad_in_pre_; }
+    uint32_t cad_defer_forced_count() const { return cad_defer_forced_; }
+
 private:
     enum State : uint8_t { RX, TX, CAD };
 
@@ -141,6 +157,13 @@ private:
     uint32_t rx_count_;
     uint32_t tx_count_;
     uint32_t rx_err_count_;
+    uint32_t rx_crc_err_ = 0, rx_hdr_err_ = 0;
+    int32_t  ferr_last_ = 0, ferr_min_ = 0, ferr_max_ = 0;
+    bool     ferr_seen_ = false;
+    bool     tcxo_ = true;
+    uint32_t cad_count_ = 0, cad_in_frame_ = 0, cad_in_pre_ = 0, cad_defer_forced_ = 0;
+    bool     rx_defer_ = false;      // holding a scan because a frame is arriving
+    uint32_t rx_defer_t0_ = 0;
 
     // Set by the ISR, cleared in poll(). volatile: written in interrupt context.
     static volatile bool dio1_flag_;
