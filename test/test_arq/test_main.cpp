@@ -103,12 +103,31 @@ static void test_ack_stops_resend() {
     TEST_ASSERT_EQUAL_INT(1, cap.resends);
 }
 
+// on_sent() restarts the wait from the moment the frame actually left the queue.
+static void test_on_sent_restarts_wait() {
+    LinkArq arq;
+    Cap cap;
+    uint8_t seq = arq.next_seq();
+    arq.track(seq, nid_from_u32(0xB), FRAME, sizeof(FRAME), 0, /*timeout*/1000, /*retries*/3);
+    TEST_ASSERT_TRUE(arq.on_sent(seq, 800, /*timeout*/300));   // sat queued for 800 ms
+    arq.tick(1000, cap_fn, &cap);        // the queued-time deadline no longer applies
+    TEST_ASSERT_EQUAL_INT(0, cap.resends);
+    arq.tick(1100, cap_fn, &cap);        // 800 + 300
+    TEST_ASSERT_EQUAL_INT(1, cap.resends);
+    arq.tick(1399, cap_fn, &cap);        // retransmit waits use the new timeout
+    TEST_ASSERT_EQUAL_INT(1, cap.resends);
+    arq.tick(1400, cap_fn, &cap);
+    TEST_ASSERT_EQUAL_INT(2, cap.resends);
+    TEST_ASSERT_FALSE(arq.on_sent((uint8_t)(seq + 9), 0, 100));
+}
+
 void setUp() {}
 void tearDown() {}
 
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_ack_clears_pending);
+    RUN_TEST(test_on_sent_restarts_wait);
     RUN_TEST(test_timeout_triggers_resend);
     RUN_TEST(test_retries_exhaust_then_drop);
     RUN_TEST(test_unmatched_ack_ignored);

@@ -48,6 +48,12 @@ public:
                uint32_t now_ms, uint32_t timeout_ms = ARQ_TIMEOUT_MS,
                uint8_t max_retries = ARQ_MAX_RETRIES);
 
+    // The frame for `link_seq` has just been handed to the radio (first send or a
+    // retransmit): restart its wait from now with `timeout_ms`. track() runs when the
+    // frame is queued, and time spent queued must not count against the ACK wait.
+    // True if the frame is pending.
+    bool on_sent(uint8_t link_seq, uint32_t now_ms, uint32_t timeout_ms);
+
     // An ACK for `link_seq` arrived — clear the pending entry. True if it matched.
     bool on_ack(uint8_t link_seq);
 

@@ -29,6 +29,17 @@ bool LinkArq::track(uint8_t link_seq, node_id_t next_hop, const uint8_t* frame,
     return true;
 }
 
+bool LinkArq::on_sent(uint8_t link_seq, uint32_t now_ms, uint32_t timeout_ms) {
+    for (uint8_t i = 0; i < ARQ_MAX_PENDING; i++) {
+        if (slots_[i].used && slots_[i].seq == link_seq) {
+            slots_[i].timeout_ms = timeout_ms;
+            slots_[i].next_tx_ms = now_ms + timeout_ms;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool LinkArq::on_ack(uint8_t link_seq) {
     for (uint8_t i = 0; i < ARQ_MAX_PENDING; i++) {
         if (slots_[i].used && slots_[i].seq == link_seq) {

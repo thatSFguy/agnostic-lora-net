@@ -965,13 +965,18 @@ static void txq_ack_seen(uint8_t seq) {
 
 static uint16_t txq_air_len = 0;       // length of the frame most recently handed to the radio
 
-// ARQ retransmit timeout for a `len`-byte frame queued now, scaled to the active PHY: the
-// time to drain what is already ahead of it (each frame's airtime plus its ACK hold), its
-// own airtime, the ACK turnaround, and a margin for the 250 ms ARQ tick and CAD backoff.
+// ARQ retransmit timeout for a `len`-byte frame, scaled to the active PHY: its own airtime,
+// the ACK turnaround, and a margin for the 250 ms ARQ tick and CAD backoff. The wait runs
+// from the moment the pump hands the frame to the radio (arq.on_sent). arq_timeout_ms()
+// adds the time to drain what is queued ahead; it is only the fallback deadline set when
+// the frame is queued, in case it never reaches the radio.
 // A fixed 5 s (sized for SF11) made a single lost frame at SF7 arrive seconds after the
 // frames behind it. The random part keeps two nodes' retransmits from falling due together.
+static uint32_t arq_sent_timeout_ms(uint16_t len) {
+    return lora_airtime_ms(len) + txq_ack_hold_ms() + 300 + (uint32_t)random(0, 200);
+}
 static uint32_t arq_timeout_ms(uint16_t len) {
-    uint32_t t = lora_airtime_ms(len) + txq_ack_hold_ms() + 300 + (uint32_t)random(0, 200);
+    uint32_t t = arq_sent_timeout_ms(len);
     if (radio.busy()) t += lora_airtime_ms(txq_air_len ? txq_air_len : HEADER_BYTES);
     for (uint8_t k = 0; k < txq_count; k++)
         t += lora_airtime_ms(txq[(txq_head + k) % TXQ_DEPTH].len) + txq_ack_hold_ms();
@@ -1002,6 +1007,7 @@ static void txq_pump() {
     if (!is_ack && it.len >= sizeof(LinkHeader) && (it.frame[offsetof(LinkHeader, flags)] & LINK_FLAG_ACK_REQ)) {
         txq_ack_wait = true; txq_ack_air = true; txq_holds++;
         txq_ack_seq = it.frame[offsetof(LinkHeader, link_seq)];
+        arq.on_sent(txq_ack_seq, millis(), arq_sent_timeout_ms(it.len));
     }
     for (uint8_t j = k; j > 0; j--)                        // close the gap an out-of-order ACK left
         txq[(txq_head + j) % TXQ_DEPTH] = txq[(txq_head + j - 1) % TXQ_DEPTH];
@@ -1015,6 +1021,11 @@ static uint32_t diag_link_dups = 0;    // ACK_REQ frames heard twice: our ACK wa
 static void arq_resend(void* /*ctx*/, const uint8_t* frame, uint16_t len) {
     diag_resends++;
     ev('X', frame, len);
+    // A copy still waiting in the queue will do: do not stack a second one behind it.
+    for (uint8_t k = 0; k < txq_count; k++) {
+        const TxItem& q = txq[(txq_head + k) % TXQ_DEPTH];
+        if (q.len == len && memcmp(q.frame, frame, len) == 0) return;
+    }
     txq_push(frame, len);
 }
 
