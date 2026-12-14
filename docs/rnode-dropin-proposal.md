@@ -267,6 +267,13 @@ per extra hop. After these, on the same bench:
 | Reticulum link across the relay (16 B, 380 B, 380 B echoes) | 1 of 3 runs | 3 of 3; 2.9 s, 13.3-14.0 s, 14.6-15.1 s; no retransmits |
 | Reticulum link direct | 1-6 retransmits a run | 0-1; times unchanged |
 
+A Reticulum resource (`scripts/rns_link.py --resource`), which keeps a window of
+full-size packets in flight, moves 2 kB in about 19.5 s direct (100 B/s) and 51 s
+through the relay (39 B/s), with zero or one retransmit per run. A 500-byte Reticulum
+packet is four fragments because the 160-byte chunk leaves 20 bytes over; a chunk of 168
+would make it three and save a whole relay cycle per packet, but the chunk size is part
+of the wire format (a receiver places fragments at idx x 160), so that is not changed.
+
 Per fragment through one relay the cost is now about 2.2 s, close to the stop-and-wait
 floor of two frames and two ACKs. The bench cannot show the hidden-node case, where the
 two ends cannot hear each other at all: there the overheard-frame rules do not apply

@@ -15,12 +15,14 @@ def server(configdir):
         RNS.log("link established (server side)")
         link.set_packet_callback(lambda data, packet: (RNS.log("echoing %d B" % len(data)),
                                                        RNS.Packet(link, data).send()))
+        link.set_resource_strategy(RNS.Link.ACCEPT_ALL)
+        link.set_resource_concluded_callback(lambda r: RNS.log("resource concluded status=%d" % r.status))
     dest.set_link_established_callback(established)
     print("DESTHASH " + dest.hash.hex(), flush=True)
     while True:
         dest.announce(); RNS.log("announce sent"); time.sleep(45)
 
-def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17)):
+def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17), resource=0):
     RNS.Reticulum(configdir)
     dh = bytes.fromhex(desthash_hex)
     t0 = time.time()
@@ -46,6 +48,17 @@ def client(configdir, desthash_hex, settle=0.0, sizes=(16, 380, 17)):
         while payload not in got and time.time() - t2 < 25: time.sleep(0.1)
         if payload in got: print(f"link echo {n} B ok in {time.time()-t2:.1f}s", flush=True)
         else: print(f"link echo {n} B MISSING", flush=True); ok = False
+    if resource:
+        # A Resource is what a messenger uses for anything over one packet: a window of
+        # full-size packets in flight at once, with its own requests and proofs.
+        import os
+        done = []; t3 = time.time()
+        res = RNS.Resource(os.urandom(resource), link, callback=lambda r: done.append(r.status), auto_compress=False)
+        while not done and time.time() - t3 < 600: time.sleep(0.2)
+        good = bool(done) and done[0] == RNS.Resource.COMPLETE
+        dt = time.time() - t3
+        print(f"resource {resource} B {'ok' if good else 'FAILED'} in {dt:.1f}s ({resource/dt:.0f} B/s)", flush=True)
+        ok = ok and good
     link.teardown(); time.sleep(2)
     print("RESULT " + ("link-ok" if ok else "link-data-lost"), flush=True); sys.exit(0 if ok else 1)
 
@@ -56,5 +69,6 @@ if __name__ == "__main__":
     ap.add_argument("--dest")
     ap.add_argument("--settle", type=float, default=0.0, help="seconds to wait after link-up before sending")
     ap.add_argument("--sizes", default="16,380,17", help="comma-separated packet sizes to echo over the link")
+    ap.add_argument("--resource", type=int, default=0, help="also send a Resource of this many bytes over the link")
     a = ap.parse_args()
-    server(a.config) if a.role == "server" else client(a.config, a.dest, a.settle, [int(x) for x in a.sizes.split(",")])
+    server(a.config) if a.role == "server" else client(a.config, a.dest, a.settle, [int(x) for x in a.sizes.split(",")], a.resource)

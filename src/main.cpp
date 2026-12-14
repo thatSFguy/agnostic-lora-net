@@ -768,9 +768,13 @@ static bool sar_rx_busy() {
 // destination at a time; a packet to another destination starts after a short gap and
 // does not wait for the first one's DONE (BR-6 queued these behind a single buffer).
 // The grace covers the receiver's NACK timer; the DONE gap leaves the channel clear for
-// the receiver's own replies (part-request, proof) before the next packet to it.
+// the receiver's own replies (part-request, proof) before the next packet to it. The gap
+// was 1.5 s when a queued frame could not see a reply already arriving; the pump now
+// waits for an arriving frame and for an overheard frame's ACK, and 0.4 s is enough for
+// a reply to start. A 2 kB Reticulum resource went from 23 s to 19.5 s with no more
+// retransmits.
 static const uint32_t TQ_DRAIN_GRACE_MS = SAR_NACK_TIMEOUT_MS + 4000;
-static const uint32_t TQ_DONE_GAP_MS    = 1500;
+static const uint32_t TQ_DONE_GAP_MS    = 400;
 static uint8_t   sar_out_queued = 0;    // slots reported "queued", for the "dequeued" line
 // True while an app packet's fragments are going out (first pass or resends).
 static bool sar_out_airing() {
