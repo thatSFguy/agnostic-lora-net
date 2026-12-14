@@ -22,7 +22,13 @@
 namespace mesh {
 
 constexpr uint16_t SAR_HDR_BYTES = 18;     // magic(4)+xfer(2)+idx(2)+cnt(2)+len(4)+crc(4)
-constexpr uint16_t SAR_CHUNK     = 160;    // payload bytes per fragment (fits a DATA frame)
+// Payload bytes per fragment. 168 puts a full 500-byte Reticulum packet in exactly three
+// fragments (3 x 168 = 504); at 160 it took a fourth frame for the last 20 bytes, which
+// through a relay is a whole extra send-and-acknowledge cycle. The frame is 41 + 18 + 168
+// = 227 bytes, under the 255 limit. Both ends must use the same value: a receiver places
+// each fragment at idx * SAR_CHUNK, so this does not interoperate with firmware built at
+// 160 (changed 2026-12, before any deployment).
+constexpr uint16_t SAR_CHUNK     = 168;
 constexpr uint16_t SAR_MAX_FILE  = 8192;   // largest blob we buffer (RAM-bounded)
 constexpr uint16_t SAR_MAX_FRAGS = (SAR_MAX_FILE + SAR_CHUNK - 1) / SAR_CHUNK + 1;
 

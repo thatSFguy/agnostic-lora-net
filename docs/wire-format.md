@@ -108,6 +108,14 @@ there the moment its feature lands in firmware.
   change that required reflashing the whole mesh to interoperate; it was made
   backward-tolerant via `HAS_CAPS` so even it degrades gracefully.
 
+## SAR fragment size
+
+A SAR fragment carries `SAR_CHUNK` payload bytes (all but the last) and the receiver
+places fragment `idx` at `idx * SAR_CHUNK`, so the value is part of the format. It was
+160 and became **168** in 2026-12 so that a 500-byte Reticulum packet is three fragments,
+not four. This was a deliberate break, made before any deployment: the two values do
+not interoperate for fragmented packets, and there is no capability bit for it.
+
 ## Regenerating the golden vectors
 
 If the format changes intentionally, regenerate the byte arrays in

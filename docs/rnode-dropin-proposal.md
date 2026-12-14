@@ -268,11 +268,13 @@ per extra hop. After these, on the same bench:
 | Reticulum link direct | 1-6 retransmits a run | 0-1; times unchanged |
 
 A Reticulum resource (`scripts/rns_link.py --resource`), which keeps a window of
-full-size packets in flight, moves 2 kB in about 19.5 s direct (100 B/s) and 51 s
-through the relay (39 B/s), with zero or one retransmit per run. A 500-byte Reticulum
-packet is four fragments because the 160-byte chunk leaves 20 bytes over; a chunk of 168
-would make it three and save a whole relay cycle per packet, but the chunk size is part
-of the wire format (a receiver places fragments at idx x 160), so that is not changed.
+full-size packets in flight, moved 2 kB in about 19.5 s direct and 51 s through the
+relay, with zero or one retransmit per run. A 500-byte Reticulum packet was four
+fragments because the 160-byte chunk left 20 bytes over. The chunk is now 168 bytes
+(three fragments; frame 227 bytes), which the operator approved as a wire-format change
+since nothing is deployed: firmware built at 160 and at 168 cannot exchange fragmented
+packets. With it the same transfer takes about 18.5 s direct (108 B/s) and 45.6 s
+through the relay (44 B/s).
 
 Per fragment through one relay the cost is now about 2.2 s, close to the stop-and-wait
 floor of two frames and two ACKs. The bench cannot show the hidden-node case, where the
