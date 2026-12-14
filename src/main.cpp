@@ -1032,10 +1032,10 @@ static void arq_resend(void* /*ctx*/, const uint8_t* frame, uint16_t len) {
 // Send a frame addressed to a specific next hop. If the link header carries a real
 // alias (not broadcast), stamp a link sequence + ACK request and hand it to the ARQ
 // engine for retransmit; broadcast fallback frames go out unreliably.
-static void tx_unicast(uint8_t* frame, uint16_t len, node_id_t next_hop) {
+static void tx_unicast(uint8_t* frame, uint16_t len, node_id_t next_hop, bool want_ack = true) {
     LinkHeader link;
     memcpy(&link, frame, sizeof(link));
-    if (link.next_hop != LINK_ADDR_BROADCAST) {
+    if (want_ack && link.next_hop != LINK_ADDR_BROADCAST) {
         uint8_t seq = arq.next_seq();
         link.link_seq = seq;
         link.flags   |= LINK_FLAG_ACK_REQ;
@@ -1140,7 +1140,7 @@ static void send_beacon() {
 
 // Originate a unicast DATA packet toward `dst` carrying `payload` (opaque to the
 // backbone, §2.5). `verbose` prints a per-packet TX line (off for bulk SAR sends).
-static void send_data_bytes(node_id_t dst, const uint8_t* payload, uint16_t plen, bool verbose) {
+static void send_data_bytes(node_id_t dst, const uint8_t* payload, uint16_t plen, bool verbose, bool want_ack = true) {
     uint8_t  frame[1 + MAX_PAYLOAD];
     if (plen > MAX_PAYLOAD - HEADER_BYTES) plen = MAX_PAYLOAD - HEADER_BYTES;
 
@@ -1175,7 +1175,7 @@ static void send_data_bytes(node_id_t dst, const uint8_t* payload, uint16_t plen
                  (unsigned)data_seq, dsthx, nhhx, (unsigned)link.next_hop);
         Serial.println(hdr);
     }
-    tx_unicast(frame, HEADER_BYTES + plen, nh);   // ARQ-tracked when directed
+    tx_unicast(frame, HEADER_BYTES + plen, nh, want_ack);   // ARQ-tracked when directed
     data_seq++;
 }
 
@@ -2053,6 +2053,21 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
                         snprintf(line, sizeof(line), "[SAR] complete xfer=%u len=%lu CRC MISMATCH",
                                  (unsigned)sar_rx.xfer_id(), (unsigned long)sar_rx.total_len());
                     } else {
+                        // Last fragment in, transfer incomplete: the sender's pass is
+                        // over, so name what is missing now instead of waiting out the
+                        // quiet timer. Once per transfer; later rounds use the timer.
+                        uint16_t fidx, fcnt; memcpy(&fidx, pay + 6, 2); memcpy(&fcnt, pay + 8, 2);
+                        static uint16_t sar_fast_nack_xfer = 0xFFFF;
+                        if (fcnt > 0 && fidx == (uint16_t)(fcnt - 1) && xf != sar_fast_nack_xfer &&
+                            sar_nack_rounds < SAR_MAX_NACK_ROUNDS) {
+                            uint16_t miss[mesh::SAR_MAX_FRAGS];
+                            uint16_t nm = sar_rx.missing(miss, mesh::SAR_MAX_FRAGS);
+                            uint8_t nack[1 + MAX_PAYLOAD];
+                            uint16_t nlen = nm ? mesh::sar_build_nack(sar_rx.xfer_id(), miss, nm, nack,
+                                                     (uint16_t)(MAX_PAYLOAD - HEADER_BYTES)) : 0;
+                            if (nlen) { send_data_bytes(sar_rx_sender, nack, nlen, false); sar_nack_rounds++; sar_nack_rearm(); }
+                            sar_fast_nack_xfer = xf;
+                        }
                         snprintf(line, sizeof(line), "[SAR] frag %u/%u xfer=%u",
                                  (unsigned)sar_rx.got_count(), (unsigned)sar_rx.frag_count(),
                                  (unsigned)sar_rx.xfer_id());
@@ -2385,7 +2400,19 @@ static uint16_t hex_decode(const char* s, uint8_t* out, uint16_t cap) {
 // and resend requests.
 static void sar_tx_tick() {
     if (!sar_tx_active && !sar_resend_active) return;
-    if (radio.busy() || txq_count > 0 || arq.pending_count() > 0) return;  // wait for prev
+    // Burst: when the destination is a direct neighbour, the first pass goes out back to
+    // back. Only the last fragment asks for a link ACK; the others are sent unacknowledged
+    // and never wait for one, which saves an ACK's airtime and a turnaround per fragment.
+    // The receiver answers the last fragment with DONE, or at once with a NACK naming what
+    // it missed, and those are resent the old way, one at a time with a link ACK each.
+    // Through a relay the first pass stays stop-and-wait: the relay cannot forward one
+    // fragment and hear the next at the same time.
+    bool burst = sar_tx_active && router && router->next_hop(sar_tx_dst) == sar_tx_dst;
+    if (burst && sar_tx_idx > 0) {
+        if (txq_count > 0) return;             // keep one fragment queued behind the radio
+    } else {
+        if (radio.busy() || txq_count > 0 || arq.pending_count() > 0) return;  // wait for prev
+    }
     // Half-duplex courtesy: hold our initial-pass fragments while mid-receiving someone
     // else's transfer (talking = not hearing the fragments we're missing — the embrace
     // where both sides transmit at each other and both transfers stall). NACK answers
@@ -2409,7 +2436,8 @@ static void sar_tx_tick() {
     uint8_t  frag[1 + mesh::SAR_HDR_BYTES + mesh::SAR_CHUNK];
     uint16_t flen = mesh::sar_build_fragment(sar_buf, sar_len, sar_xfer_id, sar_crc,
                                              idx, frag, sizeof(frag));
-    if (flen) send_data_bytes(sar_tx_dst, frag, flen, false);
+    bool last = (uint16_t)(idx + 1) >= sar_tx_count;
+    if (flen) send_data_bytes(sar_tx_dst, frag, flen, false, !burst || last);
 }
 
 // Start the next queued tunnel frame (BR-6) once the slot is free AND the receiver's

@@ -100,9 +100,17 @@ into the node, once.
      randomized margin: about 0.9 s for a short frame and 1.7 s for a full one at the
      default PHY. The link test that failed before then passed 6 runs of 6.
 
-   Still open: the first-try loss itself (7 of about 60 frames per node in that test,
-   all recovered by retransmit) is unexplained. With 5 retries at the shorter timeout a
-   node now gives up on a silent neighbour after about 6 s, not 30 s. Fan-out currently goes to up to 4
+   - **The first-try loss, found with a per-node event log** (`-DAGN_EVLOG`, console
+     `evlog`). Three causes, all in the mesh core: a CAD scan started while a frame was
+     arriving destroyed that frame (the scan now waits); a frame parked in the radio went
+     out ahead of the link ACK just owed, delaying the ACK past the sender's timeout (the
+     TX queue now holds frames while one is arriving); and at 62.5 kHz the 233-byte beacon
+     every 10 s kept each node on air about 7% of the time (the automatic period now scales
+     with bandwidth: 40 s). The ARQ wait also now starts when a frame is sent, not queued.
+     After these, six link runs needed one retransmit in total.
+
+   Still open: with 5 retries at the shorter timeout a node gives up on a silent
+   neighbour after about 6 s, not 30 s. Fan-out currently goes to up to 4
    nodes from the routing table with no budget (item 4), and packets to an unknown
    destination are dropped, not buffered.
 3. **Apply the §8.2 rules itself:** unicast to the learned node when the destination is
@@ -197,6 +205,15 @@ Things to settle:
 - a burst of three full frames is about 2.4 s on the air at the default PHY (*estimate*),
   which bears on the open dwell-time question in the README;
 - other nodes must hold off for the whole burst, not just the frame they heard.
+
+**Status: built for one hop.** When the destination is a direct neighbour, the first pass
+goes out back to back and only the last fragment asks for a link ACK. The receiver answers
+it with DONE, or at once with a NACK naming what it missed; NACKed fragments are resent
+one at a time with a link ACK each. Through a relay the first pass is still stop-and-wait,
+because a relay cannot forward one fragment and hear the next. Measured on two Pro Micros
+at the default PHY: a 380-byte link packet echoed in 5.2 s, down from 6.1 s, 12 of 12;
+fragment spacing fell from 0.98 s to 0.74 s. No fragment was lost in that test, so the
+immediate-NACK path has not run on hardware.
 
 A smaller, separate saving: continuation fragments repeat the 41-byte header, mostly the
 two 16-byte node ids. A short reference in their place would add about 30 bytes to each.
