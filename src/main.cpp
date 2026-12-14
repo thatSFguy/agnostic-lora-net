@@ -28,6 +28,7 @@
 #include "rns_edge.h"
 #include "rns_fanout.h"
 #include "rns_replay.h"
+#include "sar_pool.h"
 #include "control.h"
 #include "sar.h"
 #include "locator_dir.h"
@@ -140,7 +141,9 @@ static bool      sar_tx_active = false;
 static node_id_t sar_tx_dst   = {};
 static uint16_t  sar_tx_idx   = 0;
 static uint16_t  sar_tx_count = 0;
-static mesh::SarReassembler sar_rx;             // inbound reassembly
+static mesh::SarReassembler sar_rx;             // inbound reassembly (one transfer, up to 8 kB)
+static mesh::SarPool        sar_pool;           // inbound app packets (<= 512 B), several senders at once
+static void sar_pool_rx(node_id_t src, const uint8_t* pay, uint16_t plen);   // fwd decl
 static uint32_t  sar_quiet_until = 0;           // suppress our beacons during a transfer
 // Tunnel mode: USB serial becomes a binary HDLC pipe carrying [u32 node][payload],
 // so a host bridge (e.g. a Reticulum interface) can push/pull opaque app packets
@@ -749,6 +752,10 @@ static void sar_nack_rearm() {
 // is fresh, so a vanished sender can't gag our TX for good.
 static const uint32_t SAR_RX_DEFER_MS = 10000;
 static bool sar_rx_busy() {
+    for (uint8_t i = 0; i < mesh::SAR_POOL_SLOTS; i++) {
+        const mesh::SarPoolSlot* ps = sar_pool.at(i);
+        if (ps->used && !ps->complete() && (uint32_t)(millis() - ps->last_ms) < SAR_RX_DEFER_MS) return true;
+    }
     return sar_rx.active() && !sar_rx.complete() &&
            (int32_t)(millis() - sar_rx_last_ms) < (int32_t)SAR_RX_DEFER_MS;
 }
@@ -2037,6 +2044,10 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
                     break;
                 }
                 if (mesh::sar_is_fragment(pay, plen)) {
+                    // App-packet-sized transfers go to the pool, which keeps several
+                    // senders apart; anything larger uses the single 8 kB reassembler.
+                    uint32_t ftl = mesh::sar_fragment_total_len(pay, plen);
+                    if (ftl > 0 && ftl <= mesh::SAR_POOL_MAX) { sar_pool_rx(net.src, pay, plen); break; }
                     // A file-transfer fragment — feed the reassembler, report progress.
                     uint16_t xf;  // reset the NACK round counter on a new transfer
                     memcpy(&xf, pay + 4, 2);
@@ -2531,9 +2542,71 @@ static void tun_queue_tick() {
     tq_head = (uint8_t)((tq_head + 1) % TQ_CAP); tq_count--;
 }
 
+// --- pooled reassembly: one slot per (sender, transfer), each with its own recovery ---
+static void sar_pool_nack(mesh::SarPoolSlot* ps) {
+    uint16_t miss[mesh::SAR_POOL_FRAGS];
+    uint16_t nm = ps->missing(miss, mesh::SAR_POOL_FRAGS);
+    uint8_t  nack[mesh::SAR_NACK_HDR + 2 * mesh::SAR_POOL_FRAGS];
+    uint16_t nlen = nm ? mesh::sar_build_nack(ps->xfer_id, miss, nm, nack, sizeof(nack)) : 0;
+    if (nlen) send_data_bytes(ps->src, nack, nlen, false);
+    ps->nack_rounds++;
+    ps->nack_at_ms = millis();
+    ps->nack_jit   = (nid_fold(my_id) & 0x3FF) + (uint32_t)random(0, 2000);
+    sar_quiet_until = millis() + 8000;
+}
+
+static void sar_pool_rx(node_id_t src, const uint8_t* pay, uint16_t plen) {
+    mesh::SarPoolSlot* ps = nullptr;
+    if (sar_pool.add(src, pay, plen, millis(), &ps) == mesh::SAR_POOL_REJECT) return;
+    ps->nack_at_ms = millis();                    // the sender is still talking: restart the quiet timer
+    ps->nack_jit   = (nid_fold(my_id) & 0x3FF) + (uint32_t)random(0, 2000);
+    sar_quiet_until = millis() + 8000;            // hush our beacons mid-transfer (half-duplex)
+    char line[80];
+    if (ps->verify()) {
+        if (!ps->delivered) {                     // once: a late duplicate fragment must not redeliver
+            ps->delivered = true;
+            if (host_tunnel_active()) tunnel_emit(ps->src, ps->buf, (uint16_t)ps->total_len);
+        }
+        if (!ps->done_sent) {                     // confirm CRC-OK so the sender frees its slot now
+            uint8_t done[mesh::SAR_DONE_BYTES];
+            uint16_t dl = mesh::sar_build_done(ps->xfer_id, done, sizeof(done));
+            if (dl) send_data_bytes(ps->src, done, dl, false);
+            ps->done_sent = true;
+        }
+        snprintf(line, sizeof(line), "[SAR] complete xfer=%u len=%lu frags=%u crc=OK",
+                 (unsigned)ps->xfer_id, (unsigned long)ps->total_len, (unsigned)ps->frag_count);
+    } else if (ps->complete()) {
+        snprintf(line, sizeof(line), "[SAR] complete xfer=%u len=%lu CRC MISMATCH",
+                 (unsigned)ps->xfer_id, (unsigned long)ps->total_len);
+        sar_pool.release(ps);                     // nothing a NACK can fix; a resend starts clean
+    } else {
+        // Last fragment in, transfer incomplete: the sender's pass is over, so name what
+        // is missing now. Once per transfer; later rounds use the quiet timer.
+        uint16_t fidx; memcpy(&fidx, pay + 6, 2);
+        if (fidx == (uint16_t)(ps->frag_count - 1) && !ps->fast_nacked) { ps->fast_nacked = true; sar_pool_nack(ps); }
+        snprintf(line, sizeof(line), "[SAR] frag %u/%u xfer=%u",
+                 (unsigned)ps->got_count, (unsigned)ps->frag_count, (unsigned)ps->xfer_id);
+    }
+    Serial.println(line);
+}
+
+static void sar_pool_tick() {
+    for (uint8_t i = 0; i < mesh::SAR_POOL_SLOTS; i++) {
+        mesh::SarPoolSlot* ps = sar_pool.at(i);
+        if (!ps->used || ps->complete()) continue;
+        if (ps->nack_rounds >= SAR_MAX_NACK_ROUNDS) {            // gave up: free the slot once it is stale
+            if ((uint32_t)(millis() - ps->last_ms) > 60000) sar_pool.release(ps);
+            continue;
+        }
+        if ((uint32_t)(millis() - ps->nack_at_ms) < SAR_NACK_TIMEOUT_MS + ps->nack_jit) continue;
+        sar_pool_nack(ps);
+    }
+}
+
 // Receiver: if a transfer has stalled incomplete (sender went quiet), ask for the
 // fragments we're still missing. Bounded rounds so a dead link gives up.
 static void sar_rx_tick() {
+    sar_pool_tick();
     if (!sar_rx.active() || sar_rx.complete()) return;
     if ((int32_t)(millis() - sar_rx_last_ms) < (int32_t)(SAR_NACK_TIMEOUT_MS + sar_nack_jit)) return;
     if (sar_nack_rounds >= SAR_MAX_NACK_ROUNDS) return;

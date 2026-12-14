@@ -193,6 +193,15 @@ has to be keyed by (sender, transfer id) with a small number of slots sized for 
 500-byte packet rather than the 8 kB file buffer, and the outbound queue should not hold
 a packet to one peer behind a transfer to another.
 
+**Status: receive side built.** Fragmented packets of up to 512 bytes are reassembled in
+a pool of three slots keyed by (sender, transfer id), each with its own NACK timer and
+DONE (`lib/mesh/sar_pool`); larger transfers still use the single 8 kB reassembler. A
+packet is handed to the host once, so a late duplicate fragment no longer redelivers it.
+Interleaved senders, and two senders using the same transfer id, are covered by host
+tests only: the bench has two boards, so on hardware this has carried single-sender
+traffic (380-byte link packets, including recovery of a dropped fragment). The send side
+is unchanged: one outbound transfer at a time, the rest queued.
+
 ### Full-size packets: send the fragments as one burst
 
 255 bytes is the LoRa format's limit, not ours: the packet's length field is one byte and
