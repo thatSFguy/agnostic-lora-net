@@ -53,7 +53,7 @@ type Server struct {
 	events  []policy.Record
 	console []string
 	retunes map[string]*retuneRec // node id -> latest remote retune sent (see retune.go)
-	eng     *policy.Engine // optimiser, for runtime governor switching ("" if -optimize off)
+	eng     *policy.Engine        // optimiser, for runtime governor switching ("" if -optimize off)
 }
 
 // SetEngine attaches the optimiser so the dashboard can read/switch its governor. Called once
@@ -212,6 +212,15 @@ func (s *Server) issue(c cmdReq) (string, error) {
 		}
 		return "", fmt.Errorf("node %s is verified but not approved — approve pubkey %s… in the Security tab", c.Node, short)
 	}
+	// SET: validate the value BEFORE advancing the replay counter (a bad request burns nothing).
+	var setKey uint8
+	var setVal [sign.SetValBytes]byte
+	if c.Action == "set" {
+		var err error
+		if setKey, setVal, err = c.setValue(); err != nil {
+			return "", err
+		}
+	}
 	ctr, err := s.ks.Next()
 	if err != nil {
 		return "", err
@@ -235,6 +244,10 @@ func (s *Server) issue(c cmdReq) (string, error) {
 		// CTRL_POWER). The node validates, persists, ACKs on the CURRENT PHY, then reboots onto
 		// the new one — no auto-revert; recovery is the BLE-rescue flow. Tracked in retune.go.
 		line, err = commander.Retune(hexID(c.Node), c.phy().cfg(), ctr, s.ks.Priv())
+	case "set":
+		// Signed CTRL_SET: one persisted node setting (settings.go). The node ACKs with
+		// cmd=7 applied=<key>, and silently drops a value it refuses.
+		line, err = commander.Set(hexID(c.Node), setKey, setVal, ctr, s.ks.Priv())
 	default:
 		return "", errors.New("unknown action " + c.Action)
 	}
@@ -254,7 +267,7 @@ func (s *Server) issue(c cmdReq) (string, error) {
 }
 
 type cmdReq struct {
-	Action string `json:"action"` // raw | power | confirm | block | unblock | ble
+	Action string `json:"action"` // raw | power | confirm | block | unblock | ble | retune | gwretune | set
 	Node   string `json:"node"`   // hex id (recipient)
 	Victim string `json:"victim"` // hex id (block/unblock)
 	Dbm    int    `json:"dbm"`
@@ -267,8 +280,18 @@ type cmdReq struct {
 	CR       int    `json:"cr"`
 	Sync     int    `json:"sync"`
 	Preamble int    `json:"preamble"`
-	Line     string `json:"line"` // raw console line
+	Line     string `json:"line"`  // raw console line
 	Force    bool   `json:"force"` // gwretune: proceed even though some nodes haven't ACKed
+	// set: which setting (reboot|name|beacon|mobile|sleep|lowbatt|ctrlkey) and its argument
+	// (name -> Name, beacon -> Seconds, mobile/sleep -> On, lowbatt -> CutMV/ResumeMV,
+	// ctrlkey -> NewKey + ConfirmRekey).
+	Setting      string `json:"setting"`
+	Name         string `json:"name"`
+	Seconds      int    `json:"seconds"`
+	CutMV        int    `json:"cut_mv"`
+	ResumeMV     int    `json:"resume_mv"`
+	NewKey       string `json:"new_key"`       // ctrlkey: 64-hex Ed25519 public key
+	ConfirmRekey bool   `json:"confirm_rekey"` // ctrlkey: must be true, or the request is refused
 }
 
 func (c cmdReq) phy() phyJSON {
@@ -289,9 +312,9 @@ type stateJSON struct {
 }
 
 type policyJSON struct {
-	Apply    bool             `json:"apply"`    // true = sending live commands; false = dry-run
-	CanApply bool             `json:"can_apply"` // false when there's no controller key (apply is a no-op)
-	Tune     []policy.TuneSpec `json:"tune"`     // all runtime-tunable knobs (data-driven UI)
+	Apply    bool              `json:"apply"`     // true = sending live commands; false = dry-run
+	CanApply bool              `json:"can_apply"` // false when there's no controller key (apply is a no-op)
+	Tune     []policy.TuneSpec `json:"tune"`      // all runtime-tunable knobs (data-driven UI)
 }
 
 type uiReq struct {

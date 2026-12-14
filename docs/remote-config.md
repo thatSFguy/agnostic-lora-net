@@ -90,6 +90,42 @@ Requirements:
 4. **Acknowledged.** The node returns a signed ACK with the resulting `rf show` so the
    controller can confirm the change took before moving on.
 
+### 3.1 Signed SET: one setting per command (2026-12)
+
+For unattended repeaters. `CTRL_SET` (cmd 7, `lib/mesh/control.h`) carries a key and a
+32-byte zero-padded value (integers little-endian), signed and replay-countered like every
+other control command: 119 bytes in all. The node applies and persists the setting and
+answers with the usual ACK (`applied` = the key). A value it will not accept is logged at
+the node and not acknowledged.
+
+| key | setting | value | console equivalent |
+|---|---|---|---|
+| 1 | reboot | ignored | `reboot` |
+| 2 | name | UTF-8, up to 20 bytes; all zero clears | `name <text>` |
+| 3 | beacon period | u16 seconds, 5..600; 0 = automatic. **Network-coordinated** | `net beacon <s>` |
+| 4 | mobile | u8 0/1 | `mobile on\|off` |
+| 5 | idle sleep | u8 0/1 (see `docs/idle-power.md`) | `sleep on\|off` |
+| 6 | low-battery cut-off | u16 cut-off mV, u16 resume mV; cut-off 0 = off | `lowbatt <cut> [<resume>]` |
+| 7 | controller key | the 32-byte public key that replaces the current one | `ctrlkey <hex>` |
+
+Key 7 is signed by the key it replaces. A node given a key nobody holds can only be
+recovered at its USB or BLE console, so `agnctl` exposes it in the HTTP API only, behind
+an explicit confirmation, and the all-zero key is refused.
+
+Senders: `agnctl set <id> ...`, the dashboard's "Node settings" card, and the map page's
+"Node settings (signed)" panel.
+
+### 3.2 Low-battery cut-off
+
+`lowbatt <cut mV> [<resume mV>]` (2800..4000 mV; resume defaults to cut-off + 300 and
+must be at least 150 above it). After three readings a minute apart under the cut-off the
+node stops BLE, puts the radio to sleep and sleeps itself, reading the battery once a
+minute; at the resume level it reboots into normal service. A key press at the USB
+console also reboots it. Off by default. It acts only on a calibrated battery reading
+(`batt cal <mV>`) of at least 2500 mV, so a board with no battery on the sense pin never
+trips it. While cut off the node hears nothing: it cannot be reached over LoRa until the
+battery recovers.
+
 This means **no new radio code** is needed for remote config — only the signed-control
 envelope and key handling. The risky part isn't applying a setting; it's applying a
 *critical* one network-wide. That's §4.

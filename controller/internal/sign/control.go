@@ -31,6 +31,19 @@ const (
 	CmdUnblock = 4 // CTRL_UNBLOCK
 	CmdBle     = 5 // CTRL_BLE — arg: 1 = enable BLE/BT advertising, 0 = disable
 	CmdRetune  = 6 // CTRL_RETUNE — cfg[13] = PHY to apply (PHY only; TX power stays under POWER)
+	CmdSet     = 7 // CTRL_SET — key(1) + 32-byte value: one persisted node setting
+
+	// CTRL_SET keys (value is always SetValBytes, zero-padded, integers little-endian).
+	SetReboot  = 1 // value ignored
+	SetName    = 2 // UTF-8, <= SetNameMax bytes, NUL-padded; all zero clears
+	SetBeacon  = 3 // u16 seconds: 0 = automatic, else 5..600
+	SetMobile  = 4 // u8 0/1
+	SetSleep   = 5 // u8 0/1
+	SetLowBatt = 6 // u16 cut-off mV | u16 resume mV
+	SetCtrlKey = 7 // 32-byte Ed25519 pubkey replacing the controller key (DANGEROUS)
+
+	SetValBytes = 32
+	SetNameMax  = 20
 
 	IDBytes            = 16                                         // a NodeId on the wire
 	RetuneCfgBytes     = 13                                         // freq_hz|bw_hz|sf|cr|sync|preamble (LE)
@@ -40,6 +53,8 @@ const (
 	MsgBytes           = unsignedBytes + ed25519.SignatureSize      // 87
 	BlkBytes           = unsignedBytesBlock + ed25519.SignatureSize // 103
 	RtnBytes           = unsignedBytesRtn + ed25519.SignatureSize   // 99
+	unsignedBytesSet   = 1 + 1 + IDBytes + 1 + SetValBytes + 4      // 55: ver|cmd|target|key|value|counter
+	SetBytes           = unsignedBytesSet + ed25519.SignatureSize   // 119
 )
 
 // NodeID is the 16-byte self-certifying node id, carried raw on the wire (nid_write =
@@ -81,6 +96,8 @@ var domain = []byte("AGN-CTRL-1")
 
 var (
 	ErrBadCmd    = errors.New("sign: cmd must be POWER, CONFIRM or BLE")
+	ErrBadKey    = errors.New("sign: unknown SET key")
+	ErrBadValue  = errors.New("sign: SET value out of range")
 	ErrBadTarget = errors.New("sign: target must be non-zero")
 	ErrMalformed = errors.New("sign: malformed control message")
 	ErrBadSig    = errors.New("sign: signature check failed")
@@ -126,6 +143,8 @@ func unsignedLen(cmd uint8) int {
 		return unsignedBytesBlock
 	case CmdRetune:
 		return unsignedBytesRtn
+	case CmdSet:
+		return unsignedBytesSet
 	default:
 		return unsignedBytes
 	}
@@ -133,7 +152,7 @@ func unsignedLen(cmd uint8) int {
 
 func knownCmd(cmd uint8) bool {
 	return cmd == CmdPower || cmd == CmdConfirm || cmd == CmdBlock || cmd == CmdUnblock ||
-		cmd == CmdBle || cmd == CmdRetune
+		cmd == CmdBle || cmd == CmdRetune || cmd == CmdSet
 }
 
 // RetuneCfg is the 13-byte PHY blob CTRL_RETUNE carries (PHY only — TX power stays under
@@ -173,6 +192,8 @@ type Command struct {
 	Arg     int8                 // POWER: dBm. BLOCK: TTL minutes. BLE: 1/0.
 	Aux     NodeID               // BLOCK/UNBLOCK: victim id (else zero)
 	Cfg     [RetuneCfgBytes]byte // RETUNE: the PHY blob (else zero)
+	Key     uint8                // SET: which setting (Set* constants)
+	Val     [SetValBytes]byte    // SET: its 32-byte value (else zero)
 	Counter uint32
 }
 
@@ -218,6 +239,27 @@ func BuildRetune(target NodeID, cfg RetuneCfg, counter uint32, priv ed25519.Priv
 	enc := cfg.Encode()
 	copy(b[2+IDBytes:2+IDBytes+RetuneCfgBytes], enc[:])
 	putU32LE(b[2+IDBytes+RetuneCfgBytes:], counter)
+	sig := ed25519.Sign(priv, signedView(b))
+	return append(b, sig...), nil
+}
+
+// BuildSet produces a 119-byte signed CTRL_SET command (byte-identical to the firmware's
+// ctrl_build_set): ver|cmd|target(16)|key|value(32)|counter(4)|sig(64). Use the Set*Value
+// helpers to make a validated value; BuildSet itself only checks target and key.
+func BuildSet(target NodeID, key uint8, val [SetValBytes]byte, counter uint32, priv ed25519.PrivateKey) ([]byte, error) {
+	if target.IsZero() {
+		return nil, ErrBadTarget
+	}
+	if key < SetReboot || key > SetCtrlKey {
+		return nil, ErrBadKey
+	}
+	b := make([]byte, unsignedBytesSet)
+	b[0] = CtrlVer
+	b[1] = CmdSet
+	copy(b[2:2+IDBytes], target[:])
+	b[2+IDBytes] = key
+	copy(b[3+IDBytes:3+IDBytes+SetValBytes], val[:])
+	putU32LE(b[3+IDBytes+SetValBytes:], counter)
 	sig := ed25519.Sign(priv, signedView(b))
 	return append(b, sig...), nil
 }
@@ -272,6 +314,9 @@ func VerifyControl(msg []byte, pub ed25519.PublicKey, minCounter uint32) (Comman
 		copy(c.Aux[:], msg[3+IDBytes:3+2*IDBytes])
 	case CmdRetune:
 		copy(c.Cfg[:], msg[2+IDBytes:2+IDBytes+RetuneCfgBytes]) // PHY blob (no arg byte)
+	case CmdSet:
+		c.Key = msg[2+IDBytes]
+		copy(c.Val[:], msg[3+IDBytes:3+IDBytes+SetValBytes])
 	default:
 		c.Arg = int8(msg[2+IDBytes]) // POWER/CONFIRM/BLE
 	}

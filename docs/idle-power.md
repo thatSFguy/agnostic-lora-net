@@ -5,8 +5,11 @@ does not need to spin. The SX1262/LR1110 raises DIO1 on RX-done/CAD, so the CPU
 can sleep until an interrupt or timer fires. This is the largest battery win
 available without changing mesh behaviour, and it is hardening, not a feature.
 
-**Status:** the firmware hook is implemented but **default-off and unverified on
-hardware**. It must pass the soak below before the flag is enabled in a build.
+**Status:** implemented, **off by default**, and switched per node at run time:
+`sleep on|off` at the console or the signed SET command (key 5), persisted. The
+`-DAGN_IDLE_SLEEP=1` build flag still forces it on. Functionally checked on the bench
+(see the end of this document); the current saving and the 24 h soak below are still to
+be measured.
 This document is the design + the acceptance procedure; the verification is the
 substance of the task.
 

@@ -106,6 +106,9 @@ public:
     bool cad_enabled() const       { return cad_enabled_; }
     uint32_t cad_busy_count() const   { return cad_busy_count_; }    // scans that found the channel busy
     uint32_t cad_forced_count() const { return cad_forced_count_; }  // sends forced after CAD_MAX_TRIES
+    // Put the radio chip to sleep (microamps). Nothing wakes it but a reboot: used only
+    // by the low-battery cut-off.
+    void sleep() { radio_.sleep(); }
     uint32_t tx_start_ms() const { return tx_start_ms_; }            // when the last frame went on air
     uint32_t tx_starts() const { return tx_starts_; }
 

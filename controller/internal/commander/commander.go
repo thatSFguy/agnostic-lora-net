@@ -74,3 +74,14 @@ func Unblock(recipient, victim sign.NodeID, counter uint32, priv ed25519.Private
 	}
 	return line(m), nil
 }
+
+// Set changes one persisted setting on the target node via a signed CTRL_SET command. `val`
+// comes from the sign.Set*Value helpers. The node answers with an ACK (cmd 0x87, applied =
+// key) and silently drops a refused value.
+func Set(target sign.NodeID, key uint8, val [sign.SetValBytes]byte, counter uint32, priv ed25519.PrivateKey) (string, error) {
+	m, err := sign.BuildSet(target, key, val, counter, priv)
+	if err != nil {
+		return "", err
+	}
+	return line(m), nil
+}

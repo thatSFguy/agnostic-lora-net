@@ -395,6 +395,49 @@ static void batt_refresh() {            // cheap cached read for heartbeat/info
     batt_last_mv = (batt_scale > 0.0f) ? (uint16_t)(batt_raw() * batt_scale) : 0;
 }
 
+// --- power settings for unattended (solar) nodes ---------------------------------
+// idle sleep: the MCU sleeps between radio events instead of spinning (docs/idle-power.md).
+// low-battery cut-off: below `cut` mV the node stops its radio and sleeps, checking the
+// battery once a minute, and reboots into normal service at `resume` mV. Both are off by
+// default and both need nothing but this node: a cut-off only acts on a calibrated
+// battery reading (`batt cal`), so a board without battery sense never trips it.
+static const char     PWR_PATH[]  = "/agn_pwr.cfg";
+static const uint32_t PWR_MAGIC   = 0x52574741;   // "AGWR"
+struct __attribute__((packed)) PwrStore { uint32_t magic; uint8_t sleep; uint16_t cut_mv; uint16_t resume_mv; };
+static bool     pwr_sleep     = false;
+static uint16_t pwr_cut_mv    = 0;       // 0 = cut-off disabled
+static uint16_t pwr_resume_mv = 0;
+static const uint16_t PWR_MIN_GAP_MV   = 150;    // resume must sit this far above the cut-off
+static const uint16_t PWR_PLAUSIBLE_MV = 2500;   // below this there is no battery on the pin
+static void pwr_cfg_load() {
+    PwrStore rec;
+    File f(InternalFS);
+    if (!f.open(PWR_PATH, FILE_O_READ)) return;
+    int n = f.read((void*)&rec, sizeof(rec));
+    f.close();
+    if (n == (int)sizeof(rec) && rec.magic == PWR_MAGIC) {
+        pwr_sleep = rec.sleep != 0; pwr_cut_mv = rec.cut_mv; pwr_resume_mv = rec.resume_mv;
+    }
+}
+static void pwr_cfg_save() {
+    PwrStore want; want.magic = PWR_MAGIC; want.sleep = pwr_sleep ? 1 : 0;
+    want.cut_mv = pwr_cut_mv; want.resume_mv = pwr_resume_mv;
+    store_save(PWR_PATH, &want, sizeof(want));
+}
+// Accepts 0 (off) or a cut-off of 2800..4000 mV; a missing or too-close resume level is
+// set to the cut-off plus 300 mV. Returns false if the cut-off is out of range.
+static bool pwr_set_lowbatt(uint16_t cut, uint16_t resume) {
+    if (cut == 0) { pwr_cut_mv = 0; pwr_resume_mv = 0; return true; }
+    if (cut < 2800 || cut > 4000) return false;
+    if (resume < cut + PWR_MIN_GAP_MV) resume = (uint16_t)(cut + 300);
+    pwr_cut_mv = cut; pwr_resume_mv = resume;
+    return true;
+}
+static bool pwr_batt_low() {
+    return pwr_cut_mv && batt_last_mv >= PWR_PLAUSIBLE_MV && batt_last_mv < pwr_cut_mv;
+}
+static void lowbatt_cutoff();   // fwd decl: needs the radio and the watchdog
+
 // --- announce cache (passive 1-hop topology for the map app) ----------------
 // Last announce heard from each direct neighbour + its RF metrics. The beacons
 // already carry every node's neighbour report; caching them gives `nbrdump` —
@@ -1701,6 +1744,53 @@ static void ctrl_apply_verified(const mesh::CtrlMsg& m, node_id_t reply_to) {
         uint16_t an = mesh::ctrl_build_ack(m.cmd, my_id, applied, prov, m.counter, a, sizeof(a));
         if (an) send_loc_unicast(reply_to, a, an, PKT_CONTROL);
     };
+    if (m.cmd == mesh::CTRL_SET) {
+        // One persisted setting. ACK: applied = the key, provisional = 0. A value the node
+        // will not accept is logged and not acknowledged, like any other refusal.
+        const uint8_t* v = m.val;
+        uint16_t u0 = (uint16_t)(v[0] | (v[1] << 8)), u1 = (uint16_t)(v[2] | (v[3] << 8));
+        bool ok = true;
+        switch (m.key) {
+        case mesh::CTRL_SET_REBOOT:
+            reboot_at = millis() + 3000;         // after the ACK has drained
+            break;
+        case mesh::CTRL_SET_NAME: {
+            uint8_t n = 0;
+            while (n < AGN_NAME_MAX && v[n]) { if (v[n] < 0x20 || v[n] == 0x7F) ok = false; n++; }
+            if (!ok) break;
+            memcpy(node_name, v, n); node_name[n] = 0;
+            node_cfg_save(); ble_rename();
+            break; }
+        case mesh::CTRL_SET_BEACON:
+            if (u0 != 0 && (u0 < 5 || u0 > 600)) { ok = false; break; }
+            net_beacon_cfg = (uint32_t)u0 * 1000; net_cfg_save();
+            break;
+        case mesh::CTRL_SET_MOBILE:
+            node_mobile = v[0] != 0; node_cfg_save();
+            break;
+        case mesh::CTRL_SET_SLEEP:
+            pwr_sleep = v[0] != 0; pwr_cfg_save();
+            break;
+        case mesh::CTRL_SET_LOWBATT:
+            ok = pwr_set_lowbatt(u0, u1);
+            if (ok) pwr_cfg_save();
+            break;
+        case mesh::CTRL_SET_CTRLKEY: {
+            // Signed by the key it replaces. All-zero is refused: it would lock the node
+            // to a key nobody holds.
+            bool zero = true;
+            for (uint8_t i = 0; i < 32; i++) if (v[i]) zero = false;
+            if (zero) { ok = false; break; }
+            memcpy(ctrl_pubkey, v, 32); ctrl_cfg_save();
+            break; }
+        default: ok = false;
+        }
+        snprintf(line, sizeof(line), "[ctrl] SET key=%u %s (counter=%lu)", (unsigned)m.key,
+                 ok ? "applied" : "REFUSED", (unsigned long)m.counter);
+        g_con->println(line);
+        if (ok) ack((int8_t)m.key, 0);
+        return;
+    }
     if (m.cmd == mesh::CTRL_POWER) {
         // Control-plane power is RUNTIME-ONLY: we never persist it to flash. Flash keeps
         // the operator's high default (set via the local `rf power` console); the node
@@ -3100,6 +3190,29 @@ static void handle_command(char* line) {
         if (a && !strcmp(a, "on"))  trace_beacons = true;
         if (a && !strcmp(a, "off")) trace_beacons = false;
         Serial.println(trace_beacons ? "trace on (beacon RX/TX lines)" : "trace off");
+    } else if (!strcmp(cmd, "sleep")) {        // sleep [on|off] — MCU sleeps between radio events
+        char* a = strtok(nullptr, " ");
+        if (a && (!strcmp(a, "on") || !strcmp(a, "off"))) { pwr_sleep = !strcmp(a, "on"); pwr_cfg_save(); }
+        Serial.println(pwr_sleep ? "sleep on (MCU sleeps between radio events; not while a USB host has the port open)"
+                                 : "sleep off");
+    } else if (!strcmp(cmd, "lowbatt")) {      // lowbatt [<cut mV> [<resume mV>] | off]
+        char* a = strtok(nullptr, " ");
+        char* b = a ? strtok(nullptr, " ") : nullptr;
+        if (a) {
+            uint16_t cut = !strcmp(a, "off") ? 0 : (uint16_t)strtoul(a, nullptr, 10);
+            if ((strcmp(a, "off") && cut == 0) || !pwr_set_lowbatt(cut, b ? (uint16_t)strtoul(b, nullptr, 10) : 0)) {
+                Serial.println("usage: lowbatt <2800..4000 mV> [<resume mV>] | lowbatt off"); return;
+            }
+            pwr_cfg_save();
+        }
+        char l[112];
+        if (!pwr_cut_mv) snprintf(l, sizeof(l), "lowbatt off  (battery now %u mV)", (unsigned)batt_last_mv);
+        else snprintf(l, sizeof(l), "lowbatt cut=%umV resume=%umV  (battery now %u mV%s)", (unsigned)pwr_cut_mv,
+                      (unsigned)pwr_resume_mv, (unsigned)batt_last_mv,
+                      batt_scale > 0.0f ? "" : "; NOT calibrated, cut-off inactive until `batt cal`");
+        Serial.println(l);
+    } else if (!strcmp(cmd, "reboot")) {
+        Serial.println("rebooting"); reboot_at = millis() + 500;
     } else if (!strcmp(cmd, "mobile")) {       // mobile [on|off] — flag a moving node (controller keeps TX-power headroom)
         char* a = strtok(nullptr, " ");
         if (a && !strcmp(a, "on"))  { node_mobile = true;  node_cfg_save(); }
@@ -3217,8 +3330,8 @@ static void handle_command(char* line) {
         static uint8_t blob[mesh::CTRL_MAX_BYTES];
         uint16_t n = a ? hex_decode(a, blob, sizeof(blob)) : 0;
         // POWER/CONFIRM/BLE are 87 B; RETUNE 99 B; BLOCK/UNBLOCK 103 B. Accept any valid length.
-        if (n != mesh::CTRL_MSG_BYTES && n != mesh::CTRL_RTN_BYTES && n != mesh::CTRL_BLK_BYTES) {
-            Serial.println("usage: ctrlsend <174, 198 or 206 hex chars>"); return;
+        if (n != mesh::CTRL_MSG_BYTES && n != mesh::CTRL_RTN_BYTES && n != mesh::CTRL_BLK_BYTES && n != mesh::CTRL_SET_BYTES) {
+            Serial.println("usage: ctrlsend <174, 198, 206 or 238 hex chars>"); return;
         }
         node_id_t tgt; memcpy(&tgt, blob + 2, sizeof(tgt));
         if (tgt == my_id) {
@@ -3621,6 +3734,7 @@ void setup() {
 
     batt_cfg_load();   // restore the battery calibration scale (LittleFS, like rf/ble)
     batt_refresh();
+    pwr_cfg_load();    // idle sleep and the low-battery cut-off
     net_cfg_load();    // restore the beacon-period setting (0 = auto-by-SF)
     kiss_cfg_load();   // restore KISS TNC mode (the node can boot as a TNC appliance)
     node_cfg_load();   // restore the mobile flag
@@ -3686,6 +3800,35 @@ static void wdt_arm() {
 static inline void wdt_feed() { NRF_WDT->RR[0] = WDT_RR_RR_Reload; }
 #endif
 
+// Low-battery cut-off: stop the radio and BLE and sleep, looking at the battery once a
+// minute. Never returns: the node reboots into normal service when the battery is back
+// at the resume level (or someone types at the USB console).
+static void lowbatt_cutoff() {
+    char l[96];
+    snprintf(l, sizeof(l), "[pwr] battery %u mV is under %u mV: radio off, sleeping until %u mV",
+             (unsigned)batt_last_mv, (unsigned)pwr_cut_mv, (unsigned)pwr_resume_mv);
+    Serial.println(l); Serial.flush();
+#ifdef AGN_BLE
+    if (ble_inited) {
+        Bluefruit.Advertising.restartOnDisconnect(false);
+        if (ble_connected) Bluefruit.disconnect(Bluefruit.connHandle());
+        ble_stop_adv();
+    }
+#endif
+    radio.sleep();
+    for (;;) {
+        for (uint8_t i = 0; i < 60; i++) {
+#if defined(NRF52_SERIES)
+            wdt_feed();
+#endif
+            delay(1000);                              // an RTOS delay: the MCU sleeps through it
+            if (Serial.available()) node_reboot();    // someone is at the USB console
+        }
+        batt_refresh();
+        if (batt_last_mv >= pwr_resume_mv || batt_last_mv < PWR_PLAUSIBLE_MV) node_reboot();
+    }
+}
+
 static void agn_loop_once() {
 #if defined(NRF52_SERIES)
     static bool wdt_armed = false;
@@ -3700,6 +3843,11 @@ static void agn_loop_once() {
     if ((int32_t)(millis() - next_batt_ms) >= 0) {   // ~60 s cached battery read
         batt_refresh();
         next_batt_ms = millis() + 60000;
+        // Three low readings a minute apart, the first of them possibly at boot: a node
+        // that browned out and restarted goes back to sleep before it has sent much.
+        static uint8_t low_n = 0;
+        low_n = pwr_batt_low() ? (uint8_t)(low_n + 1) : 0;
+        if (low_n >= 3) lowbatt_cutoff();
     }
     if ((int32_t)(millis() - next_hb_ms) >= 0) {
         static char hb[140];  // static: keep the hot loop's stack frame minimal
@@ -3876,12 +4024,14 @@ void loop() { agn_loop_once(); }
 // node stays fully responsive and does not sleep (plan item 3). Sleep logic is
 // firmware glue only; lib/mesh and `pio test -e native` are untouched.
 static inline void agn_idle_wait() {
+    // Runtime setting (`sleep on`, or the signed SET command); -DAGN_IDLE_SLEEP=1 forces it.
 #if defined(AGN_IDLE_SLEEP) && AGN_IDLE_SLEEP
-    if ((bool)Serial) { yield(); return; }   // USB attached -> stay hot, don't sleep
-    vTaskDelay(1);                            // ~1 tick: idle task runs -> MCU sleeps
+    const bool on = true;
 #else
-    yield();
+    const bool on = pwr_sleep;
 #endif
+    if (!on || (bool)Serial) { yield(); return; }   // a USB host has the port open -> stay hot
+    vTaskDelay(1);                                   // ~1 tick: idle task runs -> MCU sleeps
 }
 
 static void agn_main_task(void*) {

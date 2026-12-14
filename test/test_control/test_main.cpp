@@ -58,6 +58,35 @@ static void test_wrong_key_rejected() {
     TEST_ASSERT_EQUAL_UINT8(CTRL_BAD_SIG, ctrl_verify(m, n, PK, 0, nullptr));    // node holds PK
 }
 
+static void test_set_roundtrip() {
+    uint8_t val[CTRL_SET_VAL] = {0};
+    val[0] = 0xE4; val[1] = 0x0C; val[2] = 0x10; val[3] = 0x0E;      // lowbatt 3300 / 3600 mV
+    uint8_t m[CTRL_SET_BYTES];
+    TEST_ASSERT_EQUAL_UINT16(0, ctrl_build_set(nid_from_u32(0x11u), CTRL_SET_LOWBATT, val, 9, SK, m, sizeof(m) - 1));
+    TEST_ASSERT_EQUAL_UINT16(0, ctrl_build_set(nid_from_u32(0x11u), 0, val, 9, SK, m, sizeof(m)));
+    uint16_t n = ctrl_build_set(nid_from_u32(0x11u), CTRL_SET_LOWBATT, val, 9, SK, m, sizeof(m));
+    TEST_ASSERT_EQUAL_UINT16(CTRL_SET_BYTES, n);
+    TEST_ASSERT_EQUAL_UINT16(119, n);
+    CtrlMsg out;
+    TEST_ASSERT_EQUAL_UINT8(CTRL_OK, ctrl_verify(m, n, PK, 8, &out));
+    TEST_ASSERT_EQUAL_UINT8(CTRL_SET, out.cmd);
+    TEST_ASSERT_EQUAL_UINT8(CTRL_SET_LOWBATT, out.key);
+    TEST_ASSERT_EQUAL_MEMORY(val, out.val, CTRL_SET_VAL);
+    TEST_ASSERT_EQUAL_UINT32(9, out.counter);
+    TEST_ASSERT_TRUE(out.target == nid_from_u32(0x11u));
+    TEST_ASSERT_EQUAL_UINT8(CTRL_REPLAY, ctrl_verify(m, n, PK, 9, nullptr));
+    TEST_ASSERT_EQUAL_UINT8(CTRL_BAD_SIG, ctrl_verify(m, n, PK2, 8, nullptr));
+    TEST_ASSERT_EQUAL_UINT8(CTRL_MALFORMED, ctrl_verify(m, (uint16_t)(n - 1), PK, 8, nullptr));
+    // every byte of the key, the value and the counter is covered by the signature
+    for (uint16_t i = 18; i < 55; i++) {
+        m[i] ^= 1;
+        TEST_ASSERT_NOT_EQUAL(CTRL_OK, ctrl_verify(m, n, PK, 0, nullptr));
+        m[i] ^= 1;
+    }
+    // a SET cut down to a POWER-sized message must not pass as anything
+    TEST_ASSERT_EQUAL_UINT8(CTRL_MALFORMED, ctrl_verify(m, CTRL_MSG_BYTES, PK, 8, nullptr));
+}
+
 static void test_ack_roundtrip_and_discrimination() {
     uint8_t a[CTRL_ACK_BYTES];
     uint16_t n = ctrl_build_ack(CTRL_POWER, nid_from_u32(0x1FAE0DBDu), 10, 1, 42, a, sizeof(a));
@@ -85,6 +114,7 @@ int main(int, char**) {
     RUN_TEST(test_replay_rejected);
     RUN_TEST(test_tamper_rejected);
     RUN_TEST(test_wrong_key_rejected);
+    RUN_TEST(test_set_roundtrip);
     RUN_TEST(test_ack_roundtrip_and_discrimination);
     return UNITY_END();
 }

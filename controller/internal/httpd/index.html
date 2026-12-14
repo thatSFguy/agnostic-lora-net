@@ -90,7 +90,18 @@
   <div id="stale"></div>
 </header>
 <div id="grid">
-  <section id="nodes"><h2>Nodes &amp; control</h2><div id="nodelist"></div></section>
+  <section id="nodes"><h2>Nodes &amp; control</h2>
+    <details class="cfgcard" id="ns_card"><summary>Node settings (signed, over LoRa)</summary>
+      <div class="row"><select id="ns_node"></select></div>
+      <div class="row"><input id="ns_name" maxlength="20" placeholder="name (blank clears)"><button data-ns="name">Set name</button></div>
+      <div class="row"><input id="ns_beacon" type="number" min="0" max="600" placeholder="beacon s (0=auto)" style="width:9em"><button data-ns="beacon">Set beacon</button></div>
+      <div class="row"><label><input type="checkbox" id="ns_mobile"> mobile</label><button data-ns="mobile">Set</button>
+        <label><input type="checkbox" id="ns_sleep"> sleep</label><button data-ns="sleep">Set</button></div>
+      <div class="row"><input id="ns_cut" type="number" placeholder="cut-off mV (0=off)" style="width:9em"><input id="ns_resume" type="number" placeholder="resume mV (0=auto)" style="width:9em"><button data-ns="lowbatt">Set low-batt</button></div>
+      <div class="row"><button class="danger" data-ns="reboot">Reboot node</button></div>
+      <div class="kv">The node ACKs in the gateway console (<code>cmd=7</code>); a refused value gets no ACK.</div>
+    </details>
+    <div id="nodelist"></div></section>
   <section id="feed"><h2>Decision feed</h2><div id="evlist"></div></section>
   <section id="console"><h2>Gateway console</h2><div id="conout"></div>
     <div id="conin"><input id="conline" placeholder="console command (info, rf show, nbrdump, trace on/off…)" autocomplete="off"><button id="consend">Send</button></div>
@@ -361,6 +372,25 @@ function renderNodes(state){
   $('#nodelist').querySelectorAll('[data-ble]').forEach(b=>b.onclick=()=>api('ble',{node:b.dataset.ble,on:b.dataset.on==='1'}));
 }
 
+
+// ---------- Node settings: signed CTRL_SET (name / beacon / mobile / sleep / low-battery / reboot) ----------
+// Static card (outside #nodelist, so the 6s re-render never wipes what is being typed). Key
+// rotation is intentionally NOT here — it is HTTP-API-only (confirm_rekey), see settings.go.
+function syncNsNodes(st){ const sel=$('#ns_node'); if(!sel||document.activeElement===sel) return;
+  const nodes=((st.snapshot||{}).nodes||[]).filter(n=>!n.is_gateway), cur=sel.value;
+  const sig=nodes.map(n=>n.id).join(',');
+  if(sel.dataset.sig===sig) return; sel.dataset.sig=sig;
+  sel.innerHTML=nodes.map(n=>`<option value="${n.id}">${nm(n.id)}</option>`).join(''); if(nodes.some(n=>n.id===cur)) sel.value=cur; }
+document.querySelectorAll('[data-ns]').forEach(b=>b.onclick=async()=>{
+  const node=$('#ns_node').value, what=b.dataset.ns; if(!node){ toast('✗ pick a node'); return; }
+  const p={node,setting:what};
+  if(what==='name') p.name=$('#ns_name').value;
+  else if(what==='beacon') p.seconds=+$('#ns_beacon').value||0;
+  else if(what==='mobile') p.on=$('#ns_mobile').checked;
+  else if(what==='sleep') p.on=$('#ns_sleep').checked;
+  else if(what==='lowbatt'){ p.cut_mv=+$('#ns_cut').value||0; p.resume_mv=+$('#ns_resume').value||0; }
+  else if(what==='reboot' && !confirm(`Reboot ${nm(node)}?\n\nIt goes off-air for a few seconds while it restarts.`)) return;
+  await api('set',p); tick(); });
 // ---------- Retune tab: network-wide PHY change via signed CTRL_RETUNE (docs/remote-config.md §4) ----------
 // The gateway's PHY is the mesh's current PHY: read it from the latest "[rf] … (active)" console
 // line. Remote nodes get a signed retune each (farthest-first); the gateway is retuned last over
@@ -630,7 +660,7 @@ function render(st){
   const pendN=hasKey?((st.snapshot?.nodes)||[]).filter(n=>n.acl==='pending').length:0;
   $('#tab_sec_badge').textContent=pendN?pendN:'';
   $('#upd').textContent=new Date().toLocaleTimeString(); $('#stale').textContent='';
-  if(view==='map'){ renderMap(st); } else if(view==='security'){ renderSecurity(st); } else if(view==='retune'){ renderRetune(st); } else if(view==='dash'){ renderNodes(st); renderFeed(st.events||[]); renderConsole(st.console); }
+  if(view==='map'){ renderMap(st); } else if(view==='security'){ renderSecurity(st); } else if(view==='retune'){ renderRetune(st); } else if(view==='dash'){ syncNsNodes(st); renderNodes(st); renderFeed(st.events||[]); renderConsole(st.console); }
 }
 async function tick(){ try{ const r=await fetch('/api/state'); if(r.ok) render(await r.json()); }catch(e){} if(Date.now()-lastOk>6000)$('#stale').textContent='● controller not responding'; }
 $('#consend').onclick=()=>{ const v=$('#conline').value.trim(); if(v){api('raw',{line:v});$('#conline').value='';} };

@@ -18,13 +18,14 @@ static uint32_t get_u32(const uint8_t* p) { uint32_t v = 0; for (int i = 3; i >=
 static uint16_t unsigned_len(uint8_t cmd) {
     if (cmd == CTRL_BLOCK || cmd == CTRL_UNBLOCK) return 39;
     if (cmd == CTRL_RETUNE) return 22 + CTRL_RETUNE_CFG;   // 35
+    if (cmd == CTRL_SET) return 19 + CTRL_SET_VAL + 4;      // 55
     return 23;
 }
-static const uint16_t DOMAIN_VIEW_MAX = sizeof(DOMAIN) + 39;   // 39 is the longest unsigned header
+static const uint16_t DOMAIN_VIEW_MAX = sizeof(DOMAIN) + 55;   // 55 (SET) is the longest unsigned header
 
 static bool known_cmd(uint8_t cmd) {
     return cmd == CTRL_POWER || cmd == CTRL_CONFIRM || cmd == CTRL_BLOCK || cmd == CTRL_UNBLOCK
-        || cmd == CTRL_BLE || cmd == CTRL_RETUNE;
+        || cmd == CTRL_BLE || cmd == CTRL_RETUNE || cmd == CTRL_SET;
 }
 
 // The exact byte string that is signed: DOMAIN || unsigned-part (ulen bytes).
@@ -80,6 +81,21 @@ uint16_t ctrl_build_retune(node_id_t target, const uint8_t cfg[CTRL_RETUNE_CFG],
     return CTRL_RTN_BYTES;
 }
 
+uint16_t ctrl_build_set(node_id_t target, uint8_t key, const uint8_t val[CTRL_SET_VAL],
+                        uint32_t counter, const uint8_t seckey[64], uint8_t* out, uint16_t cap) {
+    if (cap < CTRL_SET_BYTES || target.is_zero() || key == 0) return 0;
+    out[0] = CTRL_VER;
+    out[1] = CTRL_SET;
+    nid_write(out + 2, target);                         // [2..18)
+    out[18] = key;
+    memcpy(out + 19, val, CTRL_SET_VAL);                // [19..51)
+    put_u32(out + 19 + CTRL_SET_VAL, counter);          // [51..55)
+    uint8_t view[DOMAIN_VIEW_MAX];
+    uint16_t vn = signed_view(out, 55, view);
+    crypto_ed25519_sign(out + 55, seckey, view, vn);
+    return CTRL_SET_BYTES;
+}
+
 CtrlVerdict ctrl_verify(const uint8_t* msg, uint16_t len, const uint8_t pubkey[32],
                         uint32_t min_counter, CtrlMsg* out) {
     if (!msg || len < CTRL_MSG_BYTES || msg[0] != CTRL_VER) return CTRL_MALFORMED;
@@ -105,6 +121,9 @@ CtrlVerdict ctrl_verify(const uint8_t* msg, uint16_t len, const uint8_t pubkey[3
         out->counter = counter;
         if (cmd == CTRL_RETUNE) {
             memcpy(out->cfg, msg + 18, CTRL_RETUNE_CFG);   // [18..31) PHY blob
+        } else if (cmd == CTRL_SET) {
+            out->key = msg[18];
+            memcpy(out->val, msg + 19, CTRL_SET_VAL);
         } else {
             out->arg = (int8_t)msg[18];
             out->aux = (cmd == CTRL_BLOCK || cmd == CTRL_UNBLOCK) ? nid_read(msg + 19) : node_id_t{};

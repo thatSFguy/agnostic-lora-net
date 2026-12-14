@@ -89,3 +89,27 @@ func TestCommandsRoundTrip(t *testing.T) {
 		t.Fatalf("unblock decoded wrong: %+v", c)
 	}
 }
+
+func TestSet(t *testing.T) {
+	priv := sign.KeyFromSeed(make([]byte, 32))
+	pub := priv.Public().(ed25519.PublicKey)
+	val, err := sign.SetBeaconValue(60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := Set(mustID("9828f51b1122334455667788990011aa"), sign.SetBeacon, val, 14, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := decode(t, ln)
+	if len(raw) != sign.SetBytes {
+		t.Fatalf("len %d", len(raw))
+	}
+	c, err := sign.VerifyControl(raw, pub, 13)
+	if err != nil || c.Cmd != sign.CmdSet || c.Key != sign.SetBeacon || c.Val != val || c.Counter != 14 {
+		t.Fatalf("set decoded wrong: %+v err=%v", c, err)
+	}
+	if _, err := Set(sign.NodeID{}, sign.SetReboot, [32]byte{}, 1, priv); err == nil {
+		t.Fatal("zero target accepted")
+	}
+}

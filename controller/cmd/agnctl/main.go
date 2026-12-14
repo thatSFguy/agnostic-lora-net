@@ -20,6 +20,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -269,7 +270,7 @@ loop:
 			if dash != nil {
 				dash.Console(line) // raw console line -> dashboard console pane
 			}
-			if eng != nil && e.Kind == ingest.KindCtrlAck {
+			if eng != nil && e.Kind == ingest.KindCtrlAck && e.Num["cmd"] != sign.CmdSet { // a SET ack carries the key number, not dBm
 				eng.NoteAck(now, e.ID, e.Num["applied"], e.Num["provisional"])
 			}
 		}
@@ -337,7 +338,7 @@ func openSource(port, file string, baud int) (ingest.Source, bool, error) {
 // commandREPL reads controller commands from stdin and pushes signed control messages to
 // the tethered node. Acks come back through the normal console stream (KindCtrlAck).
 func commandREPL(ctx context.Context, src ingest.Source, ks *keystore.Store, graph *topo.Graph) {
-	fmt.Fprintln(os.Stderr, "commands: power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | acl list|pending|approve <pub>|revoke <pub> | pub | help")
+	fmt.Fprintln(os.Stderr, "commands: power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | set <id> reboot|name <text>|beacon <s>|mobile <0|1>|sleep <0|1>|lowbatt <cutMV> [resumeMV] | acl list|pending|approve <pub>|revoke <pub> | pub | help")
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
 		if ctx.Err() != nil {
@@ -386,7 +387,7 @@ func handleCommand(line string, src ingest.Source, ks *keystore.Store, graph *to
 	case "pub":
 		fmt.Fprintf(os.Stderr, "  controller pub = %s\n", ks.PubHex())
 	case "help":
-		fmt.Fprintln(os.Stderr, "  power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | acl list|pending|approve <pub>|revoke <pub> | pub")
+		fmt.Fprintln(os.Stderr, "  power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | set <id> reboot|name <text>|beacon <s>|mobile <0|1>|sleep <0|1>|lowbatt <cutMV> [resumeMV] | acl list|pending|approve <pub>|revoke <pub> | pub")
 	case "acl":
 		handleACL(f, ks, graph, warn)
 	case "retune":
@@ -417,6 +418,76 @@ func handleCommand(line string, src ingest.Source, ks *keystore.Store, graph *to
 			FreqHz: uint32(freq), BwHz: uint32(bw), SF: uint8(sf), CR: uint8(cr),
 			Sync: uint8(sync), Preamble: uint16(pre),
 		}, ctr, ks.Priv()))
+	case "set":
+		// set <id> <setting> [arg...] — signed CTRL_SET. Key rotation is deliberately not
+		// offered here (use the HTTP API with its explicit confirmation).
+		if len(f) < 3 {
+			warn("usage: set <id> reboot | name <text> | beacon <s> | mobile <0|1> | sleep <0|1> | lowbatt <cutMV> [resumeMV]")
+			return
+		}
+		id, e1 := parseID(f[1])
+		if e1 != nil {
+			warn("bad id")
+			return
+		}
+		var key uint8
+		var val [sign.SetValBytes]byte
+		var verr error
+		atoi := func(i int) int {
+			if i >= len(f) {
+				verr = errors.New("missing argument")
+				return 0
+			}
+			n, err := strconv.Atoi(f[i])
+			if err != nil {
+				verr = err
+			}
+			return n
+		}
+		switch f[2] {
+		case "reboot":
+			key = sign.SetReboot
+		case "name":
+			key = sign.SetName
+			val, verr = sign.SetNameValue(strings.Join(f[3:], " "))
+		case "beacon":
+			key = sign.SetBeacon
+			if n := atoi(3); verr == nil {
+				val, verr = sign.SetBeaconValue(n)
+			}
+		case "mobile", "sleep":
+			key = sign.SetMobile
+			if f[2] == "sleep" {
+				key = sign.SetSleep
+			}
+			if n := atoi(3); verr == nil {
+				val = sign.SetBoolValue(n != 0)
+			}
+		case "lowbatt":
+			key = sign.SetLowBatt
+			cut, resume := atoi(3), 0
+			if len(f) > 4 {
+				resume = atoi(4)
+			}
+			if verr == nil {
+				val, verr = sign.SetLowBattValue(cut, resume)
+			}
+		default:
+			verr = errors.New("unknown setting " + f[2])
+		}
+		if verr != nil {
+			warn("set: " + verr.Error())
+			return
+		}
+		if !gate(f[1]) {
+			return
+		}
+		ctr, err := ks.Next()
+		if err != nil {
+			warn(err.Error())
+			return
+		}
+		send(commander.Set(id, key, val, ctr, ks.Priv()))
 	case "power", "confirm":
 		if len(f) != 3 {
 			warn("usage: " + f[0] + " <hexid> <dbm>")

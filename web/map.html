@@ -282,6 +282,12 @@ function onLine(line) {
   }
   if ((m = t.match(/^\[ctrl\] ack ([0-9A-F]{8,64}) cmd=(\d+) applied=(-?\d+) provisional=(\d)/i))) {
     const origin = m[1].toUpperCase(), applied = +m[3], prov = m[4] === '1';
+    if (+m[2] === 7) {                       // CTRL_SET ack: applied = the setting key, not dBm
+      const SET_KEYS = {1:'reboot',2:'name',3:'beacon',4:'mobile',5:'sleep',6:'low-batt',7:'ctrl key'};
+      node(origin).lastSeen = now;
+      logLine(`✓ ${origin} setting applied: ${SET_KEYS[applied] || 'key ' + applied}`);
+      renderDetail(); return;
+    }
     const n = node(origin); n.power = applied; n.lastSeen = now;
     ctrlPending.delete(origin+'@');          // ack arrived — cancel the no-ack warning
     logLine(`✓ ${origin} power=${applied} dBm${prov ? ' (provisional — confirming…)' : ' (persisted)'}`);
@@ -576,7 +582,23 @@ function renderDetail() {
          <input type="number" id="pwrSet" min="-9" max="22" value="${n.power ?? ''}" placeholder="${n.power==null?'unknown':''}" style="width:6rem">
          <span class="hint">dBm</span>
          <button id="pwrApply">Set power</button>
-       </div>`}
+       </div>
+       <h2 style="margin-top:12px">Node settings (signed)</h2>
+       <div class="hint">Applied and persisted on the node; it acks <span class="mono">cmd=7</span> in the log.
+       A value the node refuses gets no ack.</div>
+       <div style="display:grid; grid-template-columns:1fr auto; gap:6px; margin-top:6px; align-items:center;">
+         <input type="text" id="setName" maxlength="20" placeholder="name (blank clears)" value="${esc(names[n.id] || '')}">
+         <button id="setNameBtn">Set name</button>
+         <input type="number" id="setBeacon" min="0" max="600" placeholder="beacon s (0 = auto, else 5–600)">
+         <button id="setBeaconBtn">Set beacon</button>
+         <label><input type="checkbox" id="setMobile"> mobile</label>
+         <button id="setMobileBtn">Set</button>
+         <label><input type="checkbox" id="setSleep"> sleep between radio events</label>
+         <button id="setSleepBtn">Set</button>
+         <span><input type="number" id="setCut" placeholder="cut-off mV (0 = off)" style="width:48%"> <input type="number" id="setResume" placeholder="resume mV (0 = auto)" style="width:48%"></span>
+         <button id="setLowBtn">Set low-batt</button>
+       </div>
+       <div style="margin-top:6px"><button id="setRebootBtn">Reboot node</button></div>`}
   `;
   const aliasSave = () => {
     const v = el.querySelector('#aliasIn').value.trim();
@@ -594,6 +616,33 @@ function renderDetail() {
     render(); renderDetail();
     setTimeout(() => gw && gw.sendLine('info').catch(()=>{}), 300); // …confirmed by [blocked]
   };
+  // Signed CTRL_SET settings (remote nodes only). Each button validates, asks for
+  // confirmation where it matters, and sends one command via ctrlSendSet().
+  const setBtn = (id, fn) => { const b = el.querySelector('#' + id); if (b) b.onclick = fn; };
+  const setVal = id => el.querySelector('#' + id);
+  setBtn('setNameBtn', () => {
+    const v = setVal('setName').value.trim();
+    if (new TextEncoder().encode(v).length > 20 || /[\x00-\x1f\x7f]/.test(v)) { logLine('✗ name: at most 20 bytes, no control characters'); return; }
+    ctrlSendSet(n.id, 2, setValName(v));
+  });
+  setBtn('setBeaconBtn', () => {
+    const s = Math.round(+setVal('setBeacon').value || 0);
+    if (s !== 0 && (s < 5 || s > 600)) { logLine('✗ beacon: 0 (auto) or 5–600 seconds'); return; }
+    ctrlSendSet(n.id, 3, setValU16s(s));
+  });
+  setBtn('setMobileBtn', () => ctrlSendSet(n.id, 4, setValU16s(setVal('setMobile').checked ? 1 : 0)));
+  setBtn('setSleepBtn',  () => ctrlSendSet(n.id, 5, setValU16s(setVal('setSleep').checked ? 1 : 0)));
+  setBtn('setLowBtn', () => {
+    const cut = Math.round(+setVal('setCut').value || 0), res = Math.round(+setVal('setResume').value || 0);
+    if (cut === 0 ? res !== 0 : (cut < 2800 || cut > 4000 || (res !== 0 && (res < cut + 150 || res > 65535)))) {
+      logLine('✗ low-batt: cut-off 0 (off) or 2800–4000 mV; resume 0 (auto) or ≥ cut-off + 150 mV'); return;
+    }
+    ctrlSendSet(n.id, 6, setValU16s(cut, res));
+  });
+  setBtn('setRebootBtn', () => {
+    if (confirm('Reboot ' + (given(n.id) || shortId(n.id)) + '?\n\nIt goes off-air for a few seconds while it restarts.'))
+      ctrlSendSet(n.id, 1, new Uint8Array(32));
+  });
   const pa = el.querySelector('#pwrApply');
   if (pa) pa.onclick = () => {
     const v = Math.max(-9, Math.min(22, +el.querySelector('#pwrSet').value));
@@ -678,6 +727,38 @@ async function ctrlSend(cmd, targetHex, arg) {
   logLine(`→ ctrl cmd=${cmd} ${targetHex} arg=${arg} counter=${counter}`);
   logLine(`   key=${ctrlKeys.pubHex}`);   // so it can be checked against the node's stored key
   logLine(`   blob=${hex}`);              // copy this + key to verify the signature host-side
+  return counter;
+}
+
+// ---- CTRL_SET (cmd 7), wire v2: ver(1)=2 | cmd(1)=7 | target(16) | key(1) | value(32) | counter(4 LE)
+// = 55 bytes, + Ed25519 signature over "AGN-CTRL-1" || those 55 bytes = 119 bytes (238 hex).
+// Keys: 1 reboot, 2 name, 3 beacon, 4 mobile, 5 sleep, 6 low-batt. (Key 7, controller-key
+// rotation, is deliberately not offered here: a wrong key orphans the node.)
+function setValName(s) {              // UTF-8, <= 20 bytes, NUL-padded; '' clears
+  const v = new Uint8Array(32); v.set(new TextEncoder().encode(s).subarray(0, 20)); return v;
+}
+function setValU16s(a, b) {           // little-endian u16 pair (beacon / flags / low-batt)
+  const v = new Uint8Array(32); v[0] = a & 255; v[1] = (a >> 8) & 255; v[2] = (b || 0) & 255; v[3] = ((b || 0) >> 8) & 255; return v;
+}
+async function ctrlBuildSet(privKey, targetHex, key, val, counter) {
+  if (!/^[0-9a-f]{32}$/i.test(targetHex)) throw new Error('SET needs a 32-hex node id');
+  const u = new Uint8Array(55);
+  u[0] = 2; u[1] = 7;
+  for (let i = 0; i < 16; i++) u[2 + i] = parseInt(targetHex.substr(i * 2, 2), 16);
+  u[18] = key; u.set(val, 19);
+  u[51] = counter & 255; u[52] = (counter >>> 8) & 255; u[53] = (counter >>> 16) & 255; u[54] = (counter >>> 24) & 255;
+  const view = new Uint8Array(CTRL_DOMAIN.length + 55);
+  view.set(CTRL_DOMAIN); view.set(u, CTRL_DOMAIN.length);
+  const sig = new Uint8Array(await crypto.subtle.sign({name:'Ed25519'}, privKey, view));
+  const msg = new Uint8Array(119); msg.set(u); msg.set(sig, 55);
+  return [...msg].map(b => b.toString(16).padStart(2,'0')).join('');
+}
+async function ctrlSendSet(targetHex, key, val) {
+  if (!ctrlKeys || !gw) { logLine('no controller key or gateway'); return null; }
+  const counter = ctrlNextCounter();
+  const hex = await ctrlBuildSet(ctrlKeys.priv, targetHex, key, val, counter);
+  await gw.sendLine('ctrlsend ' + hex);
+  logLine(`→ ctrl SET key=${key} ${targetHex} counter=${counter}`);
   return counter;
 }
 

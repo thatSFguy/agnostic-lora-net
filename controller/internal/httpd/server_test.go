@@ -1,6 +1,8 @@
 package httpd
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 	"agnostic-lora-net/controller/internal/ingest"
 	"agnostic-lora-net/controller/internal/keystore"
 	"agnostic-lora-net/controller/internal/policy"
+	"agnostic-lora-net/controller/internal/sign"
 	"agnostic-lora-net/controller/internal/topo"
 )
 
@@ -241,5 +244,95 @@ func TestGatewayRetuneForce(t *testing.T) {
 	}
 	if len(sent) != 8 || sent[1] != "rf bw 250" {
 		t.Fatalf("forced gateway retune sent %v", sent)
+	}
+}
+
+// CTRL_SET over the HTTP API: each setting builds a verifiable signed command with the right
+// key/value, a bad value is refused WITHOUT burning a counter, and key rotation needs an
+// explicit confirmation.
+func TestSetAPI(t *testing.T) {
+	ks, err := keystore.Mint(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := topo.New()
+	var sent []string
+	s := New(g, ks, func(l string) error { sent = append(sent, l); return nil }, "", "")
+	h := s.Handler()
+	post := func(body string) map[string]any {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest("POST", "/api/cmd", strings.NewReader(body)))
+		var resp map[string]any
+		_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+		return resp
+	}
+	counter := func() uint32 { _, _, c, _ := ks.Export(); return c }
+	const id = "9828F51B1122334455667788990011AA"
+	pubRaw, _ := hex.DecodeString(ks.PubHex())
+	pub := ed25519.PublicKey(pubRaw)
+	last := func() sign.Command {
+		t.Helper()
+		raw, err := hex.DecodeString(strings.TrimPrefix(sent[len(sent)-1], "ctrlsend "))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := sign.VerifyControl(raw, pub, 0)
+		if err != nil {
+			t.Fatalf("sent SET does not verify: %v", err)
+		}
+		return c
+	}
+	n := 0
+	ok := func(body string, key uint8, v0, v1 byte) {
+		t.Helper()
+		if r := post(body); r["ok"] != true {
+			t.Fatalf("%s: %v", body, r)
+		}
+		n++
+		if len(sent) != n {
+			t.Fatalf("%s: sent %d lines, want %d", body, len(sent), n)
+		}
+		c := last()
+		if c.Cmd != sign.CmdSet || c.Key != key || c.Val[0] != v0 || c.Val[1] != v1 || c.Target.Hex() != strings.ToLower(id) {
+			t.Fatalf("%s: decoded %+v", body, c)
+		}
+	}
+	pre := `{"action":"set","node":"` + id + `",`
+	ok(pre+`"setting":"reboot"}`, sign.SetReboot, 0, 0)
+	ok(pre+`"setting":"name","name":"Ridge"}`, sign.SetName, 'R', 'i')
+	ok(pre+`"setting":"beacon","seconds":300}`, sign.SetBeacon, 0x2C, 0x01)
+	ok(pre+`"setting":"mobile","on":true}`, sign.SetMobile, 1, 0)
+	ok(pre+`"setting":"sleep","on":false}`, sign.SetSleep, 0, 0)
+	ok(pre+`"setting":"lowbatt","cut_mv":3300,"resume_mv":3700}`, sign.SetLowBatt, 0xE4, 0x0C)
+	if c := last(); c.Val[2] != 0x74 || c.Val[3] != 0x0E {
+		t.Fatalf("resume bytes: %v", c.Val[:4])
+	}
+
+	// Refusals: nothing sent, counter not advanced.
+	c0, sentN := counter(), len(sent)
+	for _, bad := range []string{
+		`"setting":"beacon","seconds":3}`,
+		`"setting":"name","name":"this name is far too long"}`,
+		`"setting":"lowbatt","cut_mv":2000}`,
+		`"setting":"bogus"}`,
+		`"setting":"ctrlkey","new_key":"` + strings.Repeat("11", 32) + `"}`,                      // no confirmation
+		`"setting":"ctrlkey","confirm_rekey":true,"new_key":"1234"}`,                             // short key
+		`"setting":"ctrlkey","confirm_rekey":true,"new_key":"` + strings.Repeat("00", 32) + `"}`, // all-zero
+	} {
+		if r := post(pre + bad); r["ok"] != false {
+			t.Fatalf("expected refusal for %s, got %v", bad, r)
+		}
+	}
+	if counter() != c0 || len(sent) != sentN {
+		t.Fatalf("refused SETs burned a counter (%d->%d) or sent (%d->%d)", c0, counter(), sentN, len(sent))
+	}
+
+	// Confirmed key rotation goes through.
+	newKey := strings.Repeat("11", 32)
+	if r := post(pre + `"setting":"ctrlkey","confirm_rekey":true,"new_key":"` + newKey + `"}`); r["ok"] != true {
+		t.Fatalf("confirmed rotation: %v", r)
+	}
+	if c := last(); c.Key != sign.SetCtrlKey || hex.EncodeToString(c.Val[:]) != newKey {
+		t.Fatalf("rotation decoded wrong: %+v", c)
 	}
 }

@@ -32,6 +32,9 @@ func FuzzVerifyControl(f *testing.F) {
 	if m, err := BuildRetune(target, RetuneCfg{FreqHz: 906875000, SF: 11}, 9, priv); err == nil {
 		f.Add(m, []byte(pub), uint32(0))
 	}
+	if m, err := BuildSet(target, SetName, SetBoolValue(true), 10, priv); err == nil {
+		f.Add(m, []byte(pub), uint32(0))
+	}
 	f.Add([]byte{}, []byte(pub), uint32(0))
 	f.Add([]byte{CtrlVer, CmdPower}, []byte(pub), uint32(0))
 

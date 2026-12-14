@@ -199,3 +199,129 @@ func TestEmitVector(t *testing.T) {
 	t.Logf("GO_BLK  (%d) = %s", len(blk), hex.EncodeToString(blk))
 	t.Logf("GO_PUB  (%d) = %s", len(pubOf(priv)), hex.EncodeToString(pubOf(priv)))
 }
+
+const goldenSet = "020722222222000000000000000000000000025269646765204e6f72746800000000000000000000000000000000000000000009000000f62b65defe536ced6a1697078488725e5edd5ce04e89310650113b81c2160582707f38b6e99703954c932ffcecf9d853b50f29a1a56b6a95b1477b21508b5b08"
+
+func goldenTarget() NodeID {
+	var id NodeID
+	copy(id[:], []byte{0x22, 0x22, 0x22, 0x22})
+	return id
+}
+
+// The firmware-generated golden SET vector must be reproduced byte for byte.
+func TestBuildSetGolden(t *testing.T) {
+	priv := KeyFromSeed(interopSeed())
+	val, err := SetNameValue("Ridge North")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := BuildSet(goldenTarget(), SetName, val, 9, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(msg); got != goldenSet {
+		t.Fatalf("golden mismatch:\n got %s\nwant %s", got, goldenSet)
+	}
+	if len(msg) != SetBytes {
+		t.Fatalf("len %d", len(msg))
+	}
+}
+
+func TestSetRoundTripAndTamper(t *testing.T) {
+	priv := KeyFromSeed(interopSeed())
+	pub := pubOf(priv)
+	val, _ := SetLowBattValue(3300, 3700)
+	msg, err := BuildSet(idTarget, SetLowBatt, val, 12, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := VerifyControl(msg, pub, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Cmd != CmdSet || c.Target != idTarget || c.Key != SetLowBatt || c.Val != val || c.Counter != 12 {
+		t.Fatalf("decoded wrong: %+v", c)
+	}
+	if _, err := VerifyControl(msg, pub, 12); err != ErrReplay {
+		t.Fatalf("replay: %v", err)
+	}
+	for _, off := range []int{1, 2, 18, 19, 40, 51, 80} { // cmd, target, key, value, counter, sig
+		bad := append([]byte(nil), msg...)
+		bad[off] ^= 0x01
+		if _, err := VerifyControl(bad, pub, 0); err == nil {
+			t.Fatalf("tampered byte %d accepted", off)
+		}
+	}
+	if _, err := VerifyControl(msg[:SetBytes-1], pub, 0); err == nil {
+		t.Fatal("truncated SET accepted")
+	}
+	if _, err := BuildSet(NodeID{}, SetName, val, 1, priv); err != ErrBadTarget {
+		t.Fatalf("zero target: %v", err)
+	}
+	for _, k := range []uint8{0, 8, 255} {
+		if _, err := BuildSet(idTarget, k, val, 1, priv); err != ErrBadKey {
+			t.Fatalf("key %d: %v", k, err)
+		}
+	}
+}
+
+func TestSetValueHelpers(t *testing.T) {
+	if v, err := SetNameValue("Ridge North"); err != nil || string(bytes.TrimRight(v[:], "\x00")) != "Ridge North" {
+		t.Fatalf("name: %v", err)
+	}
+	if v, err := SetNameValue(""); err != nil || v != ([32]byte{}) {
+		t.Fatal("empty name must clear")
+	}
+	if _, err := SetNameValue("12345678901234567890"); err != nil { // exactly 20
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"123456789012345678901", "a\nb", "a\x7fb", "\x01", "bad\xff"} {
+		if _, err := SetNameValue(bad); err == nil {
+			t.Fatalf("name %q accepted", bad)
+		}
+	}
+	if _, err := SetNameValue("é"); err != nil { // multi-byte UTF-8 is fine
+		t.Fatal(err)
+	}
+
+	for _, s := range []int{0, 5, 600} {
+		if v, err := SetBeaconValue(s); err != nil || int(v[0])|int(v[1])<<8 != s {
+			t.Fatalf("beacon %d: %v %v", s, err, v[:2])
+		}
+	}
+	for _, s := range []int{-1, 1, 4, 601, 70000} {
+		if _, err := SetBeaconValue(s); err == nil {
+			t.Fatalf("beacon %d accepted", s)
+		}
+	}
+
+	if SetBoolValue(true)[0] != 1 || SetBoolValue(false)[0] != 0 {
+		t.Fatal("bool")
+	}
+
+	if v, err := SetLowBattValue(3300, 3700); err != nil || v[0] != 0xE4 || v[1] != 0x0C || v[2] != 0x74 || v[3] != 0x0E {
+		t.Fatalf("lowbatt: %v %v", err, v[:4])
+	}
+	if v, err := SetLowBattValue(3300, 0); err != nil || v[2] != 0 || v[3] != 0 {
+		t.Fatalf("lowbatt auto-resume: %v", err)
+	}
+	if v, err := SetLowBattValue(0, 0); err != nil || v != ([32]byte{}) {
+		t.Fatal("lowbatt disable")
+	}
+	for _, c := range [][2]int{{0, 3700}, {2799, 0}, {4001, 0}, {-1, 0}, {3300, 3400}, {3300, 70000}} {
+		if _, err := SetLowBattValue(c[0], c[1]); err == nil {
+			t.Fatalf("lowbatt %v accepted", c)
+		}
+	}
+
+	pub := pubOf(KeyFromSeed(interopSeed()))
+	if v, err := SetKeyValue(pub); err != nil || !bytes.Equal(v[:], pub) {
+		t.Fatal("key value")
+	}
+	if _, err := SetKeyValue(pub[:31]); err == nil {
+		t.Fatal("short key accepted")
+	}
+	if _, err := SetKeyValue(make([]byte, 32)); err == nil {
+		t.Fatal("all-zero key accepted")
+	}
+}
