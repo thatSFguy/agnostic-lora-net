@@ -1,8 +1,8 @@
 # Connecting apps to agnostic-LoRa-Net — the TCP bridge & tunnel protocol
 
-This guide is for **app developers**. It explains how to get an application — a
-Reticulum app like Sideband, or your own custom app — sending and receiving data
-across an agnostic-LoRa-Net mesh, by way of a **TCP bridge**.
+This guide is for **app developers**. It explains how to get an application sending
+and receiving data across an agnostic-LoRa-Net mesh: a Reticulum app like Sideband
+(the node acts as an RNode), or your own custom app (a **tunnel** and a **TCP bridge**).
 
 The backbone is *app-agnostic*: it moves opaque, addressed payloads between nodes and
 never inspects them. Your app supplies its own format and encryption; the mesh just
@@ -13,8 +13,19 @@ doc gives you exactly what you need to plug in.
 
 ## 1. The big picture
 
-A node exposes a **tunnel**: a byte pipe (over USB serial *or* BLE) that carries
-framed `[destination-node][payload]` messages into the mesh, and hands back
+There are **two integration paths**, depending on what your app speaks:
+
+| Your app | Path | How it connects |
+|---|---|---|
+| **Reticulum** (Sideband, MeshChat, `rnsd`, the Reticulum web client) | A | The node is an RNode (`kiss auto`). Use Reticulum's own `RNodeInterface` over USB or BLE. No bridge, no custom interface. |
+| **Anything else** (your own protocol) | B | A node **tunnel** (USB serial or BLE) carrying `[destination-node][payload]` frames, optionally re-exposed over TCP by a bridge |
+
+Path A needs **no protocol code in your app and nothing installed in Reticulum**. The
+node reads each Reticulum packet's header and routes it across the mesh itself. Path B
+gives you a raw, language-agnostic pipe, and sections 2 and 4 describe it.
+
+For Path B, a node exposes a **tunnel**: a byte pipe (over USB serial *or* BLE) that
+carries framed `[destination-node][payload]` messages into the mesh, and hands back
 `[source-node][payload]` messages that arrive for it. A **TCP bridge** is a small host
 program that connects to a node's tunnel and re-exposes it over TCP, so apps on the
 network (including a phone over Wi-Fi) can reach the mesh.
@@ -24,23 +35,13 @@ network (including a phone over Wi-Fi) can reach the mesh.
   (phone/PC)                      (RPi / PC / Termux)                  (RAK4631, XIAO, …)
 ```
 
-There are **two integration paths**, depending on what your app speaks:
-
-| Your app | Path | Bridge type |
-|---|---|---|
-| **Reticulum** (Sideband, MeshChat, custom RNS) | A | An RNS instance that routes between a `TCPServerInterface` and the mesh |
-| **Anything else** (your own protocol) | B | A transparent TCP ⇄ tunnel byte relay; your app speaks the framing below |
-
-Path A needs **no protocol code in your app** — Reticulum handles everything. Path B
-gives you a raw, language-agnostic pipe.
-
 > **Reality check — bandwidth.** This is LoRa: ~0.7–1 kbit/s at the default PHY
 > (SF11/BW250). It's built for small, addressed messages (chat, telemetry, control),
 > not bulk transfer. A 2 KB payload takes ~50 s. Design accordingly.
 
 ---
 
-## 2. The tunnel protocol (used by everything below)
+## 2. The tunnel protocol (Path B)
 
 ### 2.1 Transports
 
@@ -103,79 +104,81 @@ The mesh does **per-hop** ARQ (each LoRa hop is acked + retried). It does **not*
 provide end-to-end delivery guarantees for a single raw packet — a packet lost beyond
 the hop-retry limit is dropped. So:
 
-- If you use **Reticulum** (Path A), you get RNS's end-to-end reliability for free.
+- If you use **Reticulum** (Path A), you get RNS's end-to-end reliability on top.
 - If you build a **custom** app (Path B), add your own acknowledgment/retry for anything
   that must arrive.
 
 ---
 
-## 3. Path A — Reticulum apps (Sideband, etc.)
+## 3. Path A: Reticulum apps (the node is an RNode)
 
-Here the bridge is a **Reticulum instance** with two interfaces: one to the mesh (the
-`AgnosticLoraInterface` in this repo) and a `TCPServerInterface` your app connects to.
-RNS routes between them. **Your app needs zero custom code** — it's just another
-Reticulum node reachable over TCP.
+With KISS RNode mode on, the node presents itself to the host as a stock RNode.
+Reticulum's built-in `RNodeInterface` talks to it unmodified. The mesh still does the
+routing (multi-hop, per-hop ARQ); the host just sees an RNode.
+
+### 3.1 Turn it on
+
+From the node's console (USB serial or BLE console):
 
 ```
- Sideband ──TCPClientInterface──► bridge RNS ──AgnosticLoraInterface──► node ──► mesh
+kiss auto        # persisted; the node boots into RNode mode
+kiss             # show the current setting
+kiss off         # back to the normal console (persisted)
 ```
 
-### 3.1 Bridge host setup
+In `kiss auto` the node reads each Reticulum packet's header and routes it by
+destination: unicast to the node a destination was learned from, link traffic to the
+node that sent the LINKREQUEST, proofs back along the reverse route. Announces and
+plain packets are sent by unicast to the nodes it knows, under an airtime budget, and
+the latest announces are replayed to a host that connects later. The console command
+`rns` shows what the node has learned. The mesh's own radio settings stay in force.
 
-1. Install Reticulum: `pip install rns` (Python 3.8+, e.g. on an RPi).
-2. Copy [`reticulum/interfaces/AgnosticLoraInterface.py`](../reticulum/interfaces/AgnosticLoraInterface.py)
-   into your Reticulum config dir at `~/.reticulum/interfaces/`.
-3. Configure `~/.reticulum/config`:
+While KISS mode is on, USB console text is silenced (the host must see only KISS
+frames). To get the USB console back for the current session send KISS command `0xFF`;
+`kiss off` over the BLE console clears the persisted setting.
+
+### 3.2 USB: `rnsd` or any Reticulum app on the host
+
+Add an `RNodeInterface` to `~/.reticulum/config`:
 
 ```ini
-[reticulum]
-  enable_transport = True
-  share_instance   = Yes
-
-[interfaces]
-  # The link into the LoRa mesh (USB serial to a node in tunnel mode)
-  [[Mesh Link]]
-    type              = AgnosticLoraInterface
-    interface_enabled = yes
-    port              = /dev/ttyACM0
-    peer              = 9828F51B        # the mesh node id this interface delivers to
-    speed             = 115200
-
-  # The TCP door your app connects to
-  [[TCP Server]]
-    type              = TCPServerInterface
-    interface_enabled = yes
-    listen_ip         = 0.0.0.0
-    listen_port       = 4242
-```
-
-4. Run `rnsd` (or any RNS app) on the bridge host. The mesh interface comes online and
-   announces propagate.
-
-### 3.2 App setup (Sideband / any RNS app)
-
-Add a **TCP Client** interface pointing at the bridge:
-
-```ini
-[[Mesh Bridge]]
-  type              = TCPClientInterface
+[[Mesh Node]]
+  type              = RNodeInterface
   interface_enabled = yes
-  target_host       = 192.168.1.50      # the bridge host's IP
-  target_port       = 4242
+  port              = /dev/ttyACM0
+  frequency         = 906625000
+  bandwidth         = 62500
+  txpower           = 14
+  spreadingfactor   = 7
+  codingrate        = 5
 ```
 
-In Sideband this is *Settings → Connectivity → add a TCP interface*. Once connected,
-Sideband's announces/LXMF messages route over TCP to the bridge and out across the LoRa
-mesh to whatever's on the other side (another bridge+node+app, or any RNS destination
-reachable through the mesh).
+The radio values are not applied. The node echoes frequency, bandwidth, TX power and
+spreading factor back so Reticulum accepts the interface, and uses the mesh's own PHY.
+Reticulum aborts if the echo differs from what it sent, so there is nothing to tune
+here; the node answers whatever is configured. The coding rate is not checked.
 
-This is the proven path: [`scripts/rns_demo.py`](../scripts/rns_demo.py) runs two RNS
-instances over the mesh (no LAN path) and round-trips a cryptographically-proven echo —
-adding the `TCPServerInterface` simply lets external apps in.
+### 3.3 BLE: Sideband, the web client, other phone apps
 
-> One mesh node ⇄ one `AgnosticLoraInterface` (point-to-point to a configured `peer`).
-> For a hub that reaches several mesh nodes, run one interface per peer, or let RNS
-> Transport route across them.
+With BLE enabled (`ble on`, PIN from `blepin`) and `kiss auto` set, the node advertises
+as `RNode <first 4 hex of the node id>`, which RNode-capable apps look for. Pair it in
+the phone's Bluetooth settings with the node's 6-digit PIN first, then pick the RNode
+in the app (Sideband, or the Reticulum web client at
+https://thatsfguy.github.io/reticulum-webclient/ over Web Bluetooth). For `rnsd` on a
+host with Bluetooth, set `port = ble://RNode xxxx` in the `RNodeInterface` section.
+
+A USB host and a BLE host are not served at once: a BLE host that has completed the
+RNode handshake takes delivery. Run the node you attach to a host on its own, and use
+a different node for the bridge in section 4.
+
+### 3.4 Fixed-peer TNC mode: `kiss <node-id>`
+
+`kiss <node-id>` (persisted) is the older, simpler mode. KISS carries no destination,
+so every data frame goes to the one configured peer, like a radio link; stock KISS
+software can use it as a plain TNC. The node still answers the RNode handshake, so an
+`RNodeInterface` works here too, but routing is point-to-point instead of by
+destination. Inbound mesh deliveries arrive as KISS data frames with the source id
+dropped. Prefer `kiss auto` for Reticulum.
 
 ---
 
@@ -308,57 +311,23 @@ started.
 > break that. `aln_session` is for **non-Reticulum custom apps** only. If you're
 > on Path A, you already have Reticulum's crypto and need nothing here.
 
-The clear-text `web/chat-demo.html` is a bring-up tool and stays unencrypted by
-design.
-
----
-
-## 4.5 Path C — KISS TNC mode (fw ≥ 0.7.1)
-
-The node's USB console can speak standard **KISS** framing (`kiss <node-id>`,
-persisted — the node boots as a TNC appliance). Stock packet software then uses
-it with zero custom code, e.g. Reticulum:
-
-```ini
-[[Mesh TNC]]
-  type              = KISSInterface
-  interface_enabled = yes
-  port              = /dev/ttyACM0
-  speed             = 115200
-```
-
-The contract, honestly stated:
-
-- **KISS carries no destination** — every data frame goes to the configured
-  `kiss <node-id>` peer (point-to-point, like a radio link). It is NOT a
-  replacement for the typed envelope; it's compatibility with the KISS world.
-- Inbound mesh deliveries arrive as KISS data frames (source id dropped — RNS
-  packets are self-describing).
-- Console access while in KISS mode: over **BLE** (the BLE console keeps
-  working), or send KISS command `0xFF` to drop back to the text console for
-  the session (`kiss off` clears the persisted setting).
-- The same caveat as the TCP bridge applies: a connected BLE client takes
-  delivery precedence — run the TNC on a phone-free node.
-- KISS + `scripts/tcp_bridge.py` compose: a KISS-mode node behind the bridge is
-  a KISS-over-TCP TNC for tools that support that.
-
 ---
 
 ## 5. Operational notes
 
-- **Node prep.** For USB the relay/interface sends `tunnel\n` to enter tunnel mode. For
+- **Node prep.** For USB the Path B relay sends `tunnel\n` to enter tunnel mode. For
   BLE, the node must have BLE enabled and be **paired** first: connect over USB and run
   `ble on`, read the 6-digit PIN (`blepin`, or it's in the heartbeat / `web/manage.html`),
   then pair your phone/host. See the main `README.md` BLE section.
 - **Addressing & discovery.** Node ids are fixed per chip (printed at boot / in
   `AgnLoRa-<id>`). How an app learns peer ids is up to it — static config, an announce,
-  or a directory. (Reticulum handles this itself via announces.)
+  or a directory. (On Path A the node learns destinations from Reticulum announces.)
 - **Multiple nodes / multi-hop.** The mesh routes between nodes for you; the bridge only
   needs a link to *one* node. A payload addressed to a distant node is forwarded
   hop-by-hop automatically.
 - **Throughput.** Keep messages small and infrequent. The node fragments larger payloads
   (≤8 KB) transparently but each fragment is ~2 s of airtime.
-- **Security.** The backbone does not encrypt payloads — apps must (Reticulum does by
+- **Security.** The backbone does not encrypt payloads: apps must (Reticulum does by
   default). BLE access to a node is PIN-gated; the LoRa side is open by design
   (app-layer crypto is the boundary).
 
@@ -367,12 +336,13 @@ The contract, honestly stated:
 ## 6. Protocol summary (cheat sheet)
 
 ```
-Transport:   USB serial 115200 8N1 (send "tunnel\n" once) | BLE NUS 6e400001/2/3 (paired)
+Transport:   (Path B) USB serial 115200 8N1 (send "tunnel\n" once) | BLE NUS 6e400001/2/3 (paired)
 Framing:     HDLC   FLAG=0x7E  ESC=0x7D  ESC_MASK=0x20
 Frame body:  [u8 addr_type][u8 addr_len][addr LE][payload]   (addr_type 0x01=LOCATOR; 0x02=IDENTITY reserved)
              out → addr = dst node id      in ← addr = src node id   (read addr_len; 4 B now, 16 B later)
 Node id:     mesh address (4 B today, hex e.g. 9828F51B); BLE name AgnLoRa-<id>
 Payload:     ≤ ~178 B = 1 hop frame; up to 8 KB auto-fragmented (SAR + CRC + retransmit)
 Reliability: per-hop ARQ only — add end-to-end ACK yourself, or use Reticulum (Path A)
-TCP bridge:  Path A = RNS (TCPServerInterface + AgnosticLoraInterface) | Path B = byte relay
+Path A:      `kiss auto` on the node; Reticulum RNodeInterface over USB serial or BLE (port = ble://RNode xxxx)
+Path B:      tunnel as above; scripts/tcp_bridge.py relays it over TCP
 ```

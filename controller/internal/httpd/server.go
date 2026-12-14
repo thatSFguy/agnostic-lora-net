@@ -1,5 +1,4 @@
-// Package httpd serves the controller's dashboard: live topology, the streaming policy
-// decision feed, and an interactive control surface (block/power/console) that issues
+// Package httpd serves the controller's dashboard: live topology and an interactive control surface (block/power/console) that issues
 // signed commands through the controller's own key + serial link. The browser is a thin
 // client — no Web Serial, no key in the browser, no fight over the USB port.
 //
@@ -21,7 +20,6 @@ import (
 
 	"agnostic-lora-net/controller/internal/commander"
 	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/policy"
 	"agnostic-lora-net/controller/internal/sign"
 	"agnostic-lora-net/controller/internal/topo"
 )
@@ -35,14 +33,12 @@ var indexHTML []byte
 //go:embed nrf-dfu.js
 var dfuJS []byte
 
-const maxEvents = 300
-
 var errNoKey = errors.New("no controller key — start with -import-backup or -mint")
 
-// Server holds the live graph, a ring buffer of recent policy records, and (for the write
-// API) the controller key + the serial send func.
 const maxConsole = 200
 
+// Server holds the live graph, a ring buffer of recent console lines, and (for the write
+// API) the controller key + the serial send func.
 type Server struct {
 	graph   *topo.Graph
 	ks      *keystore.Store
@@ -50,15 +46,9 @@ type Server struct {
 	ui      *uiState
 	fwDir   string // firmware packages served at /fw/ for the Flash tab ("" = disabled)
 	mu      sync.Mutex
-	events  []policy.Record
 	console []string
 	retunes map[string]*retuneRec // node id -> latest remote retune sent (see retune.go)
-	eng     *policy.Engine        // optimiser, for runtime governor switching ("" if -optimize off)
 }
-
-// SetEngine attaches the optimiser so the dashboard can read/switch its governor. Called once
-// at startup after the engine is built (it's constructed after this Server).
-func (s *Server) SetEngine(e *policy.Engine) { s.eng = e }
 
 // New builds the server. uiPath persists aliases + map positions ("" = in-memory only).
 // fwDir is the directory of firmware packages served at /fw/ ("" disables it).
@@ -75,16 +65,6 @@ func (s *Server) Console(line string) {
 	}
 	s.mu.Unlock()
 	s.retuneAck(line)
-}
-
-// Sink is the policy.Logger subscriber: it appends each record to the ring buffer.
-func (s *Server) Sink(r policy.Record) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.events = append(s.events, r)
-	if len(s.events) > maxEvents {
-		s.events = s.events[len(s.events)-maxEvents:]
-	}
 }
 
 // BackupName is the suggested filename for an exported controller backup.
@@ -300,21 +280,13 @@ func (c cmdReq) phy() phyJSON {
 
 type stateJSON struct {
 	Snapshot  topo.Snapshot        `json:"snapshot"`
-	Events    []policy.Record      `json:"events"`
 	Console   []string             `json:"console"`
 	Aliases   map[string]string    `json:"aliases"`
 	Positions map[string][]float64 `json:"positions"`
 	HasKey    bool                 `json:"has_key"`
 	Pub       string               `json:"pub,omitempty"`
 	Allowlist map[string]int64     `json:"allowlist,omitempty"` // approved pubkeyHex → approval unix-secs
-	Policy    *policyJSON          `json:"policy,omitempty"`    // optimiser mode (nil if -optimize off)
 	Retunes   map[string]retuneRec `json:"retunes"`             // remote retunes sent + their ACKs
-}
-
-type policyJSON struct {
-	Apply    bool              `json:"apply"`     // true = sending live commands; false = dry-run
-	CanApply bool              `json:"can_apply"` // false when there's no controller key (apply is a no-op)
-	Tune     []policy.TuneSpec `json:"tune"`      // all runtime-tunable knobs (data-driven UI)
 }
 
 type uiReq struct {
@@ -358,7 +330,7 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(b)
 	})
 	mux.HandleFunc("/api/restore", func(w http.ResponseWriter, r *http.Request) {
-		// Live restore: swap in the backup's key (in-place — engine/REPL/dashboard all see
+		// Live restore: swap in the backup's key (in-place — REPL/dashboard all see
 		// it) and bulk-restore aliases/positions. Localhost-only (it accepts a private key).
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -385,82 +357,18 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		ev := make([]policy.Record, len(s.events))
-		copy(ev, s.events)
 		con := make([]string, len(s.console))
 		copy(con, s.console)
 		s.mu.Unlock()
 		al, pos := s.ui.snapshot()
-		st := stateJSON{Snapshot: s.graph.Snapshot(), Events: ev, Console: con,
+		st := stateJSON{Snapshot: s.graph.Snapshot(), Console: con,
 			Aliases: al, Positions: pos, HasKey: s.ks != nil, Retunes: s.retuneSnapshot()}
 		if s.ks != nil {
 			st.Pub = s.ks.PubHex()
 			st.Allowlist = s.ks.Allowlist()
 		}
-		if s.eng != nil {
-			st.Policy = &policyJSON{Apply: s.eng.Apply(), CanApply: s.ks != nil, Tune: s.eng.Tunables()}
-		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(st)
-	})
-	mux.HandleFunc("/api/tune", func(w http.ResponseWriter, r *http.Request) {
-		// Generic runtime tuning. GET -> every knob's spec+value; POST {key,value} -> set one.
-		// New knobs appear here automatically (see policy.tuneKnobs). No restart needed.
-		if s.eng == nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": "optimiser not running (start agnctl with -optimize)"})
-			return
-		}
-		if r.Method == http.MethodGet {
-			writeJSON(w, map[string]any{"ok": true, "tune": s.eng.Tunables()})
-			return
-		}
-		if r.Method != http.MethodPost {
-			http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Key   string  `json:"key"`
-			Value float64 `json:"value"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": "bad request"})
-			return
-		}
-		spec, err := s.eng.SetTune(req.Key, req.Value)
-		if err != nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": err.Error()})
-			return
-		}
-		writeJSON(w, map[string]any{"ok": true, "msg": spec.Label + " set", "spec": spec})
-	})
-	mux.HandleFunc("/api/apply", func(w http.ResponseWriter, r *http.Request) {
-		// Flip the optimiser between dry-run and APPLY (live power commands to the fleet). The UI
-		// guards the enable with a confirm; the server guards against applying with no key.
-		if r.Method != http.MethodPost {
-			http.Error(w, "POST only", http.StatusMethodNotAllowed)
-			return
-		}
-		if s.eng == nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": "optimiser not running (start agnctl with -optimize)"})
-			return
-		}
-		var req struct {
-			Apply bool `json:"apply"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": "bad request"})
-			return
-		}
-		if req.Apply && s.ks == nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": "no controller key — APPLY can't send commands; mint/import a key in Settings first"})
-			return
-		}
-		s.eng.SetApply(req.Apply)
-		mode := "dry-run (log only)"
-		if s.eng.Apply() {
-			mode = "APPLY — sending live commands"
-		}
-		writeJSON(w, map[string]any{"ok": true, "msg": "optimiser → " + mode, "apply": s.eng.Apply()})
 	})
 	mux.HandleFunc("/api/ui", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -502,7 +410,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("/api/acl", func(w http.ResponseWriter, r *http.Request) {
 		// Membership management: approve/revoke a node pubkey on the allowlist. Localhost-only
-		// by the SECURITY note (it mutates the WRITE-key's policy). Approval is keyed on the
+		// by the SECURITY note (it mutates the WRITE-key's membership list). Approval is keyed on the
 		// verified pubkey, not the node id, so spoofing an id can't grant membership.
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)

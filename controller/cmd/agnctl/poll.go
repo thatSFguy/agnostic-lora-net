@@ -12,8 +12,8 @@ import (
 )
 
 // Adaptive telemetry poller. The old loop fired a flooded `status` query every 3 s round-robin —
-// at SF9 that telemetry was the network's dominant airtime consumer, oversampling the 15 s
-// optimiser 5× and stepping on user traffic. This poller instead:
+// at SF9 that telemetry was the network's dominant airtime consumer, oversampling
+// the topology ~5× faster than it changes and stepping on user traffic. This poller instead:
 //
 //   - backs each node off while it's STABLE (fixed nodes barely move): the interval grows base →
 //     ×factor → max, so a settled node is polled every few minutes, not every few seconds;
@@ -55,7 +55,7 @@ func (a *activity) busy(now time.Time, window time.Duration) bool {
 
 // pollCfg tunes the adaptive poller.
 type pollCfg struct {
-	base      time.Duration // interval right after a change (and the optimiser's natural cadence)
+	base      time.Duration // interval right after a change (and the natural cadence)
 	max       time.Duration // ceiling a stable fixed node backs off to
 	factor    float64       // interval multiplier per unchanged poll
 	mobileMax time.Duration // a mobile node never backs off past this (it moves)
@@ -94,7 +94,7 @@ func sh8(s string) string {
 func snrBucket(snr int) int { return snr / 3 }
 
 // nodeSig is the change-signature for a node: TX power, mobility, and the bucketed SNR to each
-// neighbour it's heard by. Two snapshots with the same signature mean "nothing the optimiser
+// neighbour it's heard by. Two snapshots with the same signature mean "nothing the controller
 // cares about moved" -> safe to keep backing off.
 func nodeSig(s topo.Snapshot, id string) string {
 	var n *topo.Node

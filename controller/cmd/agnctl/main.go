@@ -38,7 +38,6 @@ import (
 	"agnostic-lora-net/controller/internal/httpd"
 	"agnostic-lora-net/controller/internal/ingest"
 	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/policy"
 	"agnostic-lora-net/controller/internal/sign"
 	"agnostic-lora-net/controller/internal/topo"
 )
@@ -60,22 +59,10 @@ func main() {
 		importBak = flag.String("import-backup", "", "adopt the controller key from a map-app backup JSON (reuse the browser key)")
 		mint      = flag.Bool("mint", false, "mint a fresh controller key (production) instead of loading/importing")
 
-		optimize  = flag.Bool("optimize", false, "run the autonomous RF power-optimisation loop")
-		apply     = flag.Bool("apply", false, "with -optimize: actually send commands (default is dry-run, log only)")
-		polLog    = flag.String("policy-log", "policy.jsonl", "policy decision audit trail (JSONL)")
-		polEvery  = flag.Duration("policy-interval", 15*time.Second, "optimisation cycle interval")
-		settle    = flag.Duration("settle", 3*time.Minute, "serialise power changes: apply at most ONE node's change per this window, letting the RF settle between (so neighbours never retune at once). 0 = off (all changes each cycle)")
-		marginLo  = flag.Float64("margin-low", 6, "raise power below this SNR margin (dB)")
-		marginHi  = flag.Float64("margin-high", 12, "lower power above this SNR margin (dB)")
-		maxStep   = flag.Int("max-step", 3, "max dBm power change per cycle")
-		connFloor = flag.Int("conn-floor", 0, "EXPERIMENTAL connectivity-floor governor: keep each node's best N gateway-ward uplinks (+ any link a dependent peer needs) and let redundant weak links a repeater already covers fade (0 = off / classic worst-neighbour; 1 = single best uplink; 2 = keep one backup)")
-		critical  = flag.Bool("criticality", false, "harden links proportional to routed traffic (backbone links carrying many all-pairs shortest paths get extra margin and resist trimming)")
-		reserveDB = flag.Float64("reserve-db", 8, "with -criticality: max extra margin (dB) added to a fully-loaded backbone link (scales with the link's routed load)")
-		heartbeat = flag.Duration("heartbeat", 2*time.Hour, "re-assert held nodes this often (keeps their flash-default watchdog fresh; must be < the node's 6h window)")
-		httpAddr  = flag.String("http", "", "serve the live dashboard on this address (e.g. :8080)")
-		fwDir     = flag.String("fwdir", "../web/fw", "directory of firmware packages to serve at /fw/ for the dashboard Flash tab")
-		export    = flag.String("export", "", "write a map-app-compatible controller backup (key+counter+aliases+positions) to this file and exit")
-		restore   = flag.String("restore", "", "restore a controller backup (key + aliases + positions) into -keydir and exit (fresh install)")
+		httpAddr = flag.String("http", "", "serve the live dashboard on this address (e.g. :8080)")
+		fwDir    = flag.String("fwdir", "../web/fw", "directory of firmware packages to serve at /fw/ for the dashboard Flash tab")
+		export   = flag.String("export", "", "write a map-app-compatible controller backup (key+counter+aliases+positions) to this file and exit")
+		restore  = flag.String("restore", "", "restore a controller backup (key + aliases + positions) into -keydir and exit (fresh install)")
 	)
 	flag.Parse()
 
@@ -163,7 +150,7 @@ func main() {
 		go commandREPL(ctx, src, ks, graph)
 	}
 
-	// Live web dashboard (read-only): topology + the streaming decision feed.
+	// Live web dashboard: topology, manual control surface, console.
 	var dash *httpd.Server
 	if *httpAddr != "" {
 		dash = httpd.New(graph, ks, src.Send, filepath.Join(*keydir, "ui.json"), *fwDir)
@@ -173,62 +160,6 @@ func main() {
 			}
 		}()
 		fmt.Fprintf(os.Stderr, "dashboard: http://localhost%s\n", *httpAddr)
-	}
-
-	var eng *policy.Engine
-	if *optimize {
-		if *apply && !serial {
-			fmt.Fprintln(os.Stderr, "-apply needs a tethered node (-port); -optimize alone previews on a replay (dry-run)")
-			os.Exit(2)
-		}
-		if *apply && ks == nil {
-			fmt.Fprintln(os.Stderr, "-apply needs a controller key (use -mint or -import-backup)")
-			os.Exit(2)
-		}
-		plog, err := policy.NewLogger(*polLog)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "policy log: %v\n", err)
-			os.Exit(1)
-		}
-		defer plog.Close()
-		if dash != nil {
-			plog.Subscribe(dash.Sink) // stream decisions to the web feed
-		}
-		cfg := policy.DefaultConfig()
-		cfg.MarginLow, cfg.MarginHigh, cfg.MaxStep = *marginLo, *marginHi, int8(*maxStep)
-		cfg.ConnFloor = *connFloor
-		cfg.Settle = *settle
-		cfg.Criticality, cfg.ReserveDB = *critical, *reserveDB
-		eng = policy.NewEngine(cfg, plog, ks, src.Send, *apply, 3*(*polEvery), *heartbeat)
-		if dash != nil {
-			dash.SetEngine(eng) // let the dashboard read/switch the governor at runtime
-		}
-		mode := "dry-run (log only)"
-		if *apply {
-			mode = "APPLY"
-		}
-		governor := "worst-neighbour"
-		if *connFloor > 0 {
-			governor = fmt.Sprintf("connectivity-floor (keep %d uplink(s))", *connFloor)
-		}
-		serial := "off (all changes each cycle)"
-		if *settle > 0 {
-			serial = fmt.Sprintf("one change per %s", *settle)
-		}
-		fmt.Fprintf(os.Stderr, "optimiser: %s, band [%.0f,%.0f] dB, ≤%d dB/cycle every %s, governor=%s, serialise=%s → %s\n",
-			mode, *marginLo, *marginHi, *maxStep, *polEvery, governor, serial, *polLog)
-		go func() {
-			t := time.NewTicker(*polEvery)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-					eng.Tick(graph.Snapshot(), time.Now())
-				}
-			}
-		}()
 	}
 
 	srcName := *file
@@ -270,15 +201,9 @@ loop:
 			if dash != nil {
 				dash.Console(line) // raw console line -> dashboard console pane
 			}
-			if eng != nil && e.Kind == ingest.KindCtrlAck && e.Num["cmd"] != sign.CmdSet { // a SET ack carries the key number, not dBm
-				eng.NoteAck(now, e.ID, e.Num["applied"], e.Num["provisional"])
-			}
 		}
 	}
 
-	if eng != nil {
-		eng.Tick(graph.Snapshot(), time.Now()) // final evaluation — drives the no-hardware replay preview
-	}
 	fmt.Fprintln(os.Stderr, "\n"+logger.Summary())
 	if *snapshot != "" {
 		if err := writeSnapshot(*snapshot, graph.Snapshot()); err != nil {

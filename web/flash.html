@@ -210,7 +210,7 @@
     <div class="card">
       <h3>Controller key — remote admin <span id="ck-key" class="pill">pending</span></h3>
       <p class="hint">This browser’s Ed25519 public key. Provisioning it authorizes signed remote
-        commands (power, block, retune). <span class="mono" id="pubShort"></span></p>
+        commands (settings, power, block, retune). A repeater you cannot reach by USB later needs this. <span class="mono" id="pubShort"></span></p>
       <button class="act" id="provKey">Provision controller key</button>
     </div>
 
@@ -241,7 +241,7 @@
       </div>
       <p class="hint">Enabling BLE saves the setting; on most nRF52 boards it only takes effect after a
         <b>reset / power-cycle</b> (the node then boots advertising). ③ On your phone: pair with
-        <b>ALN-…</b> and enter the PIN above.</p>
+        <b>ALN-…</b> (or <b>RNode …</b> when Reticulum mode is on) and enter the PIN above.</p>
     </div>
 
     <div class="card">
@@ -291,15 +291,48 @@
     </div>
 
     <div class="card">
+      <h3>Reticulum (RNode mode) <span id="ck-kiss" class="pill">pending</span></h3>
+      <p class="hint">For a <b>companion</b>: a node a phone or computer attaches to. With this on,
+        the node looks like an RNode on USB and on BLE, so Reticulum, Sideband and the
+        <a href="https://thatsfguy.github.io/reticulum-webclient/" target="_blank" rel="noopener">Reticulum web client</a>
+        use it without extra software. Leave it off on a repeater.</p>
+      <div class="row">
+        <button class="act" id="kiss_on">Turn on</button>
+        <button class="act" id="kiss_off">Turn off</button>
+      </div>
+      <p class="hint">While it is on, the USB port speaks the RNode protocol, not text. This page
+        pauses it to talk to the node; <b>Reboot node</b> (below) starts it again.</p>
+    </div>
+
+    <div class="card">
+      <h3>Repeater power <span id="ck-pwr" class="pill">pending</span></h3>
+      <p class="hint">For a <b>repeater</b> on battery or solar. <b>Sleep</b> lets the processor
+        sleep between radio events (the radio keeps listening). The <b>low-battery cut-off</b>
+        turns the radio off below the cut level and restarts the node at the resume level, so a
+        flat battery can recharge. It needs the battery calibration above.</p>
+      <div class="row">
+        <span class="hint" style="margin:0">sleep: <b id="sleep_val">—</b></span>
+        <button class="act" id="sleep_on">Sleep on</button>
+        <button class="act" id="sleep_off">Sleep off</button>
+      </div>
+      <div class="row">
+        <span class="hint" style="margin:0">cut-off: <b id="lb_val">—</b></span>
+        <input id="lb_cut" type="number" min="2800" max="4000" step="50" placeholder="cut mV (3300)" style="width:9rem">
+        <input id="lb_res" type="number" min="2950" max="4300" step="50" placeholder="resume mV (cut + 300)" style="width:12rem">
+        <button class="act" id="lb_set">Set cut-off</button>
+        <button class="act" id="lb_off">Off</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h3>Mobility</h3>
       <div class="row">
         <span class="hint" style="margin:0">this node is: <b id="mob_val">—</b></span>
         <button class="act" id="mob_fixed">📍 Fixed</button>
         <button class="act" id="mob_mobile">🚗 Mobile</button>
       </div>
-      <p class="hint">Flag a node that moves around. The controller gives it a higher margin reserve
-        and an asymmetric loop — raises power fast when the link weakens, trims slowly — versus a
-        fixed node it optimises straight down. Stored in flash and reported in telemetry.</p>
+      <p class="hint">Flag a node that moves around. Stored in flash, reported in telemetry and
+        shown on the map.</p>
     </div>
 
     <div class="card">
@@ -313,6 +346,7 @@
 
     <div class="row" style="margin-top:14px">
       <button class="act" id="verifyProv">Verify provisioning</button>
+      <button class="act" id="rebootNode" title="restart the node; RNode mode and BLE changes take effect">Reboot node</button>
       <button class="act primary" onclick="markReady()">Done → mark ready</button>
     </div>
   </div>
@@ -323,13 +357,13 @@
       <h2>✓ <span id="readyNode"></span> is ready for remote administration</h2>
       <p class="hint" style="margin-bottom:0">Flashed, configured, and bound to this controller key.
         Deploy it, then place it on the <a href="map.html">map</a> to monitor and manage it remotely.
-        Flashed two or more nodes? <a href="chat-demo.html">Open the chat demo</a> to message
-        across the mesh and confirm it works.</p>
+        To message across the mesh, turn on BLE and Reticulum mode on a node, then open the
+        <a href="https://thatsfguy.github.io/reticulum-webclient/" target="_blank" rel="noopener">Reticulum web client</a>.</p>
     </div>
     <div class="row" style="margin-top:16px">
       <button class="act primary" onclick="resetWizard()">Commission another node</button>
       <button class="act" onclick="location.href='map.html'">Open the map ↗</button>
-      <button class="act" onclick="location.href='chat-demo.html'">Chat demo ↗</button>
+      <button class="act" onclick="window.open('https://thatsfguy.github.io/reticulum-webclient/','_blank','noopener')">Reticulum web client ↗</button>
     </div>
   </div>
 </section>

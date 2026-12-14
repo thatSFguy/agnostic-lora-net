@@ -70,7 +70,7 @@ func New() *Graph {
 }
 
 // SetAllowFunc installs the membership check (typically keystore.IsAllowed). Call once at
-// startup before commands/optimisation run. nil leaves the graph permissive (no ACL).
+// startup before commands run. nil leaves the graph permissive (no ACL).
 func (g *Graph) SetAllowFunc(f func(pubHex string) bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

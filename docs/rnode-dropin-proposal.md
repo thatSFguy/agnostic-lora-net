@@ -1,6 +1,6 @@
 # Proposal: an ALN node as a drop-in RNode for Reticulum apps
 
-> **[PROPOSAL — nothing here is built.]** Written 2026-12-13 from a read of the repo at
+> **[PROPOSAL — largely built; see the Status notes below.]** Written 2026-12-13 from a read of the repo at
 > `de7f66b` and from results in a sibling gateway project (a Reticulum gateway on a Linux
 > host that learns destinations from announces and presents itself to the phone app as an
 > RNode over Bluetooth). Figures marked *estimate* are calculated, not measured.
@@ -367,7 +367,7 @@ set of scenarios; the scenarios are worth rebuilding around ALN's real code:
 4. Announce handling with the airtime budget and the replay cache. Start with unicast
    fan-out to known nodes: it needs nothing new in the mesh core, where a scoped broadcast
    would.
-5. The same over BLE. **Built, not yet tried against a phone.** In KISS mode (`kiss auto`
+5. The same over BLE. **Built, and tried with a phone** (messages and a 20 kB image, one hop). In KISS mode (`kiss auto`
    or `kiss <id>`, with `ble on`) the node advertises as `RNode <4 hex>` and the Nordic
    UART service carries a third channel beside the console text and the HDLC tunnel:
    0xC0-delimited KISS frames, answered by a second RNode responder. Once the host has

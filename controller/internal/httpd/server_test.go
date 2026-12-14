@@ -12,7 +12,6 @@ import (
 
 	"agnostic-lora-net/controller/internal/ingest"
 	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/policy"
 	"agnostic-lora-net/controller/internal/sign"
 	"agnostic-lora-net/controller/internal/topo"
 )
@@ -23,7 +22,6 @@ func TestServe(t *testing.T) {
 
 	var sent []string
 	s := New(g, nil, func(line string) error { sent = append(sent, line); return nil }, "", "")
-	s.Sink(policy.Record{Kind: "decision", Node: "AAAA0001"})
 
 	h := s.Handler()
 
@@ -34,7 +32,7 @@ func TestServe(t *testing.T) {
 		t.Fatalf("/ -> %d, body has dashboard: %v", rr.Code, strings.Contains(rr.Body.String(), "AGN Controller"))
 	}
 
-	// "/api/state" serves snapshot + events.
+	// "/api/state" serves the snapshot.
 	rr2 := httptest.NewRecorder()
 	h.ServeHTTP(rr2, httptest.NewRequest("GET", "/api/state", nil))
 	if rr2.Code != 200 {
@@ -46,9 +44,6 @@ func TestServe(t *testing.T) {
 	}
 	if st.Snapshot.Gateway != "GW000001" {
 		t.Fatalf("gateway=%q", st.Snapshot.Gateway)
-	}
-	if len(st.Events) != 1 || st.Events[0].Node != "AAAA0001" {
-		t.Fatalf("events=%v", st.Events)
 	}
 }
 
@@ -207,16 +202,6 @@ func TestRetuneTrackingAndGatewayGate(t *testing.T) {
 		t.Fatalf("gateway retune lines:\n got %v\nwant %v", sent, want)
 	}
 
-	// Steps are in the feed.
-	var n int
-	for _, e := range s.events {
-		if e.Kind == "retune" {
-			n++
-		}
-	}
-	if n != 3 { // SENT, ACK, GATEWAY retuned
-		t.Fatalf("expected 3 retune feed events, got %d: %+v", n, s.events)
-	}
 }
 
 // A gateway that refuses the ctrlsend (old firmware) marks the retune failed, not "awaiting ACK".

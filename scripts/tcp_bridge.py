@@ -17,8 +17,8 @@
 # Usage:
 #   python3 scripts/tcp_bridge.py [--port /dev/ttyACM0] [--listen 0.0.0.0:7878]
 #
-# Reticulum users: point AgnosticLoraInterface at the bridge host instead of a
-# local serial port, or run Path A from the doc (RNS TCPServerInterface).
+# Reticulum users do not need this bridge: put the node in `kiss auto` and use
+# Reticulum's own RNodeInterface (see docs/tcp-bridge.md section 3).
 
 import argparse, glob, socket, threading, time
 import serial

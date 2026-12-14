@@ -177,6 +177,10 @@ function makeConn() {
     async serial() {
       port = await navigator.serial.requestPort(); await port.open({baudRate:115200});
       writer = port.writable.getWriter();
+      // A node in RNode (KISS) mode ignores text on USB. KISS command 0xFF hands the console
+      // back until the node restarts; the saved setting stays. A node in console mode sees
+      // three stray bytes, and the newline discards them.
+      await writer.write(new Uint8Array([0xC0,0xFF,0xC0,0x0A]));
       (async()=>{ const rd=port.readable.getReader(); try{for(;;){const{value,done}=await rd.read(); if(done)break; feed(value);}}catch(e){} })();
       return 'USB';
     },
@@ -197,7 +201,9 @@ function makeConn() {
 }
 
 // ---------- provision & configure (one connection) ----------
-let prov = makeConn(), provNodeId = null, provConnected = false, loadedRf = null, bleEnableTried = false;
+let prov = makeConn(), provNodeId = null, provConnected = false, loadedRf = null, bleEnableTried = false, kissPaused = false;
+function pwrPill(){ const sl=$('sleep_val').textContent, lb=$('lb_val').textContent;
+  mark('ck-pwr', sl==='on' ? 'ok' : '', 'sleep '+sl+(lb==='—' ? '' : lb==='off' ? ', no cut-off' : ', cut-off set')); }
 function plog(m){ const el=$('provLog'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
 function mark(id, state, text){ const e=$(id); e.textContent=text; e.className='pill'+(state?' '+state:''); }
 
@@ -233,7 +239,18 @@ prov.onLine = t => {
   if (/^name cleared/.test(t)) $('name_in').value='';
   // mobility: `mobile on/off …` reply or `… mobile=on/off` info line
   if ((m=t.match(/^mobile (on|off)/))||(m=t.match(/mobile=(on|off)/)))
-    $('mob_val').textContent = m[1]==='on' ? '🚗 mobile (reserve band, raise fast / trim slow)' : '📍 fixed (power optimised)';
+    $('mob_val').textContent = m[1]==='on' ? '🚗 mobile' : '📍 fixed';
+  // RNode mode: `kiss on|off dst=…`, the on/off replies, and the line printed when this page paused it
+  if (/^KISS: returned to console/.test(t)) { kissPaused = true; mark('ck-kiss','ok','✓ on (paused for this page; reboot to resume)'); }
+  else if ((m=t.match(/^kiss (on|off) dst=(\S+)/))) { if (!(kissPaused && m[1]==='off'))
+    mark('ck-kiss', m[1]==='on'?'ok':'', m[1]==='on' ? '✓ on'+(m[2]==='auto'?'':' (fixed peer)') : 'off'); }
+  else if (/^KISS ON \(persisted\)/.test(t)) { kissPaused = true; mark('ck-kiss','ok','✓ on (saved; reboot to start)'); }
+  else if (/^KISS off \(persisted\)/.test(t)) { kissPaused = false; mark('ck-kiss','','off'); }
+  // repeater power: `sleep on …|sleep off`, `lowbatt off …|lowbatt cut=…mV resume=…mV (…)`
+  if ((m=t.match(/^sleep (on|off)/))) { $('sleep_val').textContent = m[1]; pwrPill(); }
+  if ((m=t.match(/^lowbatt cut=(\d+)mV resume=(\d+)mV/))) { $('lb_val').textContent = m[1]+' mV, resume '+m[2]+' mV'
+      + (/NOT calibrated/.test(t) ? ' (inactive: calibrate the battery first)' : ''); pwrPill(); }
+  else if (/^lowbatt off/.test(t)) { $('lb_val').textContent = 'off'; pwrPill(); }
   // battery
   if ((m=t.match(/^batt raw=(\d+) mv=(\d+) pct=(\d+)/))) $('batt_val').textContent=m[2]+' mV — '+m[3]+'%  (raw '+m[1]+')';
   else if ((m=t.match(/^batt raw=(\d+) UNCALIBRATED/))) $('batt_val').textContent='raw '+m[1]+' — UNCALIBRATED';
@@ -241,7 +258,7 @@ prov.onLine = t => {
   if ((m=t.match(/batt=(\d+)mV\/(\d+)%/))) $('batt_val').textContent=m[1]+' mV — '+m[2]+'%';
   // BLE advertising state
   if ((m=t.match(/adv(?:ertising)?=([01])/))){ const on=m[1]==='1';
-    $('advstate').textContent='BLE: '+(on?'ON — advertising as ALN-…':'off');
+    $('advstate').textContent='BLE: '+(on?'ON, advertising':'off');
     if(on){ mark('ck-pin','ok','✓ BLE on'); bleEnableTried=false; }
     else if(bleEnableTried){ mark('ck-pin','warn','saved — RESET the node to advertise');
       plog('runtime BLE-enable didn’t take (known on these boards). The setting is SAVED —'
@@ -269,7 +286,7 @@ async function provConnect(kind) {
   $('provLog').textContent='';
   try {
     const label = await (kind==='usb'?prov.serial():prov.ble()); $('provNode').textContent=label;
-    provConnected = true; plog('connected — reading node…');
+    provConnected = true; kissPaused = false; plog('connected — reading node…');
     setTimeout(()=>prov.send('info'), 400);      // fw + node id + mesh state
     setTimeout(()=>prov.send('rf show'), 800);    // radio PHY -> fills the form
     setTimeout(()=>prov.send('ble'), 1200);       // BLE state + PIN
@@ -277,11 +294,15 @@ async function provConnect(kind) {
     setTimeout(()=>prov.send('name'), 2000);      // friendly name
     setTimeout(()=>prov.send('mobile'), 2400);    // mobility flag
     setTimeout(()=>prov.send('batt'), 2800);      // battery reading
+    setTimeout(()=>prov.send('kiss'), 3200);      // RNode mode
+    setTimeout(()=>prov.send('sleep'), 3600);     // repeater power
+    setTimeout(()=>prov.send('lowbatt'), 4000);
   } catch(e){ plog('connect failed: '+e); }
 }
 function provDisconnect(){ prov.close(); provNodeId=null; provConnected=false;
   $('provNode').textContent='not connected'; $('provNode').className='pill'; $('provFw').textContent='fw —';
-  for (const id of ['ck-pin','ck-key']) mark(id,'','pending'); }
+  for (const id of ['ck-pin','ck-key','ck-kiss','ck-pwr']) mark(id,'','pending');
+  $('sleep_val').textContent='—'; $('lb_val').textContent='—'; }
 function needConn(){ if(!provConnected){ plog('⚠ connect to the node first (USB or BLE)'); return false; } return true; }
 
 async function applyRf(){
@@ -337,10 +358,21 @@ $('batt_cal').onclick=()=>{ if(!needConn())return; let v=+$('batt_mv').value;
 // mobility
 $('mob_fixed').onclick=()=>{ if(needConn()) prov.send('mobile off'); };
 $('mob_mobile').onclick=()=>{ if(needConn()) prov.send('mobile on'); };
+// Reticulum (RNode mode) and repeater power
+$('kiss_on').onclick=()=>{ if(needConn()) prov.send('kiss auto'); };
+$('kiss_off').onclick=()=>{ if(needConn()) prov.send('kiss off'); };
+$('sleep_on').onclick=()=>{ if(needConn()) prov.send('sleep on'); };
+$('sleep_off').onclick=()=>{ if(needConn()) prov.send('sleep off'); };
+$('lb_set').onclick=()=>{ if(!needConn())return; const c=+$('lb_cut').value, r=+$('lb_res').value;
+  if(!(c>=2800&&c<=4000)){ plog('cut level must be 2800 to 4000 mV'); return; }
+  prov.send('lowbatt '+c+(r>0?' '+r:'')); };
+$('lb_off').onclick=()=>{ if(needConn()) prov.send('lowbatt off'); };
+$('rebootNode').onclick=()=>{ if(!needConn())return; prov.send('reboot'); plog('node is restarting; reconnect in a few seconds'); setTimeout(provDisconnect, 800); };
 // console
 $('cmdsend').onclick=()=>{ if(!needConn())return; const c=$('cmd').value.trim(); if(c){ prov.send(c); $('cmd').value=''; } };
 $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') $('cmdsend').onclick(); });
 // verify: re-read everything that should have stuck
 $('verifyProv').onclick=async()=>{ if(!needConn())return; plog('— verifying —');
   await prov.send('ctrlkey'); await prov.send('ble'); await prov.send('rf show');
-  await prov.send('name'); await prov.send('mobile'); };
+  await prov.send('name'); await prov.send('mobile');
+  await prov.send('kiss'); await prov.send('sleep'); await prov.send('lowbatt'); };

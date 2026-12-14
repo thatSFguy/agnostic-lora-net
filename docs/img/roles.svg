@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 250" width="860" height="250" role="img" aria-labelledby="t d">
+<title id="t">Companions and repeaters</title>
+<desc id="d">A phone reaches a companion node over Bluetooth; companions and repeaters relay over LoRa; another companion hands packets to a computer over USB.</desc>
+<style>
+  .bg{fill:#ffffff} .t{fill:#191919} .s{fill:#666666} .rule{stroke:#c2c2c2} .grid{stroke:#e7e7e7}
+  .c1{fill:#257de0} .c2{fill:#f47230} .c3{fill:#00b894} .c4{fill:#f2a600}
+  .l1{stroke:#257de0} .l2{stroke:#f47230} .lm{stroke:#c2c2c2} .m1{fill:#257de0} .m2{fill:#f47230} .mm{fill:#c2c2c2}
+  .box{fill:#f9f9f9;stroke:#c2c2c2} .spare{fill:none;stroke:#c2c2c2;stroke-dasharray:3 3}
+  text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px} .h{font-size:16px;font-weight:600} .sm{font-size:12px} .b{font-weight:600}
+  .on{fill:#ffffff;font-size:12px;font-weight:600} .on4{fill:#0b0b0b;font-size:12px;font-weight:600}
+  @media (prefers-color-scheme: dark) {
+    .bg{fill:#191919} .t{fill:#efefef} .s{fill:#9c9c9c} .rule{stroke:#474747} .grid{stroke:#303030}
+    .c1{fill:#338ced} .c2{fill:#e76624} .c3{fill:#00a888} .c4{fill:#d28e05}
+    .l1{stroke:#338ced} .l2{stroke:#e76624} .lm{stroke:#474747} .m1{fill:#338ced} .m2{fill:#e76624} .mm{fill:#474747}
+    .box{fill:#232323;stroke:#474747} .spare{stroke:#474747} .on4{fill:#ffffff}
+  }
+</style>
+<rect class="bg" width="860" height="250" rx="8"/>
+<text x="24.0" y="34.0" class="t h" text-anchor="start">Companions carry the apps; repeaters only carry packets</text>
+<rect x="24" y="96" width="128" height="64" rx="6" class="box" stroke-width="1"/><text x="88.0" y="125.0" class="t b" text-anchor="middle">Phone</text><text x="88.0" y="143.0" class="s sm" text-anchor="middle">Sideband, web client</text>
+<line x1="152" y1="128" x2="226" y2="128" class="lm" stroke-width="2"/><text x="189.0" y="120.0" class="s sm" text-anchor="middle">Bluetooth</text>
+<rect x="226" y="96" width="114" height="64" rx="6" class="box" stroke-width="2"/><text x="283.0" y="125.0" class="t b" text-anchor="middle">Companion</text><text x="283.0" y="143.0" class="s sm" text-anchor="middle">BLE on</text>
+<line x1="340" y1="128" x2="390" y2="128" class="l1" stroke-width="2" stroke-dasharray="5 4"/><text x="365.0" y="120.0" class="s sm" text-anchor="middle">LoRa</text>
+<rect x="390" y="96" width="106" height="64" rx="6" class="box" stroke-width="2"/><text x="443.0" y="125.0" class="t b" text-anchor="middle">Repeater</text><text x="443.0" y="143.0" class="s sm" text-anchor="middle">solar, asleep</text>
+<line x1="496" y1="128" x2="546" y2="128" class="l1" stroke-width="2" stroke-dasharray="5 4"/><text x="521.0" y="120.0" class="s sm" text-anchor="middle">LoRa</text>
+<rect x="546" y="96" width="114" height="64" rx="6" class="box" stroke-width="2"/><text x="603.0" y="125.0" class="t b" text-anchor="middle">Companion</text><text x="603.0" y="143.0" class="s sm" text-anchor="middle">USB RNode</text>
+<line x1="660" y1="128" x2="710" y2="128" class="lm" stroke-width="2"/><text x="685.0" y="120.0" class="s sm" text-anchor="middle">USB</text>
+<rect x="710" y="96" width="126" height="64" rx="6" class="box" stroke-width="1"/><text x="773.0" y="125.0" class="t b" text-anchor="middle">Computer</text><text x="773.0" y="143.0" class="s sm" text-anchor="middle">rnsd, your app</text>
+<text x="24.0" y="196.0" class="s" text-anchor="start">The mesh nodes (heavy outline) never see inside a packet: Reticulum encrypts end to end, and the</text>
+<text x="24.0" y="214.0" class="s" text-anchor="start">mesh routes the opaque bytes. A companion looks like an RNode to its host; a repeater has no host</text>
+<text x="24.0" y="232.0" class="s" text-anchor="start">at all, sleeps between radio events, and is configured over LoRa with signed commands.</text>
+</svg>

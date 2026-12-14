@@ -6,7 +6,7 @@ mesh keeps running, and every connectivity-reducing command has an on-device aut
 See the **Control plane** section of the [top-level README](../README.md) for the wider design.
 
 It reads a tethered node's console stream into a **live global topology**, logs chattiness
-data to CSV, runs the **autonomous RF power optimiser**, serves a **web dashboard**, and —
+data to CSV, serves a **web dashboard**, and —
 with a controller key — signs and pushes control commands (POWER/CONFIRM/BLOCK/UNBLOCK)
 into the mesh. **No external deps (Go stdlib only)** — builds offline; Ed25519 signing is
 `crypto/ed25519`.
@@ -25,8 +25,7 @@ controller/
   internal/sign/      Ed25519 control codec — byte-exact mirror of lib/mesh/control.*
   internal/keystore/  controller key + monotonic replay counter (import browser / mint)
   internal/commander/ build POWER/BLOCK/… as the node's `ctrlsend <hex>` line
-  internal/policy/    autonomous RF power-optimisation loop + JSONL audit log
-  internal/httpd/     live read-only web dashboard (topology + decision feed)
+  internal/httpd/     live web dashboard (topology, map, manual signed commands, Configure/Flash)
   testdata/           a sample console log for replay (no hardware needed)
 ```
 
@@ -60,8 +59,8 @@ The key + replay counter persist under `-keydir` (default `state/`). Provision e
 once with the printed `ctrlkey <pubhex>`. Then type commands on stdin:
 
 ```
-power <id> <dbm>            # lower/raise a node's TX power (decreases auto-revert in 60s)
-confirm <id> <dbm>          # disarm the revert for a provisional power change
+power <id> <dbm>            # set a node's TX power (a decrease is provisional: reverts in 60s unless confirmed)
+confirm <id> <dbm>          # make a provisional power decrease permanent (same dBm)
 block <recip> <victim> [m]  # tell <recip> to drop its link to <victim> for [m] min (default 30)
 unblock <recip> <victim>    # clear that block
 pub                         # print the controller pubkey
@@ -71,55 +70,18 @@ Acks (`[ctrl] ack …`) come back through the normal console stream. The replay 
 seeded from wall-clock seconds, so it always clears a node's existing floor — even when
 reusing a key the browser already used.
 
-## Autonomous RF optimisation (watch it live)
+## Web dashboard
 
-`-optimize` runs the power loop: each cycle it computes every managed node's SNR margin
-(observed SNR − the SF floor) and step-limits its TX power toward a target band — trimming
-nodes heard too loudly (the "all nodes turned way down" fix, done *measured*), boosting
-marginal ones. **Dry-run by default**; add `-apply` to actually send.
-
-```bash
-# preview the reasoning with no hardware (final eval over a replay):
-go run ./cmd/agnctl -file testdata/session.log -optimize
-
-# live, dry-run — narrates decisions every cycle, sends nothing:
-go run ./cmd/agnctl -port /dev/ttyACM0 -optimize
-
-# live, acting — signs + sends, confirms decreases once it re-sees the node:
-go run ./cmd/agnctl -port /dev/ttyACM0 -optimize -apply
-```
-
-### Watch it in a browser
-
-Add `-http :8080` and open **http://localhost:8080** — a read-only live dashboard showing
-each node's power/margin and the streaming decision feed (the same records as `policy.jsonl`,
-colour-coded). Controls stay on the trusted CLI; the page only watches.
+Add `-http :8080` and open **http://localhost:8080** for the live topology, map, per-node
+controls (TX power **Set** / **Confirm**, block, BLE, node settings), the Retune tab,
+Configure/Flash tabs and the gateway console. Setting a lower power is provisional on the
+node and reverts after 60 s, so press **Confirm** (same dBm) once the node is still
+reachable; raising power needs no confirm. There is no automatic power tuning: power is
+set by hand.
 
 ```bash
-go run ./cmd/agnctl -port /dev/ttyACM0 -optimize -http :8080
+go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080
 ```
-
-Tuning: `-margin-low 6 -margin-high 12 -max-step 3 -policy-interval 15s`. Every
-observation → decision → command → ack is logged to a **JSONL audit trail**
-(`-policy-log policy.jsonl`) *and* narrated to the console, e.g.:
-
-```
-14:03:21  8EA09546  SF9 snr=9.0 margin=21.5 → Lower 22→19dBm (Δ-3) [SENT ctr=…] : margin above band …
-14:03:36  8EA09546  [confirm] still reachable after decrease — CONFIRMed 19dBm (ctr=…)
-```
-
-**Safety:** the controller owns each node's power (absolute POWER), step-limits every
-change, and only CONFIRMs a *decrease* after re-observing the node reachable — so a bad
-call (or the controller dying) self-heals via the on-device 60 s revert. *Scope
-(mesh-wide):* a node has one TX power, so it optimises against the **weakest outbound link
-the node must keep** — the neighbour that hears it worst — gathered from every link
-`node→X`. The tethered gateway's own links carry measured SNR; remote links arrive via round-robin
-`status <id>` telemetry polls. As of **fw 0.11.0** that telemetry carries per-neighbour
-SNR/RSSI (Phase 2), so remote links are measured too and can be **trimmed**, not just
-raised. A link still lacking RSSI (older fw, or a neighbour not yet RF-measured) falls back
-to link *quality*, inverted to an approximate SNR; that estimate saturates at high SNR, so a
-quality-only link can trigger a **raise** but never a **lower** — power is only trimmed on a
-measured SNR.
 
 Outputs: `capture.csv` (one row per console event; `airframe=1` marks real on-air
 frames — beacon TX/RX, forwards — visible with `trace on`) and an optional topology

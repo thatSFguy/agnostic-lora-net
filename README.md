@@ -16,156 +16,199 @@ MIT licensed.
 > fork it, and build on it** — and **new-board PRs are welcome _after you've tested them
 > on the hardware yourself_** (see [Contributing](#contributing)).
 
-An **app-agnostic LoRa mesh backbone** — a dumb, efficient transport that moves
-addressed packets between nodes the way the internet moves IP. Applications ride on
-top as **opaque payload** (a Reticulum app, a phone over BLE, anything); the backbone
-itself is never programmed per-app.
+A **LoRa mesh that looks like an RNode.** Plug a node into a computer or pair it with a
+phone, and Reticulum, Sideband or the Reticulum web client use it as an ordinary RNode.
+Behind that node, the mesh routes each packet hop by hop to the node that serves its
+destination, with acknowledgements and retries on every hop. The mesh carries the
+packets as opaque bytes and never sees inside them.
 
-The novelty (vs. Meshtastic/MeshCore/Reticulum): **link-quality-aware routing with
-independent per-direction paths** — asymmetric/one-way links are *used*, not discarded.
+What is different from Meshtastic, MeshCore and a plain RNode network: **routing by
+measured link quality, with an independent path for each direction.** A link that works
+well one way and badly the other is used in the good direction, not discarded.
+
+![A phone reaches a companion node over Bluetooth; companions and repeaters relay over LoRa; another companion hands packets to a computer over USB](docs/img/roles.svg)
 
 ## Quick start
 
-No toolchain needed — flashing and configuration run in the browser (Chrome/Edge;
-Web Serial + Web Bluetooth need a Chromium browser).
+No toolchain needed. Flashing and setup run in the browser (Chrome or Edge; Web Serial
+and Web Bluetooth need a Chromium browser).
 
 **1. Get boards.** Two or more of: RAK4631 · Seeed XIAO nRF52840 + Wio-SX1262 ·
 Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · XIAO ESP32-S3 + Wio-SX1262 ·
-Heltec V4. The RAK and XIAO nRF52 are the bench-proven reference pair, and a
-Pro Micro runs as a permanently-deployed mast-top repeater; the T1000-E and
-Heltec V4 build clean but have had less hardware time.
+Heltec V4. The RAK, the XIAO nRF52 and the Pro Micro have the most bench time. The
+T1000-E and the ESP32-S3 boards build clean but have had little hardware time, and the
+ESP32-S3 boards have no Bluetooth yet.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>** → *Flash*.
 Pick your board and follow the two steps: ① connect the serial port (the page
-reboots the board into its bootloader), ② pick the re-enumerated bootloader port
+reboots the board into its bootloader), ② pick the bootloader port that appears
 and flash. ESP32-S3 boards flash on the same page via ESP Web Tools. (UF2
 drag-and-drop is the fallback for nRF52.) Flash **every node with the same
-version** — the wire format is still alpha and changes between releases.
+version**: the wire format is still alpha and changes between releases.
 
-**3. Provision (same page).** After flashing, *Provision & configure* connects to
-the node over Web Serial: set a node name, and if a phone/browser will attach to
-this node — e.g. to run the **[Reticulum web
-client](https://thatsfguy.github.io/reticulum-webclient/)** for messaging (step
-5) — enable BLE and set its pairing PIN. Node identity is automatic — each
-node generates its own keypair on first boot; there is nothing to pre-share.
-The radio defaults are baked in (**906.625 MHz / BW62.5 / SF7** — US 915 band), so
-freshly flashed boards land on the same channel; retune here if your region needs it.
+**3. Set the node up (same page).** *Provision & configure* talks to the node over USB.
+Decide what the node is:
 
-**4. Power up — that's the mesh.** Nodes discover each other by beacon, measure
-per-direction link quality, and route automatically. Verify from the provision
-page's console: `status` lists neighbours with live RSSI/SNR.
+| | Companion | Repeater |
+|---|---|---|
+| What it does | a phone or computer attaches to it | relays only, usually on solar |
+| Reticulum (RNode mode) | **on** | off |
+| Bluetooth | on for a phone, with its pairing PIN | off |
+| Sleep | off | **on** |
+| Low-battery cut-off | not needed | set, after calibrating the battery |
+| Controller key | optional | **set it**, or you cannot change the node later without a cable |
+
+Each node makes its own keypair on first boot, so there is nothing to pre-share. The
+radio defaults are built in (**906.625 MHz, 62.5 kHz, SF7**, US 915 band), so freshly
+flashed boards land on the same channel. Retune on the same page if your region needs it.
+
+**4. Power up.** Nodes find each other by beacon, measure link quality in each
+direction, and route automatically. Check from the page's console: `status` lists
+neighbours with live RSSI and SNR.
 
 **5. Use it.**
-- **Encrypted messaging** — open the companion
-  **[Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/)**,
-  connect to a node over Web Bluetooth (pair with the PIN from step 3), and you
-  have end-to-end encrypted LXMF chat with cryptographic delivery proofs across
-  the mesh — including images/files. One browser tab per node.
-- **Quick sanity check** — [`web/chat-demo.html`](web/chat-demo.html) is a
-  clear-text BLE chat for confirming the path works (test tool, not a messenger).
-- **Live map & autonomous RF optimisation (optional)** — tether the [`agnctl`
-  controller](#control-plane--the-agnctl-tier-1-controller) to any node over USB
-  and it builds a live topology dashboard (map, per-direction link quality,
-  telemetry, decision feed) and **closed-loop tunes every node's TX power
-  mesh-wide** — each node held at the minimum power that keeps its weakest
-  needed link healthy, signed commands, on-device auto-revert if the controller
-  disappears:
+- **Messages from a browser.** Open the
+  **[Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/)**, connect
+  over Bluetooth to a companion (it advertises as `RNode xxxx`; pair with the PIN from
+  step 3), and you have end-to-end encrypted LXMF messages, images and files across
+  the mesh. This is the quickest end-to-end test.
+- **Sideband or another Reticulum app on a phone.** Pair with the companion, then pick
+  it as a Bluetooth RNode.
+- **A computer.** Plug a companion in and add a stock `RNodeInterface` on its serial
+  port to your Reticulum config. No extra software to install. See
+  [`docs/tcp-bridge.md`](docs/tcp-bridge.md).
+- **A map and remote settings (optional).** The
+  [`agnctl` controller](#control-plane--the-agnctl-controller) tethers to any node over
+  USB and serves a dashboard with a live map, link quality, telemetry and signed remote
+  settings:
   ```bash
-  cd controller && go run ./cmd/agnctl -port /dev/ttyACM0 -optimize -apply -http :8080
+  cd controller && go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080
   ```
-- **Your own app** — the node's tunnel/TCP/KISS bridges carry any payload; start
-  at [`docs/tcp-bridge.md`](docs/tcp-bridge.md).
+- **Your own app, without Reticulum.** The node's tunnel protocol carries any payload;
+  start at [`docs/tcp-bridge.md`](docs/tcp-bridge.md).
 
-Deeper bring-up notes (per-board quirks, USB/WSL, troubleshooting):
+Per-board notes, USB under WSL and troubleshooting:
 [`docs/hardware-bringup.md`](docs/hardware-bringup.md).
+
+## How it works
+
+### Routing
+
+![Four nodes. Every link has a quality figure for each direction. Traffic from A to D goes through B; the return goes through C because B receives D poorly](docs/img/routing.svg)
+
+Every node measures how well it hears each neighbour and learns from the neighbour's
+beacons how well it is heard. Those two figures are kept apart. Routes are distance
+vector (Babel style), computed for each direction on its own, so the way out and the
+way back may use different relays. Beacons are signed, and a node id is the hash of the
+node's public key, so a node cannot claim another's address.
+
+### Frames
+
+![Byte layout of three frame types, drawn to scale against the 255-byte limit](docs/img/frames.svg)
+
+A LoRa frame is at most 255 bytes. A packet that fits goes in one frame. A larger one
+is cut into fragments of 168 bytes, reassembled and checked at the far end. A node
+accepts host packets of up to 512 bytes, which covers Reticulum's 500, and can hold ten
+of them at once, enough for a full Reticulum transfer window.
+
+### Reliability
+
+![Timeline of a 500-byte packet sent as three fragments, with and without per-fragment acknowledgements](docs/img/burst.svg)
+
+Each hop acknowledges what it receives and the sender retries what is not acknowledged.
+To a direct neighbour, the fragments of one packet go out as a burst with a single
+acknowledgement. The receiver asks again for any fragment that is missing, and confirms
+the whole packet when it is complete. Before a node starts a new exchange it listens,
+then waits a short random time, so two nodes that both have something to send rarely
+start together.
+
+### Measured
+
+At the default radio settings (62.5 kHz, SF7), on the bench, nodes a few metres apart:
+
+| What | Result |
+|---|---|
+| 380-byte Reticulum echo, there and back, one hop | 5.5 to 6.4 s |
+| 2 kB Reticulum resource, one hop | 20 to 22 s |
+| 2 kB resource through one relay | 47 to 48 s |
+| 20 kB image from a phone over Bluetooth, one hop | 168 s (about 120 bytes a second), no parts re-requested |
+| Short LXMF message from a phone, delivered and confirmed | 8 to 12 s |
+
+These settings favour range over speed. A wider bandwidth is faster and reaches less far.
 
 ## Why not just Meshtastic / MeshCore?
 
-Same radios, same physics — different class of network. All numbers below are
-**measured on real hardware**, not projected:
+Same radios, same physics, different job. Meshtastic and MeshCore are complete
+messengers. This is a transport for Reticulum, which brings the encryption, the
+addressing and the apps.
 
 | | Meshtastic / MeshCore | **agnostic-LoRa-Net** |
 |---|---|---|
-| Encryption | AES channel keys; public-key DMs | **end-to-end Reticulum crypto** — opaque to the transport; the backbone never sees plaintext |
-| Delivery confirmation | optional, non-cryptographic ACK | **cryptographic delivery proof** from the recipient's key |
-| Large payloads | short messages; no file transfer | **images / files**: 14 KB delivered loss-free (SAR + 4-deep queue + transfer-complete ACK; ~210 B/s at SF7) |
-| Routing | managed flooding — every node rebroadcasts (tolerates asymmetric links, but no link-quality routing) | **link-quality distance-vector**, independent per-direction paths (q_rx / q_tx) |
-| Channel access | carrier-sense + randomized backoff | **CSMA via hardware CAD** (listen-before-talk) + jittered recovery timers — zero fragment loss across a 53-chunk transfer under load |
-| Reliability stack | flood + optional ACK/retry | per-hop ARQ **+** end-to-end NACK repair **+** dedup |
-| Addressing | device-derived node ids (+ public keys) | **self-certifying identity**: 16 B node id = `blake2b(node's Ed25519 pubkey)`, signed announces prove the id↔key binding; register/resolve directory, mobility-ready |
-| PHY management | app/config setting | **runtime-retunable** (freq/BW/SF/CR/power, staged+persisted) with a documented network retune safety protocol |
-| Overhead | configurable broadcast intervals | **beacon period auto-scales with SF** (~constant 0.3 % duty; configurable `net beacon`) |
-| Telemetry | built-in device telemetry; no per-neighbour link metrics | battery %, **per-neighbour RSSI/SNR + SNR margin**, neighbour tables — free in beacons + on-demand status; mapped live |
-| RF power | fixed / manual | **autonomous closed-loop optimiser** (Tier-1 controller): signed, mesh-wide, tunes each node against its weakest link; mobility-aware (raise fast / trim slow); self-heals via on-device auto-revert |
-| Management UI | phone app | **one zero-install control plane** (`agnctl` dashboard): live map + decision feed + node config + in-browser firmware flashing, all over Web Serial / Web Bluetooth |
+| Encryption | AES channel keys; public-key DMs | **Reticulum end to end**; the mesh only sees opaque bytes |
+| Delivery confirmation | optional, non-cryptographic ACK | **cryptographic delivery proof** from the recipient (Reticulum) |
+| Large payloads | short messages; no file transfer | **images and files** as Reticulum resources (20 kB image measured above) |
+| Routing | managed flooding: every node rebroadcasts | **distance vector on measured link quality**, a separate path per direction |
+| Channel access | carrier sense + random backoff | listen before talk (hardware CAD) + a random contention window |
+| Reliability | flood + optional ACK/retry | per-hop ACK and retry, end-to-end repair of missing fragments, duplicate suppression |
+| Addressing | device-derived node ids (+ public keys) | **self-certifying**: 16-byte node id = `blake2b(Ed25519 public key)`, signed announces |
+| Hosts | its own phone app | **anything that speaks RNode**: Reticulum, Sideband, the web client |
+| Remote management | admin channel / app | **Ed25519-signed commands over LoRa**: name, beacon period, sleep, low-battery cut-off, TX power, retune, reboot, key rotation |
+| Telemetry | built-in device telemetry | battery, per-neighbour RSSI/SNR and quality, neighbour tables; shown on a live map |
 
-The honest trade: our short texts are ~4× bigger on air than Meshtastic's
-(~200 B vs ~50 B) — that's the cost of end-to-end encryption and proofs, not of
-the mesh. At equal SF, texts deliver in ~1 s and prove in ~2 s.
+The honest trade: a short text is about four times larger on air than Meshtastic's
+(about 200 bytes against 50). That is the cost of Reticulum's end-to-end encryption and
+proofs, not of the mesh.
 
-## Status — proven on real hardware
+## Status
 
-Validated end-to-end on 2× RAK4631 + a Seeed XIAO nRF52840 (Wio-SX1262), all SX1262;
-a Pro Micro nRF52840 + SX1262 is field-deployed as an unattended mast-top repeater
-(fw v0.18.0, hardware-watchdog-supervised, no BLE client):
+Bench-validated on RAK4631, XIAO nRF52840 + Wio-SX1262 and Pro Micro nRF52840 + SX1262
+boards. One Pro Micro has run as an unattended mast-top repeater since v0.18.0.
 
 | Capability | Where |
 |---|---|
-| Non-blocking SX1262 transport (never blocks `loop()`) | `radio_hal.*` |
-| Neighbour discovery + **per-direction** link quality (q_rx / q_tx) | `lib/mesh` |
-| Distance-vector routing, announces piggybacked on beacons | `router.*`, `announce_codec.*` |
-| Directed link-layer unicast (negotiated 1-byte aliases) | `neighbor_table.*` |
-| **Multi-hop forwarding** (deliver / forward / drop) | `forwarder.*` |
-| Hop-by-hop **ARQ** (ACK + retry) over a non-blocking TX queue | `link_arq.*` |
-| **Reliable file transfer** (SAR fragment/reassembly + CRC + NACK) | `sar.*` |
-| Runtime **link blocking** (the Tier-1 "block a bad link" control hook) | `router.block()` |
-| **Reticulum** running over the mesh (announce + proven echo) | `reticulum/`, `scripts/rns_*` |
-| **BLE + LoRa coexistence (Req 1)** + phone-app ⇄ BLE ⇄ mesh ⇄ BLE ⇄ phone-app | `-DAGN_BLE`, `web/chat-demo.html` |
-| **Signed control plane** — Ed25519 POWER/CONFIRM/BLOCK/UNBLOCK, replay-countered, auto-revert rails | `lib/mesh/control.*`, `controller/internal/sign` |
-| **Autonomous RF optimiser** — mesh-wide, weakest-link, mobility-aware (Tier-1 controller) | `controller/internal/policy` |
-| **Consolidated web control plane** — live map · decision feed · node Configure · in-browser Flash | `controller/` (`agnctl`, served at `:8080`) |
+| Non-blocking SX1262 / LR1110 transport | `radio_hal.*` |
+| Neighbour discovery, link quality per direction | `lib/mesh` |
+| Distance-vector routing, announces carried on signed beacons | `router.*`, `announce_codec.*` |
+| Multi-hop forwarding with per-hop ACK and retry | `forwarder.*`, `link_arq.*` |
+| Fragmentation and reassembly with repair | `sar.*`, `sar_out.*` |
+| **RNode on USB and Bluetooth**, Reticulum packets routed by destination (`kiss auto`) | `lib/mesh/kiss.h`, `rnode.h`, `rns_*` |
+| Bluetooth and LoRa at the same time, PIN-paired | `-DAGN_BLE` |
+| **Signed control**: POWER, CONFIRM, BLOCK, UNBLOCK, BLE, RETUNE, SET, with a replay counter | `lib/mesh/control.*`, `controller/internal/sign` |
+| **Repeater power**: processor sleep between radio events, low-battery cut-off, hardware watchdog | `src/main.cpp`, [`docs/idle-power.md`](docs/idle-power.md) |
+| Web dashboard: map, telemetry, node settings, configure, flash | `controller/` (`agnctl`) |
 
-The routing/codec/relay/alias/ARQ/SAR logic is **portable C++ in `lib/mesh`**, host
-unit-tested (**93 cases, `pio test -e native`**) and cross-compiled unchanged onto the
-nRF52. The Tier-1 controller is **Go** (`controller/`, stdlib-only), with its own host
-tests (`go test ./...`). Current firmware: **v0.18.0**.
+The routing, codec, relay, ARQ and fragmentation logic is **portable C++ in `lib/mesh`**
+with no Arduino dependency. It is unit-tested on the host (**179 cases,
+`pio test -e native`**), fuzzed in CI (`fuzz/`), and compiled unchanged for the boards.
+Flash and RAM use are held to a budget per board ([`docs/size-budget.md`](docs/size-budget.md)).
+The controller is **Go** (`controller/`, standard library only) with its own tests.
 
-> **BLE note:** the original plan assumed BLE+LoRa coexistence required forking
-> MeshCore (because every hand-rolled attempt had failed). On this firmware it **works
-> without the fork** — the failures were from *blocking* radio code, and ours is
-> rigorously non-blocking. The MeshCore fork is no longer on the critical path.
+Not yet done or not yet measured: sleep current on a real battery, a long soak of a
+sleeping repeater, firmware update over LoRa, a per-host airtime budget.
 
 ## Layout
 
 ```
-platformio.ini            envs: wiscore_rak4631 · xiao_nrf52 · promicro · tracker_t1000_e · heltec_v4 · compile_check · native
-boards/ · variants/       project-local board defs + vendored pin-map variants (RAK / XIAO / Pro Micro / T1000-E / Heltec V4)
-include/board_config.h    per-board SX1262/LR1110 wiring + network-wide PHY (906.625 MHz, BW62.5, SF7, 22 dBm, sync 0x4D)
-include/fs_compat.h       persistence shim: Adafruit LittleFS (nRF52) / core LittleFS (ESP32)
+platformio.ini            envs: wiscore_rak4631 · xiao_nrf52 · promicro · tracker_t1000_e · heltec_v4 · xiao_esp32s3 · native
+boards/ · variants/       board definitions and vendored pin maps
+include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
-radio_hal.*               non-blocking SX1262/LR1110 transport (default SPI, per-board TCXO/RXEN/FEM)
-lib/mesh/                 PORTABLE core (no Arduino — builds for nRF52 + host):
-    link_metric · neighbor_table · routing_table · router      link quality + per-direction DV
-    announce_codec · forwarder · link_arq · sar                wire codec · relay · ARQ · file transfer
-src/main.cpp              firmware: prober + routing + forwarding + ARQ + SAR + console + tunnel + BLE + signed control + mobile flag
-lib/mesh/control.*        Ed25519 signed-control codec (POWER/CONFIRM/BLOCK/UNBLOCK), shared with the controller
-lib/mesh/telemetry.*      battery + status query/reply codec (per-neighbour q/RSSI/SNR + mobile flag, fw 0.11.0)
-controller/               Tier-1 controller (Go, stdlib-only): `agnctl` — console ingest → live topology,
-                          airtime capture, signed control, autonomous power optimiser, served web dashboard
-test/test_*/              host unit tests (Unity): mesh · codec · forward · alias · arq · sar · control · telemetry · …
-docs/hardware-bringup.md  flashing + bring-up runbook
-docs/tcp-bridge.md        app-integration guide: TCP bridge + tunnel protocol (distributable)
-controller/README.md      Tier-1 controller: flags, margins, step, cadence, key custody
-reticulum/interfaces/AgnosticLoraInterface.py   Reticulum custom interface (tunnels RNS over the mesh)
-scripts/                  host harnesses: sar_test · sar_multihop · tunnel_test · rns_echo · rns_demo
-web/chat-demo.html        Web Bluetooth clear-text chat demo: phone/laptop ⇄ BLE ⇄ mesh
-web/flash.html            Web Serial/BT commissioning hub: flash + provision & configure
-                          (controller key · BLE PIN · radio · battery · mobility · console)
-web/map.html              live mesh map (Leaflet): nodes on real geography, per-direction link
-                          quality/asymmetry/SNR margin, battery badges, gateway console
-docs/INTEGRATING-AGNOSTIC-LORA-NET.md  third-party integration guide
-docs/remote-config.md     remote node config + the network-wide retune safety protocol (Tier-1)
-docs/identity-vs-locator.md  design boundary: mesh routes on node-id locators, apps address on identity hashes
+radio_hal.*               non-blocking SX1262 / LR1110 transport
+lib/mesh/                 PORTABLE core (no Arduino; builds for the boards and the host):
+    link_metric · neighbor_table · routing_table · router      link quality, per-direction routing
+    announce_codec · forwarder · link_arq · sar · sar_out      wire codec, relay, ARQ, fragments
+    kiss · rnode · rns_edge · rns_fanout · rns_replay          RNode host protocol, Reticulum edge
+    control · telemetry                                        signed commands, battery and status
+src/main.cpp              firmware: routing, forwarding, console, tunnel, RNode, BLE, signed control, power
+controller/               `agnctl` (Go): console ingest, live topology, signed control, web dashboard
+hostlib/                  aln_session: an encrypted session layer for custom (non-Reticulum) apps
+test/test_*/              host unit tests (Unity)
+fuzz/                     fuzz targets for the wire parsers
+scripts/                  host tools: tcp_bridge · rns_echo · rns_link · size_report · gen_readme_figures
+web/flash.html            browser flasher and setup page (served from GitHub Pages)
+web/map.html              standalone mesh map
+docs/                     hardware-bringup · tcp-bridge · remote-config · idle-power · size-budget ·
+                          identity-vs-locator · rnode-dropin-proposal (design notes and backlog)
 ```
 
 ## Build & test
@@ -173,193 +216,131 @@ docs/identity-vs-locator.md  design boundary: mesh routes on node-id locators, a
 PlatformIO (`nordicnrf52` + Adafruit nRF52 core + RadioLib 7.x; host `g++` for tests):
 
 ```bash
-pio test -e native               # 93 host unit tests for lib/mesh (no hardware)
-pio run  -e wiscore_rak4631      # RAK4631 mesh firmware (BLE compiled in, off by default)
-pio run  -e xiao_nrf52           # Seeed XIAO nRF52840 + Wio-SX1262 (SoftDevice s140 v7)
+pio test -e native               # 179 host unit tests for lib/mesh (no hardware)
+pio run  -e wiscore_rak4631      # RAK4631
+pio run  -e xiao_nrf52           # Seeed XIAO nRF52840 + Wio-SX1262
 pio run  -e promicro             # Pro Micro nRF52840 + SX1262
 pio run  -e tracker_t1000_e      # Seeed SenseCAP T1000-E (nRF52840 + Semtech LR1110)
 pio run  -e xiao_esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
 pio run  -e heltec_v4            # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
-pio run  -e compile_check        # host compile-verify on a stock Feather nRF52840
 ```
 
-Most boards carry an SX1262, so one firmware covers them; the **T1000-E** carries a
-Semtech **LR1110** instead (the radio HAL selects RadioLib's LR1110 class via
-`AGN_RADIO_LR1110`, the only chip-specific seam — RF-switch setup). Per-board pins, TCXO
-voltage, RXEN/FEM RF-switch and power-enable live in `include/board_config.h` (values
-from MeshCore / Meshtastic). The radio sits on the default `SPI` remapped to the LoRa
-pins (`SPI.setPins` on nRF52, `SPI.begin(sck,miso,mosi,ss)` on ESP32) with a
-crystal-mode fallback — matching MeshCore's working RAK4631 init.
+Most boards carry an SX1262, so one firmware covers them. The **T1000-E** carries a
+Semtech **LR1110** (the radio HAL selects RadioLib's LR1110 class with
+`AGN_RADIO_LR1110`). Per-board pins, TCXO voltage, RF switch and power enable live in
+`include/board_config.h`.
 
-The **ESP32-S3 targets** (Heltec V4, XIAO ESP32-S3) have no SoftDevice (BLE is left out
-for now — console over USB serial), persistence on the ESP32 LittleFS
-(`include/fs_compat.h`), and the node ID folded from the eFuse MAC. The Heltec's SX1262
-sits behind a GC1109/KCT8103L front-end module driven in lockstep with TX/RX; **that
-FEM/VEXT control is board-revision-specific — verify on first flash** (see the note in
-`include/board_config.h`). ESP32-S3 boards flash over USB serial — **in-browser from the
-web hub via ESP Web Tools**, or with `esptool` / `pio run -e <env> -t upload` — not the
-nRF52 UF2/DFU path.
+The **ESP32-S3 targets** (Heltec V4, XIAO ESP32-S3) have no Bluetooth yet (console over
+USB serial) and keep their settings on the ESP32 LittleFS. The Heltec's SX1262 sits
+behind a front-end module whose control lines differ between board revisions: **check it
+on first flash** (see the note in `include/board_config.h`).
 
-**Flashing + bring-up: [`docs/hardware-bringup.md`](docs/hardware-bringup.md).** Node
-IDs auto-derive from each chip's FICR (nRF52) or eFuse MAC (ESP32), so boards differ
-without configuration.
+**Flashing and bring-up: [`docs/hardware-bringup.md`](docs/hardware-bringup.md).**
 
-## The stack
+## Reticulum: the node is an RNode
 
-- **Routing** — each node measures `q ∈ [0,1]` per direction from RSSI/SNR, runs
-  Babel-style distance-vector, and forwards toward `next_hop()`. Forward and return
-  paths are computed independently, so asymmetric links are first-class.
-- **Reliability** — every directed hop requests a 1-byte-sequenced ACK and retransmits
-  (`link_arq`); all TX paths share a non-blocking outbound queue so beacons, forwards,
-  ACKs and retransmits never collide mid-air.
-- **App transport (SAR)** — payloads larger than one frame are fragmented, reassembled
-  and CRC-verified; a missing-fragment NACK recovers end-to-end loss. Proven by
-  transferring a real image byte-perfect over 1 and 2 hops (`scripts/sar_*`).
-- **Runtime console** (USB serial / BLE): `send`/`block`/`unblock`/`info`/`sbegin`+`xfer`+
-  `dump`/`tunnel`/`rf`/`ble`. `block` and `rf` (live radio retune: freq/BW/SF/CR/power/
-  sync, staged + `rf apply`, persisted) are the local stand-ins for the Tier-1
-  controller's signed control commands — see [`docs/remote-config.md`](docs/remote-config.md).
+`kiss auto` (saved on the node; the setup page calls it *Reticulum (RNode mode)*) makes
+the node answer the RNode host protocol on USB and on Bluetooth.
 
-## Control plane — the `agnctl` Tier-1 controller
+- **USB.** Reticulum's stock `RNodeInterface` opens the serial port. The radio settings
+  in the Reticulum config are accepted and echoed but not applied: the mesh keeps its
+  own.
+- **Bluetooth.** The node advertises as `RNode xxxx`. The Nordic UART service requires
+  an encrypted, PIN-paired link. One host is served at a time: a Bluetooth host that
+  has connected takes delivery in place of USB.
+- **Routing.** The node reads the destination from each Reticulum packet. It learns
+  which mesh node serves which destination from the announces that pass through,
+  sends announces to every node, and sends everything else to the one node that needs
+  it. `rns` on the console shows what it has learned.
+- **Console.** In RNode mode the USB port does not speak text. The setup page pauses
+  RNode mode to talk to the node; a restart resumes it.
 
-`controller/` is the **Tier-1 controller** (Go, stdlib-only — builds offline; `crypto/ed25519`
-for signing). It tethers to one node over USB, reads the console stream into a **live global
-topology**, and — with a controller key — signs and pushes control commands into the mesh. It
-stays **optional**: kill it and the Tier-0 mesh keeps running, and every connectivity-reducing
-command has an on-device auto-revert, so a controller crash self-heals.
+Design notes, what was measured and the open items:
+[`docs/rnode-dropin-proposal.md`](docs/rnode-dropin-proposal.md).
+
+## Repeaters
+
+A repeater has no host and is meant to be left alone on a mast.
+
+- **Sleep** (`sleep on`). The processor sleeps between radio events while the radio
+  keeps listening. Relay timing was unchanged on the bench; the current saved has not
+  been measured yet. See [`docs/idle-power.md`](docs/idle-power.md).
+- **Low-battery cut-off** (`lowbatt <cut mV> [<resume mV>]`). Below the cut level the
+  node turns its radio and Bluetooth off and only checks the battery once a minute. At
+  the resume level it restarts. It needs `batt cal` first, and stays inactive without it.
+- **Watchdog.** On nRF52 boards a hardware watchdog restarts a node that hangs.
+- **Remote settings.** With a controller key on the node, signed `SET` commands change
+  its name, beacon period, mobile flag, sleep, cut-off and controller key over LoRa, and
+  can restart it. See [`docs/remote-config.md`](docs/remote-config.md).
+- **Flash wear.** Settings are written only when they change. The one routine write is
+  the replay counter, once for each signed command the node accepts.
+
+There is no firmware update over LoRa yet. Until there is, a repeater needs a cable to
+update, and all nodes must run the same version.
+
+## Control plane — the `agnctl` controller
+
+`controller/` is an optional controller in Go (standard library only). It tethers to
+one node over USB, reads the console stream into a live picture of the whole mesh, and,
+with a controller key, signs commands and sends them into the mesh. Stop it and the
+mesh keeps running.
 
 ```bash
 cd controller
-go run ./cmd/agnctl -port /dev/ttyACM0 -optimize -apply -http :8080   # live: optimise + serve dashboard
-go run ./cmd/agnctl -file testdata/session.log -optimize -http :8080  # replay a log, no hardware
+go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080        # live, with the dashboard
+go run ./cmd/agnctl -file testdata/session.log -http :8080  # replay a log, no hardware
 ```
 
-- **Autonomous RF power optimisation (mesh-wide).** A node transmits at one power, so the binding
-  constraint is the **weakest outbound link it must keep** — the optimiser tunes each node against
-  that, not just its link to the gateway. The tethered gateway's own links carry measured SNR;
-  remote links arrive as routed **telemetry** (`status <id>`), which since **fw 0.11.0** carries
-  per-neighbour SNR/RSSI so remote links are measured too (older/quality-only links can be raised
-  but never trimmed — a quality estimate saturates). Every change is step-limited; a *decrease*
-  applies provisionally and the controller only **CONFIRM**s it after re-observing the node, else
-  the node's 60 s dead-man revert restores it.
-- **Mobile vs fixed nodes.** A node self-reports mobility (`mobile on|off`, persisted, surfaced in
-  telemetry). **Fixed** nodes get optimised straight down to a target margin; **mobile** nodes get
-  a higher **reserve band** and an **asymmetric** loop — raise fast when the link weakens, trim
-  slowly and only after the margin stays strong — a slow analogue of cellular closed-loop power
-  control suited to the mesh's ~15 s feedback. (🚗 = mobile, 📍 = fixed in the UI.)
-- **Signed control** (`lib/mesh/control` ↔ `controller/internal/sign`, byte-identical, gold-tested):
-  POWER / CONFIRM / BLOCK / UNBLOCK / BLE / RETUNE, Ed25519-signed with a monotonic replay counter;
-  flooded to the target and ACKed back through the mesh. Remote PHY retune is driven from the
-  controller dashboard's Retune tab. ROUTE override is still TODO.
-- **Resilient + self-contained.** The serial link auto-reconnects across node reboots/USB
-  re-enumeration (the dashboard stays up through gateway blips). The controller also **serves the
-  firmware** it flashes (`/fw/`, default `-fwdir ../web/fw`) — so it works fully offline, no
-  external release fetch needed.
+- **Signed control** (`lib/mesh/control` and `controller/internal/sign`, byte-identical
+  and tested against shared vectors): POWER, CONFIRM, BLOCK, UNBLOCK, BLE, RETUNE and
+  SET, signed with Ed25519 and a replay counter, flooded to the target and acknowledged
+  back through the mesh.
+- **TX power by hand.** Set a node's power from its dashboard card. A decrease is
+  provisional: the node goes back to its old power after 60 s unless it receives a
+  CONFIRM, so a setting that cuts the node off undoes itself. A power set this way is not saved:
+  the node returns to its own configured power after a restart, or after 6 h without
+  hearing from the controller. For a permanent change use `rf` on the node's console.
+- **Dashboard** (`-http :8080`): nodes with power, battery and firmware; a map with link
+  quality per direction; node settings; a retune tab; and the same configure and flash
+  pages as the web hub. `localhost` is a secure context, so Web Serial and Web Bluetooth
+  work.
 
-**The dashboard** (`-http :8080`, one consolidated single-page app — `localhost` is a secure
-context, so Web Serial / Web Bluetooth work):
+There used to be an automatic TX-power optimiser here. It was removed: the saving was
+small next to the receive current, it needed a controller running all the time, and it
+traded away link margin on nodes nobody was watching.
 
-- **Dashboard** — per-node power/margin/battery/**firmware**, decision feed, gateway console, fixed/mobile.
-- **Map** — per-direction link quality (colour + width + value labels), direction arrows, asymmetry
-  badges, the optimiser's decision under each node, neighbour count, battery, 🚗/📍 — click a node to
-  focus its links and see *why* the optimiser chose a power.
-- **Configure** — connect a locally-attached node over Web Serial/BLE: radio PHY (with retune
-  warning), battery calibration, BLE pairing/PIN, the mobile flag, raw console. (A port of
-  `web/manage.html` into the control plane.)
-- **Flash** — in-browser nRF52 serial DFU: pick a board, ① reboot to bootloader, ② select the
-  re-enumerated bootloader port & flash, with a UF2 fallback. (A port of the standalone hub.)
+See [`controller/README.md`](controller/README.md) for flags and key custody.
 
-See [`controller/README.md`](controller/README.md) for flags (margins, step, cadence, key custody) and scope.
+## Web pages
 
-## Reticulum over the mesh
-
-The backbone is a transparent **Reticulum interface** — RNS packets ride as opaque
-payload; *our* routing carries them. (Not RNode emulation, which would bypass our
-routing.) The node's `tunnel` mode turns USB serial into a binary HDLC pipe carrying
-`[node-id][payload]`; `reticulum/interfaces/AgnosticLoraInterface.py` plugs that into
-RNS. `scripts/rns_demo.py` runs two isolated RNS instances (no LAN path) bound to two
-RAKs and round-trips a cryptographically-proven echo **over the mesh**.
-
-**Building your own app (phone or otherwise)?** See
-[`docs/tcp-bridge.md`](docs/tcp-bridge.md) — a distributable guide to the TCP bridge and
-the tunnel wire protocol, for both Reticulum apps and custom apps in any language.
-
-## BLE (Req 1)
-
-Every board build includes a SoftDevice BLE Nordic UART Service alongside the mesh
-(`-DAGN_BLE` is on for all envs). It's **off by default** and the SoftDevice is enabled
-*lazily* on the first `ble on`, so a node that never uses BLE pays no runtime/power cost.
-BLE frames are tunnelled into the mesh and deliveries come back out over BLE, so the full
-path is **app → BLE → node → LoRa → node → BLE → app** — proven on hardware with two RAKs
-(`web/chat-demo.html`, a Web Bluetooth chat). The BLE links stay up through LoRa traffic; that's
-Req 1.
-
-**Pairing is PIN-secured.** The UART requires `SECMODE_ENC_WITH_MITM`, BLE is off by
-default, and a 6-digit pairing PIN is set per node. Management is **out-of-band over USB**
-(you can't configure BLE security over BLE itself) via `web/flash.html`'s Provision &
-configure step (Web Serial): **Connect → Enable BLE → read the PIN → pair your phone with
-it.** Console equivalents:
-`ble on|off`, `blepin [random|<6 digits>]`. The PIN is shown **on demand only**
-(never in periodic output).
-
-## Standalone web apps (zero install, no controller needed)
-
-When a controller is running, flashing/config/map all live in the **`agnctl` dashboard**
-(above) — that's the primary path. The standalone single-file web apps remain for
-**offline / no-controller** use (e.g. bench-flashing before a controller exists). Web Serial /
-Web Bluetooth need a secure context — `localhost` and HTTPS both qualify.
-
-The hub is also published to **GitHub Pages** at
-<https://thatsfguy.github.io/agnostic-lora-net/> (CI stages the latest firmware into `./fw/`
-same-origin, so the in-browser flasher works straight from the hosted page). To run it
-locally instead:
+Published at <https://thatsfguy.github.io/agnostic-lora-net/> (CI stages the latest
+firmware next to the pages, so the flasher works from the hosted page). To run them
+locally:
 
 ```bash
 bash scripts/refresh_web_fw.sh     # build firmware for all boards into web/fw/
 python3 -m http.server 8000        # then open http://localhost:8000/web/
 ```
 
-- **`web/index.html`** — landing page: a simple menu that routes to the apps below (served at
-  the GitHub Pages site root).
-- **`web/flash.html`** — commissioning hub: **flash** a board (nRF52 boards via in-browser serial
-  DFU — `web/nrf-dfu.js`, a byte-faithful port of adafruit-nrfutil, with UF2 fallback; ESP32-S3
-  boards — XIAO ESP32-S3, Heltec V4 — via **ESP Web Tools**), then **provision & configure** it on
-  one connected page — controller key, BLE PIN, node name, radio PHY (with retune warning), battery
-  calibration, mobility, and a raw console. ("Skip — already flashed, just configure" jumps straight
-  to that page for an existing node.) The firmware source defaults to the local `./fw/`; the GitHub
-  release URL is an optional fallback.
-- **`web/manage.html`** — the standalone node manager was folded into `flash.html`'s
-  Provision & configure step; this file now just redirects there.
-- **`web/map.html`** — gateway-centric mesh map (Leaflet, real geography): per-direction link
-  quality/asymmetry/SNR-margin, battery badges, gateway console.
-- **`web/chat-demo.html`** — Web Bluetooth **clear-text chat demo**: flash a couple of nodes,
-  connect a browser tab to each over BLE, and message across the mesh to confirm it works
-  (unencrypted — a bring-up/test tool, not a secure messenger).
+- **`web/flash.html`**: flash a board (nRF52 by in-browser serial DFU with a UF2
+  fallback; ESP32-S3 by ESP Web Tools), then set it up: Reticulum mode, Bluetooth PIN,
+  name, radio, battery calibration, sleep and low-battery cut-off, controller key, and a
+  raw console.
+- **`web/map.html`**: a standalone mesh map. Its node settings panel sends signed SET
+  commands. Its older "set power" control predates 16-byte node ids and does not work
+  with current firmware; use the `agnctl` dashboard for power.
+- **`web/bletest.html`**: a Bluetooth link test for a node that seems to drop data on
+  the way to the browser.
 
-(`nrf-dfu.js` is vendored into `controller/internal/httpd/` so the dashboard's Flash tab serves
-it too — keep the two copies in sync.)
+For messaging, use the [Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/).
 
-## Bridges: putting other stacks on the mesh
+## Custom apps without Reticulum
 
-The node's `tunnel` mode turns the console (USB or BLE) into a framed binary
-pipe carrying `[typed address][opaque payload]` — that one contract is the
-integration surface for everything:
-
-- **Serial (today, proven)** — `reticulum/interfaces/AgnosticLoraInterface.py`
-  binds a full RNS stack to a USB node; the mobile app does the same over BLE.
-  Wire contract: [`docs/tcp-bridge.md`](docs/tcp-bridge.md), worked examples:
-  [`docs/INTEGRATING-AGNOSTIC-LORA-NET.md`](docs/INTEGRATING-AGNOSTIC-LORA-NET.md).
-- **TCP bridge (shipped: [`scripts/tcp_bridge.py`](scripts/tcp_bridge.py))** —
-  expose a USB node on the LAN: multi-client, serial-reconnect, atomic frame
-  writes. Custom apps speak the §4.2 framing over the socket; Reticulum users
-  can also run Path A from the doc (an RNS instance bridging
-  `TCPServerInterface` ⇄ `AgnosticLoraInterface`).
-- **KISS TNC mode (shipped, fw ≥ 0.7.1)** — `kiss <node-id>` (persisted) turns
-  the USB console into a standard KISS TNC: RNS's stock `KISSInterface` and the
-  wider packet-radio ecosystem work unmodified; the node stays manageable over
-  BLE. Honest caveat: KISS carries no destination, so a KISS node pins traffic
-  to its configured peer — point-to-point by construction, not a replacement
-  for the typed envelope.
+The node's `tunnel` mode turns the console (USB or Bluetooth) into a framed binary pipe
+carrying `[address][opaque payload]`. [`scripts/tcp_bridge.py`](scripts/tcp_bridge.py)
+exposes a USB node on the LAN, and `hostlib/` adds an encrypted session layer on top.
+The wire contract is in [`docs/tcp-bridge.md`](docs/tcp-bridge.md), with worked examples
+in [`docs/INTEGRATING-AGNOSTIC-LORA-NET.md`](docs/INTEGRATING-AGNOSTIC-LORA-NET.md).
 
 ## Project status — Alpha
 
@@ -410,25 +391,17 @@ formal CLA. Be kind; assume good faith.
 
 ## What's left
 
-The scope is closed, so this is **my own hardening/robustness backlog**, not a roadmap and
-not a request queue. Security and attack-surface items come first; the feature-shaped
-entries below are explicitly **not planned** — they're noted for honesty and as fork
-territory.
+The scope is closed, so this is **my own backlog**, not a roadmap and not a request
+queue.
 
-- **Security / hardening (the actual priority):**
-  - **Controller-key rotation / re-key.** The controller key is the network's write
-    credential and currently can't be rotated — the highest-value hardening item.
-  - **Verify-rate limiting on the announce + control RX paths**, so a flood of bogus
-    signatures can't burn CPU/airtime (see [SECURITY.md](SECURITY.md) for the known surface).
-  - **Keep the attack surface from growing** — this is why the feature set is frozen.
-- **Energy** — nodes currently run continuous RX with the MCU spinning; the highest-value
-  power win is to **light-sleep the nRF52 between radio interrupts** (DIO1 already wakes it),
-  plus a deep-sleep role for leaf/tracker nodes. Robustness, not a feature — may happen.
-- **Not planned (fork territory):** signed ROUTE override, transfer boost, Reticulum/LXMF UX work (Sideband, an RNode-compatible BLE front-end).
-  These are real and interesting — they're just out of scope for what I maintain.
-- Polish: FCC dwell-time handling for the 906.625 MHz fixed channel. (Flash wear is
-  already a non-issue: writes are config-only — save-if-dirty — plus the signed-control
-  replay counter on each accepted command, so ~0 writes/day with no controller and ~12 on
-  a node the optimiser actively holds down, comfortably inside the nRF52840's endurance with
-  LittleFS wear-levelling. A held node could drop near zero by skipping the no-op heartbeat
-  re-assert persists, but it isn't worth the complexity yet.)
+- **Firmware update over LoRa**, signed, for repeaters that are hard to reach. Next.
+- **A per-host airtime budget**, so one host cannot fill the channel. The right figure
+  needs measuring first.
+- **Power**: measure sleep current on a battery, and soak a sleeping repeater for a day.
+- **Hardening**: rate-limit signature checks on the announce and control receive paths,
+  so a flood of bad signatures cannot burn processor time (see [SECURITY.md](SECURITY.md)).
+- **Known rough edges**: Reticulum path requests are not answered across the mesh, so a
+  destination is reachable only after its announce has been heard; a relayed transfer in
+  both directions at once is slow; FCC dwell time on the fixed 906.625 MHz channel is
+  not handled.
+- **Not planned**: a signed route override.

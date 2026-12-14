@@ -772,7 +772,7 @@ static void ble_setup() {
 // Service the BLE NUS. The same characteristic carries two channels, told apart with
 // zero ambiguity because HDLC frames are 0x7E-delimited and ASCII console text never
 // contains 0x7E:
-//   * HDLC frames ([type][len][id][payload])  -> the mesh tunnel (web/chat-demo.html, Reticulum).
+//   * HDLC frames ([type][len][id][payload])  -> the mesh tunnel (custom apps, docs/tcp-bridge.md).
 //   * plain text lines ending in '\n'   -> the management console (config-over-BLE),
 //     with responses sent back over BLE. This is the field-config / retune-rescue path.
 // One KISS frame from a BLE host: frame[0] = command, the rest its payload.
@@ -1638,10 +1638,9 @@ static uint32_t ctrl_revert_ms = 0;        // 0 = disarmed
 static const uint32_t CTRL_REVERT_WINDOW_MS = 60000;
 
 // Heartbeat watchdog (#3). Control-plane power is runtime-only (#2), so a permanently
-// absent controller could leave a node stuck at its last optimised (low) power. If no
+// absent controller could leave a node stuck at the last (low) power it was sent. If no
 // valid control command arrives for CTRL_HEARTBEAT_MS, restore the saved (flash) default
-// power at runtime — the loud value the node boots with. The controller keeps this alive
-// by re-asserting power periodically even while holding (see the Go policy heartbeat).
+// power at runtime — the loud value the node boots with.
 static const uint32_t CTRL_HEARTBEAT_MS = 6UL * 3600UL * 1000UL;  // 6 h
 static bool     ctrl_power_managed = false;   // control plane has set runtime power
 static uint32_t ctrl_contact_ms    = 0;       // millis() of the last accepted command
@@ -3221,8 +3220,8 @@ static void handle_command(char* line) {
         char* a = strtok(nullptr, " ");
         if (a && !strcmp(a, "on"))  { node_mobile = true;  node_cfg_save(); }
         if (a && !strcmp(a, "off")) { node_mobile = false; node_cfg_save(); }
-        Serial.println(node_mobile ? "mobile on (controller holds TX power for movement headroom)"
-                                   : "mobile off (power optimised for fixed position)");
+        Serial.println(node_mobile ? "mobile on (reported in telemetry)"
+                                   : "mobile off");
     } else if (!strcmp(cmd, "name")) {         // name | name <friendly text> | name clear
         char* rest = strtok(nullptr, "");      // rest of line (the name may contain spaces)
         while (rest && *rest == ' ') rest++;   // trim leading space

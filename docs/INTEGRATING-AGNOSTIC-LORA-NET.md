@@ -29,9 +29,13 @@ your app ◄─BLE/NUS─► node ◄─LoRa RF─► mesh (0..n hops) ◄─LoR
 
 Two integration paths:
 
-- **Path A — your app embeds Reticulum (RNS).** The tunnel carries your raw RNS packets
-  unmodified; you get end-to-end crypto, links, LXMF, Resources for free. This is what
-  this repo does. Extra RNS-specific routing rules apply (§8.2).
+- **Path A — your app embeds Reticulum (RNS).** Set `kiss auto` on the node and have the
+  app connect to it as a BLE RNode (it advertises as `RNode <4 hex>`; RNode-capable apps
+  such as Sideband and the Reticulum web client work unmodified). The node does the
+  routing described in §8.2 itself, so the app needs no tunnel code, no `register` and no
+  directory handling. You get end-to-end crypto, links, LXMF and Resources from
+  Reticulum. See docs/tcp-bridge.md §3. §8.2 below is for an app that instead carries
+  RNS packets over the tunnel itself.
 - **Path B — custom datagrams.** The payload is opaque to the node (≤768 B per frame,
   auto-fragmented over RF). The mesh gives you per-hop ARQ only — **no end-to-end
   delivery guarantee** — so you must build your own ack/retry. For end-to-end
@@ -41,7 +45,8 @@ Two integration paths:
   docs/tcp-bridge.md §4.3. **Path A apps skip this** — Reticulum already gives you
   end-to-end crypto; adding a second stack breaks LXMF interop.
 
-The node is payload-agnostic either way. Everything below is Path-common except §8.2.
+The node is payload-agnostic either way. Everything below describes the tunnel (Path B,
+or an app carrying RNS over it); a Path A app on `kiss auto` does not use it.
 
 ---
 
@@ -118,8 +123,8 @@ Order matters; each step exists because skipping it produced a real bug:
 
 ## 4. The byte stream: demux text vs frames
 
-The NUS carries **two multiplexed layers**. The demux rule (port of the reference
-`AgnosticLoraInterface.py::_read_loop`):
+The NUS carries **two multiplexed layers**. The demux rule (reference
+logic (see `scripts/tcp_bridge.py` for a Python implementation):
 
 - `0x7E` (FLAG) **toggles** frame state: outside→inside starts collecting a frame,
   inside→outside emits it (if non-empty).
@@ -268,10 +273,10 @@ no platform deps, designed to be ported):
 
 | Table | Key → Value | Written by | Read by |
 |---|---|---|---|
-| bindings | peer id → node | `loc` lines, dirdump rows, inbound-announce source (Path A) | outbound resolution, fanout |
+| bindings | peer id → node | `loc` lines, dirdump rows, inbound-announce source (RNS over the tunnel) | outbound resolution, fanout |
 | attached node | (single value) | register ack / heartbeat | every rule in §8.1 |
 | pending | FIFO of unroutable outbound (bounded, e.g. 64) | failed resolution | flush on any binding change |
-| reverse routes (Path A) | inbound packet trunc-hash → source node | inbound DATA | outbound delivery proofs |
+| reverse routes (RNS over the tunnel) | inbound packet trunc-hash → source node | inbound DATA | outbound delivery proofs |
 
 Prune bindings not re-confirmed within 10 min (directory TTL 600 s); while anything is
 pending, re-`resolve` its destination every ~5 s.
@@ -330,10 +335,12 @@ clears it — because the link never dropped, so nothing rebuilt the dead consum
    name — that *is* the attached node, and stale persisted values outlive the code that
    wrote them (the BR-5 root cause).
 
-### 8.2 Reticulum-specific (Path A)
+### 8.2 Carrying Reticulum over the tunnel yourself
 
-Your RNS stack thinks it has one broadcast-ish interface; the tunnel is unicast-only.
-Bridge the gap exactly like this:
+The node does all of this itself in `kiss auto` (docs/tcp-bridge.md §3); this section is
+for an app that sends RNS packets through the tunnel instead. Your RNS stack thinks it
+has one broadcast-ish interface; the tunnel is unicast-only. Bridge the gap exactly like
+this:
 
 1. **Id = your 16-byte destination hash, uppercase hex.** Register it on every connect.
    Multiple destinations (e.g. `lxmf.delivery` + `lxmf.propagation`) → register each
@@ -373,7 +380,7 @@ Bridge the gap exactly like this:
    perfectly healthy. The retry loop never recovers because its own liveness check is
    the same lying `ACTIVE` flag.
 
-### Outbound decision procedure (Path A, complete)
+### Outbound decision procedure (RNS over the tunnel, complete)
 
 ```
 route(packet):
@@ -430,7 +437,7 @@ Test in this order — each step isolates one layer (full procedure with pass cr
    source id matches.
 3. **register/resolve round-trip** — `registered …` ack then `loc …` reply proves your
    demux and parser.
-4. **App ↔ desktop RNS peer** — against the proven `AgnosticLoraInterface.py` setup.
+4. **App ↔ desktop RNS peer** — a desktop `rnsd` behind a USB node in `kiss auto`.
 5. **App ↔ app across the mesh** — the real thing.
 
 | Symptom | Cause | Fix |
@@ -468,7 +475,7 @@ tests pinning every rule in this doc — port freely:
 | HDLC framing | `shared/src/commonMain/kotlin/.../transport/Hdlc.kt` |
 | Android BLE glue (§3): chunked writes, writer lock, 3-arg callback, connection priority, loopback drop | `shared/src/androidMain/kotlin/.../platform/AgnosticLoraBleTransport.kt` |
 | Adaptive timeouts (§9) | `ReticulumEngine.kt` — search `linkPatienceFor`, `effectiveDataTimeout` |
-| Desktop/Python reference | `agnostic-lora-net/reticulum/interfaces/AgnosticLoraInterface.py` |
+| Desktop/Python tunnel reference | `agnostic-lora-net/scripts/tcp_bridge.py`, `scripts/tunnel_test.py` |
 
 ---
 
