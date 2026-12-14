@@ -20,12 +20,13 @@ using namespace mesh;
 
 static uint32_t g_resends;
 
-static void on_resend(void*, const uint8_t* frame, uint16_t len) {
+static bool on_resend(void*, const uint8_t* frame, uint16_t len) {
     // Touch every byte so ASan sees any bad frame storage.
     uint32_t acc = 0;
     for (uint16_t i = 0; i < len; i++) acc += frame[i];
     (void)acc;
     g_resends++;
+    return true;
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
