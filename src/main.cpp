@@ -782,8 +782,14 @@ static uint32_t beacon_auto_ms(uint8_t sf) {     // ~constant duty across SFs
         default: return 10000;                   // SF5-7
     }
 }
+// The table above was sized at 250 kHz. Airtime grows as bandwidth shrinks, so scale the
+// period by 250 kHz / BW (SF7 at 62.5 kHz: 40 s). At 10 s there, the 233-byte beacon kept
+// each node on air about 7% of the time and one unicast in nine overlapped a beacon.
 static uint32_t beacon_period_ms() {
-    return net_beacon_cfg ? net_beacon_cfg : beacon_auto_ms(radio.config().sf);
+    if (net_beacon_cfg) return net_beacon_cfg;
+    uint32_t p = beacon_auto_ms(radio.config().sf), bw = radio.config().bw_hz;
+    if (bw > 0 && bw < 250000) p = (uint32_t)((uint64_t)p * 250000 / bw);
+    return p > 600000 ? 600000 : p;
 }
 static uint32_t beacon_jitter_ms()   { return beacon_period_ms() / 4; }
 // Miss ~6 beacons (incl. jitter) before declaring a neighbour dead; routes ride
@@ -2724,7 +2730,7 @@ static void handle_command(char* line) {
         char l[96];
         snprintf(l, sizeof(l), "net beacon=%lus (%s)  jitter=%lus  nbr_timeout=%lus",
                  (unsigned long)(beacon_period_ms() / 1000),
-                 net_beacon_cfg ? "set" : "auto-by-SF",
+                 net_beacon_cfg ? "set" : "auto-by-SF+BW",
                  (unsigned long)(beacon_jitter_ms() / 1000),
                  (unsigned long)(neighbor_timeout_ms() / 1000));
         Serial.println(l);
