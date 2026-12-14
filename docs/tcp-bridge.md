@@ -317,7 +317,7 @@ started.
 
 - **Node prep.** For USB the Path B relay sends `tunnel\n` to enter tunnel mode. For
   BLE, the node must have BLE enabled and be **paired** first: connect over USB and run
-  `ble on`, read the 6-digit PIN (`blepin`, or it's in the heartbeat / `web/manage.html`),
+  `ble on`, read the 6-digit PIN (`blepin`, or it's in the heartbeat / the web page (`web/index.html`)),
   then pair your phone/host. See the main `README.md` BLE section.
 - **Addressing & discovery.** Node ids are fixed per chip (printed at boot / in
   `AgnLoRa-<id>`). How an app learns peer ids is up to it — static config, an announce,

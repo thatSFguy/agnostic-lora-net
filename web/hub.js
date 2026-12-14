@@ -1,9 +1,7 @@
-// hub.js — logic for the commissioning hub (flash.html).
-// Two halves: (1) in-browser nRF52 serial-DFU flashing wizard, and (2) the Provision &
-// configure step — one node connection (USB/BLE console) that does controller-key
-// provisioning, BLE PIN, node name, radio PHY, battery calibration, mobility and a raw
-// console. (Folded in from the old standalone node manager so there's one page, one
-// connection, no duplication.)
+// hub.js: logic for the web page (index.html).
+// Two halves: (1) the in-browser nRF52 serial-DFU flashing steps, and (2) node set-up over
+// one console connection (USB or BLE): role, name, Bluetooth PIN, Reticulum (RNode) mode,
+// radio, battery, sleep and low-battery cut-off, controller key, and a raw console.
 'use strict';
 const $ = id => document.getElementById(id);
 // Firmware is served same-origin from ./fw/ (the Pages deploy + refresh_web_fw.sh stage it
@@ -19,7 +17,7 @@ const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e', NUS_RX='6e400002-b5a3-f393-e0a
 function log(m) { const el=$('log'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
 function fwBaseUrl() { return ($('fwBase').value.trim() || './fw/'); }
 
-// ---------- shared controller key (same localStorage key as map.html) ----------
+// ---------- this browser's controller key (kept in localStorage) ----------
 let ctrlKeys = null;
 (async function ctrlInit() {
   try {
@@ -237,9 +235,6 @@ prov.onLine = t => {
   // friendly name: `name: <v>` / `name set: <v>`; `(none …)`/cleared => blank
   if ((m=t.match(/^name(?: set)?: (.+)$/))) $('name_in').value = m[1].startsWith('(none') ? '' : m[1];
   if (/^name cleared/.test(t)) $('name_in').value='';
-  // mobility: `mobile on/off …` reply or `… mobile=on/off` info line
-  if ((m=t.match(/^mobile (on|off)/))||(m=t.match(/mobile=(on|off)/)))
-    $('mob_val').textContent = m[1]==='on' ? '🚗 mobile' : '📍 fixed';
   // RNode mode: `kiss on|off dst=…`, the on/off replies, and the line printed when this page paused it
   if (/^KISS: returned to console/.test(t)) { kissPaused = true; mark('ck-kiss','ok','✓ on (paused for this page; reboot to resume)'); }
   else if ((m=t.match(/^kiss (on|off) dst=(\S+)/))) { if (!(kissPaused && m[1]==='off'))
@@ -273,12 +268,13 @@ prov.onLine = t => {
   // controller key
   if (/ctrlkey set/i.test(t)) mark('ck-key','ok','✓ provisioned');
   if (/none \(control/i.test(t)) mark('ck-key','bad','no key on node');
-  if ((m=t.match(/^ctrlkey ([0-9A-F]{2})([0-9A-F]{2})\.\.([0-9A-F]{2})([0-9A-F]{2}) counter=(\d+)/i)) && ctrlKeys) {
-    const pk = ctrlKeys.pubHex;
-    const match = (m[1]+m[2]).toUpperCase()===pk.slice(0,4) && (m[3]+m[4]).toUpperCase()===pk.slice(-4);
-    mark('ck-key', match?'ok':'bad', match ? '✓ matches this browser (ctr '+m[5]+')' : '✗ DIFFERENT key — re-provision');
-    plog(match ? 'verified: node holds THIS browser’s controller key.'
-               : 'MISMATCH: node holds a different key — click “Provision controller key” again.');
+  if ((m=t.match(/^ctrlkey ([0-9A-F]{2})([0-9A-F]{2})\.\.([0-9A-F]{2})([0-9A-F]{2}) counter=(\d+)/i))) {
+    // the node shows the first and last two bytes: compare with the key in the box, else this browser's
+    const typed = $('key_in').value.trim().toUpperCase();
+    const pk = /^[0-9A-F]{64}$/.test(typed) ? typed : (ctrlKeys ? ctrlKeys.pubHex : '');
+    const shown = (m[1]+m[2]+'…'+m[3]+m[4]).toUpperCase();
+    const match = pk && (m[1]+m[2]).toUpperCase()===pk.slice(0,4) && (m[3]+m[4]).toUpperCase()===pk.slice(-4);
+    mark('ck-key', match?'ok':'warn', match ? '✓ '+shown+' set' : 'node has '+shown);
   }
 };
 
@@ -292,7 +288,6 @@ async function provConnect(kind) {
     setTimeout(()=>prov.send('ble'), 1200);       // BLE state + PIN
     setTimeout(()=>prov.send('ctrlkey'), 1600);   // is a controller key already present
     setTimeout(()=>prov.send('name'), 2000);      // friendly name
-    setTimeout(()=>prov.send('mobile'), 2400);    // mobility flag
     setTimeout(()=>prov.send('batt'), 2800);      // battery reading
     setTimeout(()=>prov.send('kiss'), 3200);      // RNode mode
     setTimeout(()=>prov.send('sleep'), 3600);     // repeater power
@@ -331,10 +326,11 @@ async function applyRf(){
 $('provConnectUsb').onclick=()=>provConnect('usb');
 $('provConnectBle').onclick=()=>provConnect('ble');
 // controller key
-$('provKey').onclick=async()=>{ if(!needConn())return; if(!ctrlKeys){plog('no controller key');return;}
-  mark('ck-key','warn','setting…'); await prov.send('ctrlkey '+ctrlKeys.pubHex);
-  plog('→ sent ctrlkey '+ctrlKeys.pubHex.slice(0,8)+'… (verifying)');
-  setTimeout(()=>prov.send('ctrlkey'), 600); };
+$('key_browser').onclick=()=>{ if(ctrlKeys) $('key_in').value=ctrlKeys.pubHex; else plog('this browser has no controller key'); };
+$('provKey').onclick=async()=>{ if(!needConn())return;
+  const k=$('key_in').value.trim().toUpperCase();
+  if(!/^[0-9A-F]{64}$/.test(k)){ plog('controller key: paste 64 hex characters, or click "Use this browser\'s key"'); return; }
+  mark('ck-key','warn','setting…'); await prov.send('ctrlkey '+k); setTimeout(()=>prov.send('ctrlkey'),600); };
 // node name
 $('name_set').onclick=()=>{ if(!needConn())return; const v=$('name_in').value.trim(); if(v) prov.send('name '+v); };
 $('name_clear').onclick=()=>{ if(!needConn())return; prov.send('name clear'); $('name_in').value=''; };
@@ -355,9 +351,14 @@ $('batt_read').onclick=()=>{ if(needConn()) prov.send('batt'); };
 $('batt_cal').onclick=()=>{ if(!needConn())return; let v=+$('batt_mv').value;
   if(v>0&&v<10) v=Math.round(v*1000);                       // volts entered (4.02) -> mV
   if(v>=1000&&v<=6000) prov.send('batt cal '+v); else plog('enter measured battery (volts e.g. 4.02, or mV e.g. 4020)'); };
-// mobility
-$('mob_fixed').onclick=()=>{ if(needConn()) prov.send('mobile off'); };
-$('mob_mobile').onclick=()=>{ if(needConn()) prov.send('mobile on'); };
+// role presets: the same commands as the cards below, in one go
+async function role(cmds, what){ if(!needConn())return;
+  for (const c of cmds) { await prov.send(c); await new Promise(r=>setTimeout(r,350)); }
+  bleEnableTried = cmds.includes('ble on');
+  plog('set up as a '+what+'. Bluetooth and Reticulum mode take effect after "Reboot node".');
+  for (const c of ['ble','kiss','sleep','lowbatt']) { await prov.send(c); await new Promise(r=>setTimeout(r,300)); } }
+$('role_companion').onclick=()=>role(['sleep off','ble on','kiss auto'],'companion');
+$('role_repeater').onclick=()=>role(['kiss off','ble off','sleep on'],'repeater');
 // Reticulum (RNode mode) and repeater power
 $('kiss_on').onclick=()=>{ if(needConn()) prov.send('kiss auto'); };
 $('kiss_off').onclick=()=>{ if(needConn()) prov.send('kiss off'); };
@@ -374,5 +375,5 @@ $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') $('cmdsend').onclic
 // verify: re-read everything that should have stuck
 $('verifyProv').onclick=async()=>{ if(!needConn())return; plog('— verifying —');
   await prov.send('ctrlkey'); await prov.send('ble'); await prov.send('rf show');
-  await prov.send('name'); await prov.send('mobile');
+  await prov.send('name');
   await prov.send('kiss'); await prov.send('sleep'); await prov.send('lowbatt'); };

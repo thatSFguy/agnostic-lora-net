@@ -43,7 +43,7 @@ defaults. `rf show` prints the active config in a machine-parseable line:
 [rf] freq_hz=904375000 bw_hz=250000 sf=11 cr=5 power_dbm=14 sync=0x4D preamble=16 (active)
 ```
 
-`web/manage.html` reads that line on connect to pre-fill the form with the node's
+the web page (`web/index.html`) reads that line on connect to pre-fill the form with the node's
 current settings, and surfaces TX power as a dedicated slider.
 
 ---
@@ -52,11 +52,11 @@ current settings, and surfaces TX power as a dedicated slider.
 
 Two out-of-band transports, identical command set:
 
-- **USB serial** — `web/manage.html` (Web Serial) or any terminal at 115200.
+- **USB serial** — the web page (`web/index.html`) (Web Serial) or any terminal at 115200.
 - **BLE** — pair (PIN), then the *same* console over the Nordic UART Service. The NUS
   carries two channels on one characteristic, told apart with no ambiguity: bytes inside
   `0x7E`-delimited HDLC frames are the mesh **tunnel**; plain text lines ending in `\n`
-  are **console commands**, and responses come back over BLE. `web/manage.html` can
+  are **console commands**, and responses come back over BLE. the web page (`web/index.html`) can
   connect over BLE (Web Bluetooth) as well as USB. *(BLE cannot change its own security,
   so `ble`/`blepin` still require USB.)*
 

@@ -39,14 +39,14 @@ Heltec V4. The RAK, the XIAO nRF52 and the Pro Micro have the most bench time. T
 T1000-E and the ESP32-S3 boards build clean but have had little hardware time, and the
 ESP32-S3 boards have no Bluetooth yet.
 
-**2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>** → *Flash*.
+**2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page
 reboots the board into its bootloader), ② pick the bootloader port that appears
 and flash. ESP32-S3 boards flash on the same page via ESP Web Tools. (UF2
 drag-and-drop is the fallback for nRF52.) Flash **every node with the same
 version**: the wire format is still alpha and changes between releases.
 
-**3. Set the node up (same page).** *Provision & configure* talks to the node over USB.
+**3. Set the node up (same page).** The *Set up* step talks to the node over USB.
 Decide what the node is:
 
 | | Companion | Repeater |
@@ -231,8 +231,7 @@ hostlib/                  aln_session: an encrypted session layer for custom (no
 test/test_*/              host unit tests (Unity)
 fuzz/                     fuzz targets for the wire parsers
 scripts/                  host tools: tcp_bridge · rns_echo · rns_link · size_report · gen_readme_figures
-web/flash.html            browser flasher and setup page (served from GitHub Pages)
-web/map.html              standalone mesh map
+web/index.html · hub.js   the web page: flash a board and set it up (served from GitHub Pages)
 docs/                     hardware-bringup · tcp-bridge · remote-config · idle-power · size-budget ·
                           identity-vs-locator · rnode-dropin-proposal (design notes and backlog)
 ```
@@ -348,15 +347,15 @@ bash scripts/refresh_web_fw.sh     # build firmware for all boards into web/fw/
 python3 -m http.server 8000        # then open http://localhost:8000/web/
 ```
 
-- **`web/flash.html`**: flash a board (nRF52 by in-browser serial DFU with a UF2
-  fallback; ESP32-S3 by ESP Web Tools), then set it up: Reticulum mode, Bluetooth PIN,
-  name, radio, battery calibration, sleep and low-battery cut-off, controller key, and a
-  raw console.
-- **`web/map.html`**: a standalone mesh map. Its node settings panel sends signed SET
-  commands. Its older "set power" control predates 16-byte node ids and does not work
-  with current firmware; use the `agnctl` dashboard for power.
-- **`web/bletest.html`**: a Bluetooth link test for a node that seems to drop data on
-  the way to the browser.
+One page, `web/index.html` with `hub.js`:
+
+- **Flash** a board: nRF52 by in-browser serial DFU (`nrf-dfu.js`) with a UF2 fallback,
+  ESP32-S3 by ESP Web Tools.
+- **Set up** the node over USB: one button for a companion or a repeater, then name,
+  Bluetooth PIN, Reticulum mode, radio, battery calibration, sleep and low-battery
+  cut-off, controller key, and a raw console.
+
+The map and the signed remote settings are in the `agnctl` dashboard.
 
 For messaging, use the [Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/).
 

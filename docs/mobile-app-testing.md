@@ -86,7 +86,7 @@ Reference for the framing and demux: [`tcp-bridge.md`](tcp-bridge.md) §2 and
 ## 1. Hardware prep (once)
 
 1. Flash the node(s) the phone(s) will attach to: `agn-rak.uf2` / `agn-xiao.uf2`.
-2. Enable BLE + set a PIN — `web/manage.html` over USB (Connect → Enable BLE → note PIN),
+2. Enable BLE + set a PIN — the web page (`web/index.html`) over USB (Connect → Enable BLE → note PIN),
    or console `ble on` + `blepin <6 digits>`.
 3. Pair the phone with the node in the OS Bluetooth settings using that PIN. The node
    advertises as `AgnLoRa-<nodeid>` (as `RNode <4 hex>` in KISS mode).
@@ -151,7 +151,7 @@ packet phone-A → phone-B.
 | BLE link drops ~5 s after each TX; `status=133` / CCCD-write fails; reconnect storm | central (esp. Samsung) let the connection interval lapse | request `CONNECTION_PRIORITY_HIGH` after connect (§0.8) |
 | Connects but no announces/contacts **on Android 13+** | only the deprecated 2-arg notification callback overridden → null value, inbound silently dropped | override the 3-arg `onCharacteristicChanged` (§0.7) |
 | Works on bench, flaky in field | channel contention / lossy SF11; one big announce lost | power-cycle to clear stale regs; retry; this is inherent RF, not a logic bug |
-| BLE won't pair | node not advertising / wrong PIN | `ble on`; re-read PIN (`blepin`, heartbeat, or `web/manage.html`) |
+| BLE won't pair | node not advertising / wrong PIN | `ble on`; re-read PIN (`blepin`, heartbeat, or the web page (`web/index.html`)) |
 
 ---
 

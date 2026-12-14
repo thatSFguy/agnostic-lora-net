@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Package the ESP32-S3 firmware (XIAO ESP32-S3, Heltec V4) as ESP Web Tools parts + a
-# manifest, so the in-browser flasher (web/flash.html) can flash them over Web Serial.
+# manifest, so the in-browser flasher (web/index.html) can flash them over Web Serial.
 # Parts go at the standard Arduino-ESP32-S3 flash offsets:
 #   bootloader 0x0 (0), partition table 0x8000 (32768), boot_app0 0xe000 (57344), app 0x10000 (65536).
 # Run AFTER `pio run -e xiao_esp32s3 -e heltec_v4`.

@@ -92,7 +92,7 @@ LIMITS:     ONE BLE client per node • one outbound SAR transfer at a time per 
 Order matters; each step exists because skipping it produced a real bug:
 
 1. **Bond first.** The node's BLE is PIN-gated (`ble on`, `blepin <6 digits>` on its
-   console, or `web/manage.html`). The user pairs in OS Bluetooth settings; your app then
+   console, or the web page (`web/index.html`)). The user pairs in OS Bluetooth settings; your app then
    connects to the bonded device. The node advertises as `AgnLoRa-<nodeid>`.
 2. **Connect GATT → discover services → find the NUS characteristics.**
 3. **Request `CONNECTION_PRIORITY_HIGH` after connect — and periodically re-assert it**
