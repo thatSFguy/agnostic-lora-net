@@ -30,7 +30,7 @@ your app ◄─BLE/NUS─► node ◄─LoRa RF─► mesh (0..n hops) ◄─LoR
 Two integration paths:
 
 - **Path A — your app embeds Reticulum (RNS).** Set `kiss auto` on the node and have the
-  app connect to it as a BLE RNode (it advertises as `RNode <4 hex>`; RNode-capable apps
+  app connect to it as a BLE RNode (it advertises as `RNode <node name>`; RNode-capable apps
   such as Sideband and the Reticulum web client work unmodified). The node does the
   routing described in §8.2 itself, so the app needs no tunnel code, no `register` and no
   directory handling. You get end-to-end crypto, links, LXMF and Resources from

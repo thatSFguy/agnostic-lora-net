@@ -161,11 +161,12 @@ here; the node answers whatever is configured. The coding rate is not checked.
 ### 3.3 BLE: Sideband, the web client, other phone apps
 
 With BLE enabled (`ble on`, PIN from `blepin`) and `kiss auto` set, the node advertises
-as `RNode <first 4 hex of the node id>`, which RNode-capable apps look for. Pair it in
+as `RNode <node name>` (`RNode <first 4 hex of the node id>` if it has no name), which
+RNode-capable apps look for. An app set to the exact old name must be changed after a rename. Pair it in
 the phone's Bluetooth settings with the node's 6-digit PIN first, then pick the RNode
 in the app (Sideband, or the Reticulum web client at
 https://thatsfguy.github.io/reticulum-webclient/ over Web Bluetooth). For `rnsd` on a
-host with Bluetooth, set `port = ble://RNode xxxx` in the `RNodeInterface` section.
+host with Bluetooth, set `port = ble://RNode <node name>` in the `RNodeInterface` section.
 
 A USB host and a BLE host are not served at once: a BLE host that has completed the
 RNode handshake takes delivery. Run the node you attach to a host on its own, and use
@@ -343,6 +344,6 @@ Frame body:  [u8 addr_type][u8 addr_len][addr LE][payload]   (addr_type 0x01=LOC
 Node id:     mesh address (4 B today, hex e.g. 9828F51B); BLE name AgnLoRa-<id>
 Payload:     ≤ ~178 B = 1 hop frame; up to 8 KB auto-fragmented (SAR + CRC + retransmit)
 Reliability: per-hop ARQ only — add end-to-end ACK yourself, or use Reticulum (Path A)
-Path A:      `kiss auto` on the node; Reticulum RNodeInterface over USB serial or BLE (port = ble://RNode xxxx)
+Path A:      `kiss auto` on the node; Reticulum RNodeInterface over USB serial or BLE (port = ble://RNode <node name>)
 Path B:      tunnel as above; scripts/tcp_bridge.py relays it over TCP
 ```

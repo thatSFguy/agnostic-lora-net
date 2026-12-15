@@ -17,7 +17,7 @@ Read alongside: [`tcp-bridge.md`](tcp-bridge.md) (wire contract), [`remote-confi
 ## A. Reticulum apps (RNode mode)
 
 1. Flash the node, then from the USB console: `ble on`, note the PIN (`blepin`), and
-   `kiss auto` (persisted). The node now advertises as `RNode <first 4 hex of its id>`.
+   `kiss auto` (persisted). The node now advertises as `RNode <node name>`, or the first 4 hex of its id if unnamed.
 2. Pair the phone with the node in the OS Bluetooth settings using the PIN.
 3. In the app, pick the RNode. For the Reticulum web client
    (https://thatsfguy.github.io/reticulum-webclient/) connect over Web Bluetooth to a
@@ -89,7 +89,7 @@ Reference for the framing and demux: [`tcp-bridge.md`](tcp-bridge.md) §2 and
 2. Enable BLE + set a PIN — the web page (`web/index.html`) over USB (Connect → Enable BLE → note PIN),
    or console `ble on` + `blepin <6 digits>`.
 3. Pair the phone with the node in the OS Bluetooth settings using that PIN. The node
-   advertises as `AgnLoRa-<nodeid>` (as `RNode <4 hex>` in KISS mode).
+   advertises as `AgnLoRa-<nodeid>` (as `RNode <node name>` in KISS mode).
 4. Confirm the mesh is up: each node's heartbeat shows `nbrs>=1 routes>=…`.
 
 > Tip: a fresh **power-cycle** clears leftover directory registrations (they re-flood every

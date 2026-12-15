@@ -728,10 +728,12 @@ static void ble_stop_adv() {
 // config apps) scan/filter on that prefix. Friendly name when the operator set one, else a
 // short id slice ("ALN-<8hex>"). The name is NOT an id source — the app reads the full
 // 32-hex id from `registered … at <node>` / `[hb] node=` after connecting.
-static const uint8_t BLE_NAME_BUF = AGN_NAME_MAX + 6;   // "ALN-" + up to 20 chars + NUL
+static const uint8_t BLE_NAME_BUF = AGN_NAME_MAX + 7;   // "RNode " + up to 20 chars + NUL
 static void ble_adv_name(char* out, size_t cap) {
     char idhx[33]; nid_hex(my_id, idhx);
-    // Reticulum clients look for a bonded device named "RNode ...": in KISS mode be one.
+    // Reticulum clients look for a bonded device named "RNode ...": in KISS mode be one,
+    // with the friendly name after it (26 chars at most, fits the scan response).
+    if (kiss_mode && node_name[0]) { snprintf(out, cap, "RNode %s", node_name); return; }
     if (kiss_mode) { snprintf(out, cap, "RNode %.4s", idhx); return; }
     if (node_name[0]) { snprintf(out, cap, "ALN-%s", node_name); return; }
     snprintf(out, cap, "ALN-%.8s", idhx);               // e.g. "ALN-B0459C80"

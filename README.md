@@ -75,7 +75,7 @@ neighbours with live RSSI and SNR.
 **5. Use it.**
 - **Messages from a browser.** Open the
   **[Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/)**, connect
-  over Bluetooth to a companion (it advertises as `RNode xxxx`; pair with the PIN from
+  over Bluetooth to a companion (it advertises as `RNode <its name>`; pair with the PIN from
   step 3), and you have end-to-end encrypted LXMF messages, images and files across
   the mesh. This is the quickest end-to-end test.
 - **Sideband or another Reticulum app on a phone.** Pair with the companion, then pick
@@ -301,7 +301,8 @@ the node answer the RNode host protocol on USB and on Bluetooth.
 - **USB.** Reticulum's stock `RNodeInterface` opens the serial port. The radio settings
   in the Reticulum config are accepted and echoed but not applied: the mesh keeps its
   own.
-- **Bluetooth.** The node advertises as `RNode xxxx`. The Nordic UART service requires
+- **Bluetooth.** The node advertises as `RNode <its name>`, or `RNode` and the first
+  4 hex of its id if it has no name. The Nordic UART service requires
   an encrypted, PIN-paired link. One host is served at a time: a Bluetooth host that
   has connected takes delivery in place of USB.
 - **Routing.** The node reads the destination from each Reticulum packet. It learns
