@@ -16,11 +16,17 @@ MIT licensed.
 > fork it, and build on it** — and **new-board PRs are welcome _after you've tested them
 > on the hardware yourself_** (see [Contributing](#contributing)).
 
-A **LoRa mesh that looks like an RNode.** Plug a node into a computer or pair it with a
-phone, and Reticulum, Sideband or the Reticulum web client use it as an ordinary RNode.
+A **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
+an RNode.** Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
+or the Reticulum web client use it as an ordinary RNode, with no change on the host.
 Behind that node, the mesh routes each packet hop by hop to the node that serves its
 destination, with acknowledgements and retries on every hop. The mesh carries the
 packets as opaque bytes and never sees inside them.
+
+What it adds to an RNode: the radios form a mesh by themselves. Repeaters need no
+computer, every hop acknowledges and retries, and nodes are managed and updated over
+LoRa ([comparison](#compared-with-a-stock-rnode)). It replaces the RNode on the host
+side only: on the air it talks to other nodes running this firmware, not to stock RNodes.
 
 What is different from Meshtastic, MeshCore and a plain RNode network: **routing by
 measured link quality, with an independent path for each direction.** A link that works
@@ -261,6 +267,31 @@ behind a front-end module whose control lines differ between board revisions: **
 on first flash** (see the note in `include/board_config.h`).
 
 **Flashing and bring-up: [`docs/hardware-bringup.md`](docs/hardware-bringup.md).**
+
+## Compared with a stock RNode
+
+To the host, a node is an RNode: same protocol on USB and Bluetooth, same
+`RNodeInterface` in Reticulum, same pairing in Sideband. The difference is what happens
+behind it.
+
+| | Stock RNode firmware | **agnostic-LoRa-Net** |
+|---|---|---|
+| Host side | RNode protocol on USB and Bluetooth | **the same**, so no host changes |
+| What the radio does | a modem: sends what the host hands it, to whoever is in range | **a mesh node**: finds the next hop for each packet |
+| More than one hop | needs a computer running Reticulum as a transport node at each relay | **a bare board relays**; no computer at the repeater |
+| Routing | done by Reticulum on the hosts | in the radios, by measured link quality, a separate path per direction |
+| Per-hop reliability | none in the radio; Reticulum repairs end to end | **acknowledgement and retry on every hop**, missing fragments re-requested |
+| Who hears a packet | every radio in range | announces go to all; everything else only along its path |
+| Radio settings | chosen by the host each time it connects | **fixed on the node**; the host's values are accepted but not applied |
+| Repeater on solar | not a role the firmware has | sleep between radio events, low-battery cut-off and recovery |
+| Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
+| Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
+| On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
+| Boards | many, including displays and ESP32 Bluetooth | six, listed above; no display support, no Bluetooth on ESP32-S3 yet |
+
+What you give up: the host cannot change the frequency or bandwidth, the network cannot
+mix with stock RNodes, and fewer boards are supported. The two have not been measured
+side by side, so this table makes no claim about speed.
 
 ## Reticulum: the node is an RNode
 
