@@ -165,8 +165,8 @@ func fwsendRun(ctx context.Context, src ingest.Source, ks *keystore.Store, id si
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "staged in %.0f s: %d chunks sent for %d (%d extra), %d rounds\n",
-		res.Elapsed.Seconds(), res.Sent, res.Chunks, res.Sent-res.Chunks, res.Rounds)
+	fmt.Fprintf(out, "staged in %.0f s: %d chunks sent, image is %d chunks, %d rounds\n",
+		res.Elapsed.Seconds(), res.Sent, res.Chunks, res.Rounds)
 	if res.Installed {
 		ack := "no ack seen (the node restarts, so it may be lost)"
 		if res.InstallAck {

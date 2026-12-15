@@ -3263,6 +3263,19 @@ static void handle_command(char* line) {
                       (unsigned)pwr_resume_mv, (unsigned)batt_last_mv,
                       batt_scale > 0.0f ? "" : "; NOT calibrated, cut-off inactive until `batt cal`");
         Serial.println(l);
+#if defined(NRF52_SERIES) && defined(LED_BUILTIN)
+    } else if (!strcmp(cmd, "led")) {          // what is driving the LED pin: latch changes over 1.5 s, PWM, pin mode
+        uint32_t pin = g_ADigitalPinMap[LED_BUILTIN];
+        NRF_GPIO_Type* port = pin < 32 ? NRF_P0 : NRF_P1; uint32_t bit = 1UL << (pin & 31);
+        uint32_t changes = 0, last = port->OUT & bit, t0 = millis();
+        while (millis() - t0 < 1500) { uint32_t now = port->OUT & bit; if (now != last) { changes++; last = now; } delay(1); }
+        char l[140];
+        snprintf(l, sizeof(l), "led gpio=%lu latch_changes=%lu out=%u dir=%u pwm0_en=%lu pwm0_psel0=%08lX pwm1_en=%lu pwm2_en=%lu",
+                 (unsigned long)pin, (unsigned long)changes, (port->OUT & bit) ? 1 : 0, (port->DIR & bit) ? 1 : 0,
+                 (unsigned long)NRF_PWM0->ENABLE, (unsigned long)NRF_PWM0->PSEL.OUT[0],
+                 (unsigned long)NRF_PWM1->ENABLE, (unsigned long)NRF_PWM2->ENABLE);
+        Serial.println(l);
+#endif
     } else if (!strcmp(cmd, "fwsend")) {       // fwsend <node id> <chunk> <hex>: one chunk of an image to a node
         char* a = strtok(nullptr, " "); char* c = strtok(nullptr, " "); char* h = strtok(nullptr, " ");
         static uint8_t d[mesh::FWX_CHUNK]; uint8_t m[3 + mesh::FWX_CHUNK];
