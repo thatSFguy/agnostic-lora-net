@@ -63,15 +63,19 @@ func fwsendMain(args []string) int {
 		fmt.Fprintln(os.Stderr, "fwsend: controller key:", err)
 		return 1
 	}
-	src, err := ingest.OpenSerial(*port, *baud)
+	// Fail at once on a wrong port name; after that the port is reopened whenever it drops
+	// (a USB glitch, the gateway restarting), and the transfer carries on.
+	probe, err := ingest.OpenSerial(*port, *baud)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fwsend: open serial:", err)
 		return 1
 	}
-	defer src.Close()
+	probe.Close()
+	rs := ingest.NewReconnectingSerial(*port, *baud, func(m string) { fmt.Println("        ", m) })
+	defer rs.Close()
+	var src ingest.Source = rs
 	if *kiss {
-		_ = src.Send("\xc0\xff\xc0") // + '\n' = C0 FF C0 0A
-		time.Sleep(500 * time.Millisecond)
+		src = &kissExitSource{Source: rs, down: true}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -80,6 +84,28 @@ func fwsendMain(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// kissExitSource sends C0 FF C0 0A (leave RNode/KISS mode, back to the console) before the
+// first line after every connect, since a gateway that restarted is in RNode mode again.
+type kissExitSource struct {
+	ingest.Source
+	down bool
+}
+
+func (k *kissExitSource) Send(line string) error {
+	if k.down {
+		if err := k.Source.Send("\xc0\xff\xc0"); err != nil { // + '\n' = C0 FF C0 0A
+			return err
+		}
+		k.down = false
+		time.Sleep(500 * time.Millisecond)
+	}
+	err := k.Source.Send(line)
+	if err != nil {
+		k.down = true
+	}
+	return err
 }
 
 // fwsendKey resolves the signing key: -key file (reusing a store for that key so the replay

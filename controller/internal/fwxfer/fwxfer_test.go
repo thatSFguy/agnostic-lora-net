@@ -406,3 +406,29 @@ func TestManagerStop(t *testing.T) {
 		t.Fatal("noise filter")
 	}
 }
+
+// A write that fails for a while (serial port away) must not end the transfer.
+func TestSendRetriesWhileGatewayIsAway(t *testing.T) {
+	fails := 3
+	var got []string
+	r := &runner{ctx: context.Background(), c: &Config{
+		Send: func(l string) error {
+			if fails > 0 {
+				fails--
+				return fmt.Errorf("input/output error")
+			}
+			got = append(got, l)
+			return nil
+		},
+		SendRetry: time.Millisecond, SendPatience: time.Second,
+	}}
+	r.c.defaults()
+	if err := r.send("fwquery x"); err != nil || len(got) != 1 {
+		t.Fatalf("send after retries: err=%v got=%v", err, got)
+	}
+	r.c.Send = func(string) error { return fmt.Errorf("gone") }
+	r.c.SendPatience = 5 * time.Millisecond
+	if err := r.send("x"); err == nil {
+		t.Fatal("send must give up when the patience runs out")
+	}
+}

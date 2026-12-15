@@ -123,6 +123,8 @@ type Config struct {
 	IdleDelay    time.Duration // pause while the target is idle/erasing (default 3 s)
 	AckWait      time.Duration // wait for the manifest/install ack (default 4 s / 8 s)
 	ManifestIdle int           // consecutive idle answers before the manifest is resent (default 5)
+	SendPatience time.Duration // how long a failing write is retried, e.g. while the serial port is away (default 10 min)
+	SendRetry    time.Duration // pause between those retries (default 1 s)
 }
 
 // Result summarises a finished transfer.
@@ -157,6 +159,12 @@ func (c *Config) defaults() {
 	}
 	if c.ManifestIdle == 0 {
 		c.ManifestIdle = 5
+	}
+	if c.SendPatience == 0 {
+		c.SendPatience = 10 * time.Minute
+	}
+	if c.SendRetry == 0 {
+		c.SendRetry = time.Second
 	}
 	if c.Logf == nil {
 		c.Logf = func(string, ...any) {}
@@ -209,6 +217,33 @@ func (r *runner) wait(d time.Duration, match func(string) bool) (string, bool, e
 	}
 }
 
+// send writes one console line. A write error (the serial port dropped, the gateway is
+// restarting) does not end the transfer: it is retried until SendPatience runs out, since
+// the target keeps what it has and the next query shows what to send.
+func (r *runner) send(line string) error {
+	var deadline time.Time
+	for {
+		err := r.c.Send(line)
+		if err == nil {
+			if !deadline.IsZero() {
+				r.c.Logf("gateway is back, continuing")
+			}
+			return nil
+		}
+		if deadline.IsZero() {
+			deadline = time.Now().Add(r.c.SendPatience)
+			r.c.Logf("cannot write to the gateway (%v); retrying for up to %s", err, r.c.SendPatience)
+		} else if time.Now().After(deadline) {
+			return fmt.Errorf("gateway unreachable for %s: %w", r.c.SendPatience, err)
+		}
+		select {
+		case <-r.ctx.Done():
+			return r.ctx.Err()
+		case <-time.After(r.c.SendRetry):
+		}
+	}
+}
+
 func (r *runner) report(phase, msg string) {
 	r.p.Phase, r.p.Message = phase, msg
 	r.c.OnProgress(r.p)
@@ -233,7 +268,7 @@ func (r *runner) sendSigned(key uint8, val [sign.SetValBytes]byte, wait time.Dur
 	if err != nil {
 		return false, err
 	}
-	if err := r.c.Send(line); err != nil {
+	if err := r.send(line); err != nil {
 		return false, err
 	}
 	l, ok, err := r.wait(wait, r.ackMatcher(int(key)))
@@ -249,7 +284,7 @@ func (r *runner) sendSigned(key uint8, val [sign.SetValBytes]byte, wait time.Dur
 func (r *runner) query() (TargetStatus, error) {
 	id := strings.ToUpper(r.c.Target.Hex())
 	for try := 1; try <= r.c.QueryTries; try++ {
-		if err := r.c.Send("fwquery " + r.c.Target.Hex()); err != nil {
+		if err := r.send("fwquery " + r.c.Target.Hex()); err != nil {
 			return TargetStatus{}, err
 		}
 		l, ok, err := r.wait(r.c.QueryWait, func(l string) bool {
@@ -273,7 +308,7 @@ func (r *runner) sendChunk(idx int) error {
 	line := ChunkLine(r.c.Target, r.c.Image, idx)
 	want := "ok " + strconv.Itoa(idx)
 	for {
-		if err := r.c.Send(line); err != nil {
+		if err := r.send(line); err != nil {
 			return err
 		}
 		l, ok, err := r.wait(r.c.ChunkWait, func(l string) bool { return l == want || l == "busy" })
