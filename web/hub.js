@@ -165,7 +165,7 @@ function resetWizard() { provDisconnect(); setStep(1); }
 
 // ---------- a reusable node connection (USB serial or BLE NUS), text console ----------
 function makeConn() {
-  let port=null, dev=null, writer=null, onText=()=>{}, buf='', inFrame=false;
+  let port=null, dev=null, writer=null, reader=null, onText=()=>{}, onLost=()=>{}, buf='', inFrame=false;
   function feed(bytes) {
     for (const b of bytes) {
       if (b===0x7E) { inFrame=!inFrame; continue; }     // HDLC tunnel frame — not console text
@@ -176,14 +176,19 @@ function makeConn() {
   }
   return {
     set onLine(fn){ onText=fn; },
+    set onGone(fn){ onLost=fn; },       // the port went away by itself (unplugged, restarted)
+    get usb(){ return !!port; },
     async serial() {
-      port = await navigator.serial.requestPort(); await port.open({baudRate:115200});
+      const p = await navigator.serial.requestPort(); await p.open({baudRate:115200});
+      port = p; buf=''; inFrame=false;
       writer = port.writable.getWriter();
       // A node in RNode (KISS) mode ignores text on USB. KISS command 0xFF hands the console
       // back until the node restarts; the saved setting stays. A node in console mode sees
       // three stray bytes, and the newline discards them.
       await writer.write(new Uint8Array([0xC0,0xFF,0xC0,0x0A]));
-      (async()=>{ const rd=port.readable.getReader(); try{for(;;){const{value,done}=await rd.read(); if(done)break; feed(value);}}catch(e){} })();
+      const rd = reader = p.readable.getReader();
+      (async()=>{ try{for(;;){const{value,done}=await rd.read(); if(done)break; feed(value);}}catch(e){}
+        if (reader===rd) onLost(); })();
       return 'USB';
     },
     async ble() {
@@ -198,7 +203,13 @@ function makeConn() {
     async send(line) { if(!writer) return; const s=line+'\n';
       if (writer.write.length===1 && dev) await writer.write(s);
       else await writer.write(new TextEncoder().encode(s)); },
-    close() { try{port&&port.close();}catch(e){} try{dev&&dev.gatt.disconnect();}catch(e){} writer=null; }
+    // The port only closes once both its streams are released; without that it stays open and
+    // the next connect fails.
+    async close() {
+      const p=port, rd=reader, wr=writer, d=dev; port=reader=writer=dev=null;
+      if (p) { try{ await rd.cancel(); }catch(e){} try{ rd.releaseLock(); }catch(e){} try{ wr.releaseLock(); }catch(e){} try{ await p.close(); }catch(e){} }
+      try{ d&&d.gatt.disconnect(); }catch(e){}
+    }
   };
 }
 
@@ -283,9 +294,13 @@ prov.onLine = t => {
   }
 };
 
-async function provConnect(kind) {
+// Connection state for the Remote nodes tab, which has no console of its own.
+function connShow(state, text){ if (typeof remConn === 'function') remConn(state, text); }
+prov.onGone = () => { plog('the USB port closed (unplugged or restarted)'); provDisconnect(); connShow('bad','USB port closed: connect again'); };
+async function provConnect(kind) {          // true when the port is open
   $('provLog').textContent='';
   try {
+    if (provConnected) await provDisconnect();
     const label = await (kind==='usb'?prov.serial():prov.ble()); $('provNode').textContent=label;
     provConnected = true; kissPaused = false; plog('connected — reading node…');
     setTimeout(()=>prov.send('info'), 400);      // fw + node id + mesh state
@@ -297,12 +312,16 @@ async function provConnect(kind) {
     setTimeout(()=>prov.send('kiss'), 3200);      // RNode mode
     setTimeout(()=>prov.send('sleep'), 3600);     // repeater power
     setTimeout(()=>prov.send('lowbatt'), 4000);
-  } catch(e){ plog('connect failed: '+e); }
+    return true;
+  } catch(e){
+    const why = e.name==='NotFoundError' ? 'no port chosen'
+      : e.name==='NetworkError' || e.name==='InvalidStateError' ? 'the port is in use by another program or tab, or the board was just unplugged' : String(e);
+    plog('connect failed: '+why); connShow('bad','not connected: '+why); return false; }
 }
-function provDisconnect(){ prov.close(); provNodeId=null; provConnected=false;
+async function provDisconnect(){ const closing=prov.close(); provNodeId=null; provConnected=false; connShow('','not connected');
   $('provNode').textContent='not connected'; $('provNode').className='pill'; $('provFw').textContent='fw —';
   for (const id of ['ck-pin','ck-key','ck-kiss','ck-pwr']) mark(id,'','pending');
-  $('sleep_val').textContent='—'; $('lb_val').textContent='—'; }
+  $('sleep_val').textContent='—'; $('lb_val').textContent='—'; await closing; }
 function needConn(){ if(!provConnected){ plog('⚠ connect to the node first (USB or BLE)'); return false; } return true; }
 
 async function applyRf(){

@@ -56,7 +56,7 @@ function remWait(re, ms) {
     setTimeout(() => { const i = remWaiters.indexOf(w); if (i >= 0) { remWaiters.splice(i, 1); res(null); } }, ms); });
 }
 const remPending = new Map();      // target -> power asked for, awaiting its provisional ack
-const remNodes = new Map();        // id -> name (or '')
+const remNodes = new Map();        // id -> { name, hops, rssi, batt, fw }
 function remoteLine(t) {
   for (let i = 0; i < remWaiters.length; i++) { const m = t.match(remWaiters[i].re);
     if (m) { remWaiters.splice(i, 1)[0].res(m); break; } }
@@ -67,14 +67,63 @@ function remoteLine(t) {
     else { rlog('✓ ' + id.slice(0,8) + '… power ' + applied + ' dBm' + (m[4] === '1' ? ' (confirming…)' : ''));
       if (m[4] === '1' && remPending.get(id) === applied) { remPending.delete(id); ctrlCmd(id, 2, applied); } }
   } else if (/^\[ctrl\] (REJECTED|command flooded)/.test(t)) rlog(t);
-  // every 32-hex id the node mentions (neighbours, routes, announces) is offered as a target
-  const ids = t.match(/\b[0-9A-F]{32}\b/g);
-  if (ids && /^\[(nbr|route|ann|hb|nbrs?|rt)\b|^node|nbr|route/i.test(t)) {
-    const nm = t.match(/name=("?)([^"\s][^"]*?)\1(?:\s|$)/);
-    for (const id of ids) if (id !== provNodeId && !/^F+$/.test(id) && !/^0+$/.test(id)) {
-      if (!remNodes.has(id) || (nm && ids.length === 1)) remNodes.set(id, nm && ids.length === 1 ? nm[2] : (remNodes.get(id) || ''));
-    }
-    $('rem_nodes').innerHTML = [...remNodes].filter(([id]) => id !== provNodeId).map(([id, n]) => '<option value="' + id + '">' + (n ? n.replace(/[<>&"]/g, '') : '') + '</option>').join('');
+  // Known nodes: neighbours and routes from `info`, neighbours from `nbrdump`, and what each
+  // node says about itself in a `status` reply.
+  let n;
+  if ((m = t.match(/^\s+nbr ([0-9A-F]{32}) .*rssi=(-?\d+)/)) || (m = t.match(/^\[nbrs\] ([0-9A-F]{32}) .*rssi=(-?\d+)/))) {
+    n = remNode(m[1]); n.hops = 1; n.rssi = +m[2]; remDraw();
+  } else if ((m = t.match(/^\s+route dst=([0-9A-F]{32}) .*hops=(\d+)/))) {
+    if (+m[2] > 0) { n = remNode(m[1]); n.hops = +m[2]; remDraw(); }
+  } else if ((m = t.match(/^\[status\] ([0-9A-F]{32}) (.*)$/))) {
+    n = remNode(m[1]); const s = m[2]; let x;
+    if ((x = s.match(/\bfw=(\S+)/))) n.fw = x[1];
+    if ((x = s.match(/\bbatt=(\d+)mV\/(\d+)%/))) n.batt = +x[1] ? x[1] + ' mV (' + x[2] + '%)' : '';
+    if ((x = s.match(/\bname=(.+)$/))) n.name = x[1].trim();
+    remDraw();
+  }
+}
+function remNode(id) { if (!remNodes.has(id)) remNodes.set(id, { name: '', hops: 0 }); return remNodes.get(id); }
+function remDraw() {
+  const box = $('rem_nodes'), sel = $('rem_target').value.trim().toUpperCase();
+  const list = [...remNodes].filter(([id]) => id !== provNodeId);
+  box.replaceChildren(...list.map(([id, n]) => {
+    const b = document.createElement('button'), add = (tag, s) => { const e = document.createElement(tag); e.textContent = s; b.append(e); };
+    b.className = 'rnode' + (id === sel ? ' on' : ''); b.type = 'button'; b.title = id;
+    add('b', n.name || id.slice(0, 8) + '…');
+    if (n.name) add('span', id.slice(0, 8) + '…');
+    add('span', n.hops > 1 ? n.hops + ' hops away' : 'direct' + (n.rssi !== undefined ? ', ' + n.rssi + ' dBm' : ''));
+    if (n.batt) add('span', n.batt);
+    if (n.fw) add('span', 'fw ' + n.fw);
+    b.onclick = () => { $('rem_target').value = id; remDraw(); };
+    return b; }));
+  if (provConnected) $('rem_list_txt').textContent = list.length ? list.length + (list.length === 1 ? ' node' : ' nodes') + '. Pick one:' : 'No other node heard yet.';
+}
+function remConn(state, text) {
+  const e = $('rem_conn'); e.textContent = text; e.className = 'pill' + (state ? ' ' + state : '');
+  if (state === 'bad') rlog('✗ ' + text);
+  if (state !== 'ok') { remRun++; remNodes.clear(); remDraw(); $('rem_list_txt').textContent = 'Connect a node to see the nodes it knows of.'; }
+}
+// Ask the connected node whom it knows, then each of them for its name, battery and version.
+// Answers cross the radio, so the questions are spaced, and none are sent during a transfer.
+let remRun = 0;
+async function remList() {
+  const run = ++remRun, pause = ms => new Promise(r => setTimeout(r, ms)), live = () => run === remRun && provConnected;
+  $('rem_list_txt').textContent = 'Asking the connected node…';
+  for (let i = 0; i < 3 && live(); i++) {
+    await prov.send('info'); await pause(1500); if (!live()) return;
+    if (provNodeId) break;
+  }
+  if (!live()) return;
+  if (!provNodeId) { $('rem_list_txt').textContent = 'No answer.';
+    $('rem_conn').textContent = 'port open, but no node answers'; $('rem_conn').className = 'pill warn';
+    rlog('✗ the port opened but nothing on it answers like a node. Is it the right COM port?'); return; }
+  $('rem_conn').textContent = 'connected: ' + provNodeId.slice(0, 8) + '…'; $('rem_conn').className = 'pill ok';
+  await prov.send('nbrdump'); await pause(1000); remDraw();
+  for (const id of [...remNodes.keys()]) {
+    if (!live() || fwRun) return;
+    if (id === provNodeId) continue;
+    const w = remWait(new RegExp('^\\[status\\] ' + id), 5000);
+    await prov.send('status ' + id); await w;
   }
 }
 
@@ -104,8 +153,11 @@ $('rem_key_file').onchange = async e => {
 };
 
 // ---- settings ----
-$('rem_connect').onclick = () => provConnect('usb').then(() => setTimeout(() => prov.send('nbrdump'), 4600));
-$('rem_list').onclick = () => { if (provConnected) { prov.send('info'); setTimeout(() => prov.send('nbrdump'), 500); } else rlog('✗ connect a node over USB first'); };
+$('rem_connect').onclick = async () => {
+  if (provConnected && prov.usb) { remList(); return; }          // already connected under "Set up"
+  if (await provConnect('usb')) { remConn('ok', 'connecting…'); remList(); } };
+$('rem_target').oninput = remDraw;
+$('rem_list').onclick = () => { if (provConnected) remList(); else remConn('bad', 'not connected: press “Connect a node” first'); };
 $('rem_name_set').onclick = () => { const t = remTarget(); if (!t) return;
   const b = new TextEncoder().encode($('rem_name').value.trim());
   if (b.length > 20 || /[\x00-\x1f\x7f]/.test($('rem_name').value)) { rlog('✗ name: at most 20 bytes'); return; }

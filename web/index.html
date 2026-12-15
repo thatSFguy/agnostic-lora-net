@@ -65,6 +65,10 @@
   .pill { padding:2px 9px; border-radius:11px; font-size:12px; background:#26303d; color:var(--dim); }
   .pill.ok { color:var(--ok); } .pill.bad { color:var(--bad); } .pill.warn { color:var(--warn); }
   .mono { font-family:ui-monospace,monospace; }
+  .rnode { display:flex; flex-wrap:wrap; gap:2px 14px; align-items:baseline; width:100%; text-align:left; margin:6px 0; padding:9px 12px;
+           background:#13233b; color:var(--fg); border:1px solid var(--line); border-radius:8px; cursor:pointer; font:inherit; }
+  .rnode:hover { background:#1b2f4d; } .rnode.on { border-color:var(--acc); } .rnode b { min-width:11rem; }
+  .rnode span { color:var(--dim); font-size:13px; }
   code { background:#0e1722; padding:1px 6px; border-radius:5px; font-size:13px; }
   a { color:var(--acc); }
   .hide { display:none; }
@@ -398,6 +402,7 @@
       the controller key. A node obeys them only if it was given that key during set-up.</p>
     <div class="row">
       <button class="act primary" id="rem_connect">Connect a node (USB)</button>
+      <span class="pill" id="rem_conn">not connected</span>
       <span class="hint" style="margin:0">Any node of the mesh will do. Bluetooth cannot carry these commands.</span>
     </div>
   </div>
@@ -422,12 +427,16 @@
   <div class="card">
     <h3>Target node</h3>
     <div class="row">
-      <input type="text" id="rem_target" list="rem_nodes" placeholder="node id, 32 hex characters" maxlength="32" class="mono" style="flex:1;min-width:18rem">
-      <datalist id="rem_nodes"></datalist>
-      <button class="act" id="rem_list">List nodes heard</button>
+      <button class="act" id="rem_list">Refresh the list</button>
+      <span class="hint" style="margin:0" id="rem_list_txt">Connect a node to see the nodes it knows of.</span>
     </div>
-    <p class="hint" style="margin-bottom:0">The list offers the nodes the connected node knows of. Every
-      command below goes to this node and reports here when the node acknowledges it.</p>
+    <div id="rem_nodes"></div>
+    <div class="row">
+      <span class="lab">Node id</span>
+      <input type="text" id="rem_target" placeholder="pick one above, or type 32 hex characters" maxlength="32" class="mono" style="flex:1;min-width:18rem">
+    </div>
+    <p class="hint" style="margin-bottom:0">Every command below goes to this node. Its acknowledgement
+      appears in the log at the bottom of the page.</p>
   </div>
 
   <div class="card">
