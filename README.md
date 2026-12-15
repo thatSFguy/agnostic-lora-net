@@ -247,7 +247,7 @@ docs/                     hardware-bringup · tcp-bridge · remote-config · idl
 PlatformIO (`nordicnrf52` + Adafruit nRF52 core + RadioLib 7.x; host `g++` for tests):
 
 ```bash
-pio test -e native               # 197 host unit tests for lib/mesh (no hardware)
+pio test -e native               # 202 host unit tests for lib/mesh (no hardware)
 node test_web/run.mjs            # the web page in a real browser, against a simulated mesh (Node 22+, Chrome)
 pio run  -e wiscore_rak4631      # RAK4631
 pio run  -e xiao_nrf52           # Seeed XIAO nRF52840 + Wio-SX1262

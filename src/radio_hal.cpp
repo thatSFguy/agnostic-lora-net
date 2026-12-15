@@ -60,6 +60,9 @@ RadioCfg radio_default_config() {
 
 // Static members.
 volatile bool RadioHal::dio1_flag_ = false;
+#ifdef AGN_EVLOG
+volatile bool RadioHal::skip_irq_ = false;
+#endif
 RadioHal*     RadioHal::instance_  = nullptr;
 
 RadioHal::RadioHal()
@@ -77,6 +80,9 @@ RadioHal::RadioHal()
 // an interrupt. ALL SPI work (which is slow and must not run in interrupt context)
 // happens later in poll(). This is what keeps the radio core non-blocking (§2.6).
 void AGN_ISR_ATTR RadioHal::isr() {
+#ifdef AGN_EVLOG
+    if (skip_irq_) { skip_irq_ = false; return; }
+#endif
     dio1_flag_ = true;
 }
 
@@ -109,6 +115,13 @@ int16_t RadioHal::begin(RadioRxCallback on_rx, const RadioCfg& cfg) {
     SPI.begin();
 #endif
 
+    int16_t st = configure();
+    if (st == RADIOLIB_ERR_NONE) arm_rx();
+    return st;
+}
+
+// Everything the chip forgets when it resets. Called at boot and again if it stops answering.
+int16_t RadioHal::configure() {
     // Range-check the configured TX power against the hardware ceiling.
     int8_t power = cfg_.power_dbm;
     if (power > LORA_MAX_TX_POWER_DBM) power = LORA_MAX_TX_POWER_DBM;
@@ -177,8 +190,25 @@ int16_t RadioHal::begin(RadioRxCallback on_rx, const RadioCfg& cfg) {
 #else
     radio_.setDio1Action(RadioHal::isr);
 #endif
-    arm_rx();
     return RADIOLIB_ERR_NONE;
+}
+
+// The radio stopped answering. A frame that was on the air is lost (its sender's retries cover
+// it); one still waiting for a clear channel stays parked and goes out afterwards.
+void RadioHal::recover() {
+    uint32_t now = millis();
+    if (recover_failed_ && (int32_t)(now - recover_next_ms_) < 0) return;
+    recover_count_++;
+#if defined(LORA_POWER_EN)
+    // The supply is ours to switch: start from a chip that has really been off.
+    digitalWrite(LORA_POWER_EN, LOW);  delay(20);
+    digitalWrite(LORA_POWER_EN, HIGH); delay(10);
+#endif
+    refused_   = false;
+    dio1_flag_ = false;
+    if (configure() == RADIOLIB_ERR_NONE) arm_rx(); else refused_ = true;
+    if (refused_) { if (recover_failed_ < 255) recover_failed_++; recover_next_ms_ = millis() + 5000; }
+    else          { recover_failed_ = 0; next_cad_ms_ = millis() + (uint32_t)random(0, 50); }
 }
 
 // Re-apply PHY parameters to a running radio. Each setter is checked; on the first
@@ -210,13 +240,13 @@ void RadioHal::arm_rx() {
     fem_set_tx(false);   // FEM to RX/bypass (no-op without a FEM)
     rx_defer_ = false;
 #if defined(AGN_RADIO_LR1110)
-    radio_.startReceive();
+    if (radio_.startReceive() != RADIOLIB_ERR_NONE) refused_ = true;
 #else
     // Also latch "preamble detected" in the IRQ status (not on DIO1) so start_cad()
     // can tell that a frame is arriving.
-    radio_.startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF,
-                        RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED),
-                        RADIOLIB_IRQ_RX_DEFAULT_MASK, 0);
+    if (radio_.startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF,
+                            RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED),
+                            RADIOLIB_IRQ_RX_DEFAULT_MASK, 0) != RADIOLIB_ERR_NONE) refused_ = true;
 #endif
 }
 
@@ -283,6 +313,7 @@ void RadioHal::start_cad() {
     }
     cad_count_++;
     state_ = CAD;
+    op_start_ms_ = millis(); op_limit_ms_ = mesh::radio_cad_limit_ms(cfg_.sf, cfg_.bw_hz);
     if (radio_.startChannelScan() != RADIOLIB_ERR_NONE) start_pending_tx();
 }
 
@@ -293,18 +324,30 @@ void RadioHal::start_pending_tx() {
     // startTransmit copies the frame into the radio FIFO synchronously, so the
     // pending slot frees as soon as the call returns.
     int16_t st = radio_.startTransmit(pend_buf_, pend_len_);
+    op_limit_ms_ = mesh::radio_tx_limit_ms((uint32_t)(radio_.getTimeOnAir(pend_len_) / 1000u));
     pend_len_ = 0;
     if (st != RADIOLIB_ERR_NONE) {
         // Mirror the old send() failure path: recover into RX and drop the frame
         // (per-hop ARQ re-sends data; beacons have the next period).
         arm_rx();
+        refused_ = true;
         return;
     }
     state_ = TX;
-    tx_start_ms_ = millis(); tx_starts_++;
+    op_start_ms_ = tx_start_ms_ = millis(); tx_starts_++;
 }
 
 bool RadioHal::poll() {
+    // An interrupt that is already flagged is handled below, however late we got here.
+    if (refused_ || !dio1_flag_) {
+        switch (mesh::radio_watch(state_ != RX, op_start_ms_, op_limit_ms_, millis(),
+                                  digitalRead(LORA_DIO1) == HIGH, refused_)) {
+            case mesh::RadioWatch::SERVICE: late_irq_++; dio1_flag_ = true; break;
+            case mesh::RadioWatch::RECOVER: recover(); return true;
+            case mesh::RadioWatch::WAIT:    break;
+        }
+    }
+
     // Backoff expired while the channel was busy? Re-scan for the parked frame —
     // but never while a DIO1 event is pending (same stale-flag race as send()).
     if (state_ == RX && pend_len_ > 0 && !dio1_flag_ &&

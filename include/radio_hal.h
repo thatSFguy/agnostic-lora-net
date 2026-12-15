@@ -18,6 +18,7 @@
 #include <Arduino.h>
 #include <RadioLib.h>
 #include "packet.h"
+#include "radio_watch.h"
 #include "board_config.h"
 
 // The radio chip is selected per-board in board_config.h. RadioLib's LR1110 and
@@ -109,6 +110,16 @@ public:
     // Put the radio chip to sleep (microamps). Nothing wakes it but a reboot: used only
     // by the low-battery cut-off.
     void sleep() { radio_.sleep(); }
+    // Times the radio stopped answering and was set up again, finished work whose interrupt
+    // was missed, and how many set-ups in a row have failed (0 = the radio works).
+    uint32_t recover_count() const  { return recover_count_; }
+    uint32_t late_irq_count() const { return late_irq_; }
+    uint8_t  recover_failed() const { return recover_failed_; }
+#ifdef AGN_EVLOG
+    // Bench: provoke the faults. Lose the next interrupt; or reset the chip behind our back.
+    void test_lose_irq()   { skip_irq_ = true; }
+    void test_reset_chip() { radio_.reset(); }
+#endif
     uint32_t tx_start_ms() const { return tx_start_ms_; }            // when the last frame went on air
     uint32_t tx_starts() const { return tx_starts_; }
 
@@ -142,6 +153,8 @@ private:
 
     static const uint8_t CAD_MAX_TRIES = 4;   // busy verdicts before sending anyway
 
+    int16_t configure();             // bring the chip up from scratch with cfg_
+    void recover();                  // the chip stopped answering: configure() again
     void arm_rx();                   // (re)enter continuous receive
     void start_cad();                // kick a channel scan for the pending frame
     void start_pending_tx();         // air the pending frame now
@@ -172,6 +185,13 @@ private:
     bool     tcxo_ = true;
     uint32_t cad_count_ = 0, cad_in_frame_ = 0, cad_in_pre_ = 0, cad_defer_forced_ = 0;
     uint32_t tx_start_ms_ = 0, tx_starts_ = 0;
+    uint32_t op_start_ms_ = 0, op_limit_ms_ = 0;   // the running transmission or scan (radio_watch.h)
+    bool     refused_ = false;                     // the chip rejected a command it must accept
+    uint32_t recover_count_ = 0, late_irq_ = 0, recover_next_ms_ = 0;
+    uint8_t  recover_failed_ = 0;
+#ifdef AGN_EVLOG
+    static volatile bool skip_irq_;
+#endif
     bool     rx_defer_ = false;      // holding a scan because a frame is arriving
     uint32_t rx_defer_t0_ = 0;
 

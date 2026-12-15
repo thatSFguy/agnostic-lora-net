@@ -3047,6 +3047,8 @@ static void print_info() {
              (long)radio.last_ferr_hz(), (long)radio.min_ferr_hz(), (long)radio.max_ferr_hz(),
              radio.tcxo() ? "tcxo" : "xtal");
     Serial.println(dl);
+    snprintf(dl, sizeof(dl), "radio restarts=%lu lateirq=%lu", (unsigned long)radio.recover_count(), (unsigned long)radio.late_irq_count());
+    Serial.println(dl);
 #ifdef AGN_VBAT_PIN
     if (batt_scale > 0.0f) {
         snprintf(l, sizeof(l), "batt mv=%u pct=%u", (unsigned)batt_last_mv,
@@ -3444,6 +3446,10 @@ static void handle_command(char* line) {
             Serial.println(l); Serial.flush();
         }
         evlog_n = 0;
+    } else if (!strcmp(cmd, "radiofault")) {   // radiofault irq | radiofault chip — bench: lose an interrupt / reset the chip
+        char* a = strtok(nullptr, " ");
+        if (a && !strcmp(a, "irq")) radio.test_lose_irq(); else if (a && !strcmp(a, "chip")) radio.test_reset_chip();
+        Serial.println("radiofault done");
     } else if (!strcmp(cmd, "sardrop")) {      // sardrop <n> — bench: drop fragment 1 of the next n transfers
         char* a = strtok(nullptr, " ");
         bench_sar_drop = a ? (uint8_t)atoi(a) : 0;
@@ -4077,8 +4083,10 @@ void setup() {
     //   FAST blink ~5Hz -> radio.begin() returned an ERROR (code in serial if avail)
     //   slow blink (3s) -> success, main loop running (see heartbeat below)
     if (st != RADIOLIB_ERR_NONE) {
-        uint32_t lastp = 0;
+        // Try again from a restart after a minute: a node out of reach must not stay here.
+        uint32_t lastp = 0, failed_at = millis();
         while (true) {
+            if (millis() - failed_at > 60000UL) node_reboot();
 #ifdef LED_BUILTIN
             led_on();  delay(100);
             led_off(); delay(100);
@@ -4213,6 +4221,14 @@ static void agn_loop_once() {
     // 1) Service the radio (TX-done / RX-done). Cheap when nothing is pending; this
     //    is the only place SPI work happens, keeping the radio core non-blocking.
     radio.poll();
+    { static uint32_t seen = 0;
+      if (radio.recover_count() != seen) {
+          seen = radio.recover_count();
+          char l[80]; snprintf(l, sizeof(l), "[radio] stopped answering: set up again (%lu since boot)%s",
+                               (unsigned long)seen, radio.recover_failed() ? ", FAILED" : "");
+          Serial.println(l);
+          if (radio.recover_failed() >= 6) node_reboot();     // half a minute without a radio
+      } }
 #ifdef AGN_EVLOG
     { static uint32_t seen = 0;          // 'S' = the frame handed over at the last 'T' is now on air
       if (radio.tx_starts() != seen) { seen = radio.tx_starts(); ev('S', nullptr, (uint16_t)(millis() - radio.tx_start_ms())); } }
