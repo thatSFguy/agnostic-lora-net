@@ -247,7 +247,8 @@ docs/                     hardware-bringup · tcp-bridge · remote-config · idl
 PlatformIO (`nordicnrf52` + Adafruit nRF52 core + RadioLib 7.x; host `g++` for tests):
 
 ```bash
-pio test -e native               # 179 host unit tests for lib/mesh (no hardware)
+pio test -e native               # 197 host unit tests for lib/mesh (no hardware)
+node test_web/run.mjs            # the web page in a real browser, against a simulated mesh (Node 22+, Chrome)
 pio run  -e wiscore_rak4631      # RAK4631
 pio run  -e xiao_nrf52           # Seeed XIAO nRF52840 + Wio-SX1262
 pio run  -e promicro             # Pro Micro nRF52840 + SX1262
@@ -464,8 +465,9 @@ reports, and docs/test improvements that don't grow the feature set.
 - **Keep the core portable and unchanged.** The mesh logic in `lib/mesh/` builds for both the
   host and the MCU with **no Arduino dependencies**. A board PR should not need to touch it;
   if you think it does, open a bug first.
-- **Run the tests before you push:** `pio test -e native` (firmware core) and
-  `go test ./...` in `controller/` (Go control plane). CI runs the build matrix in
+- **Run the tests before you push:** `pio test -e native` (firmware core),
+  `go test ./...` in `controller/` (Go control plane) and `node test_web/run.mjs` (web page).
+  CI runs all of them and the build matrix in
   [`.github/workflows/build.yml`](.github/workflows/build.yml).
 
 Bug reports and **security reports** ([SECURITY.md](SECURITY.md)) are always welcome. No

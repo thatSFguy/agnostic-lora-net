@@ -31,6 +31,9 @@ func TestServe(t *testing.T) {
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "AGN Controller") {
 		t.Fatalf("/ -> %d, body has dashboard: %v", rr.Code, strings.Contains(rr.Body.String(), "AGN Controller"))
 	}
+	if !strings.Contains(rr.Body.String(), `<link rel="icon"`) {
+		t.Fatal("the dashboard has no icon")
+	}
 
 	// "/api/state" serves the snapshot.
 	rr2 := httptest.NewRecorder()

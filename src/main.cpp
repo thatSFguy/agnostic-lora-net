@@ -41,6 +41,8 @@
 // compiled in (radio config is not BLE-specific). fs_compat.h gives us the same
 // InternalFS/File surface on nRF52 (Adafruit LittleFS) and ESP32 (core LittleFS).
 #include "fs_compat.h"
+#include "ble_name.h"
+#include "boot_ids.h"
 #include "fwxfer.h"
 #ifdef AGN_BLE
 #include <bluefruit.h>     // nRF52 SoftDevice BLE — Req 1 coexistence experiment
@@ -728,15 +730,11 @@ static void ble_stop_adv() {
 // config apps) scan/filter on that prefix. Friendly name when the operator set one, else a
 // short id slice ("ALN-<8hex>"). The name is NOT an id source — the app reads the full
 // 32-hex id from `registered … at <node>` / `[hb] node=` after connecting.
-static const uint8_t BLE_NAME_BUF = AGN_NAME_MAX + 7;   // "RNode " + up to 20 chars + NUL
-static void ble_adv_name(char* out, size_t cap) {
+static const size_t BLE_NAME_BUF = mesh::BLE_NAME_BUF;
+static_assert(AGN_NAME_MAX == mesh::BLE_NAME_FRIENDLY_MAX, "the Bluetooth name buffer is sized for the friendly name");
+static void ble_adv_name(char* out, size_t cap) {          // lib/mesh/ble_name.h
     char idhx[33]; nid_hex(my_id, idhx);
-    // Reticulum clients look for a bonded device named "RNode ...": in KISS mode be one,
-    // with the friendly name after it (26 chars at most, fits the scan response).
-    if (kiss_mode && node_name[0]) { snprintf(out, cap, "RNode %s", node_name); return; }
-    if (kiss_mode) { snprintf(out, cap, "RNode %.4s", idhx); return; }
-    if (node_name[0]) { snprintf(out, cap, "ALN-%s", node_name); return; }
-    snprintf(out, cap, "ALN-%.8s", idhx);               // e.g. "ALN-B0459C80"
+    mesh::ble_adv_name(out, cap, kiss_mode, node_name, idhx);
 }
 
 // Apply the advertised name live (after `name` or a `kiss` mode change).
@@ -4018,8 +4016,8 @@ void setup() {
     // loc_pktid numbers the control plane (command acks, status and firmware replies): from 0,
     // a restarted node applied commands but its acks and replies were dropped by its peers.
     { uint8_t r[6]; entropy_fill(r, sizeof(r));
-      sar_xfer_id = (uint16_t)(r[0] | (r[1] << 8)); data_seq = (uint16_t)(r[2] | (r[3] << 8));
-      loc_pktid = (uint16_t)(r[4] | (r[5] << 8)); }
+      const mesh::BootIds b = mesh::boot_ids(r);
+      sar_xfer_id = b.sar_xfer; data_seq = b.data_seq; loc_pktid = b.loc_pktid; }
     rns_replay.clear();
     static mesh::Forwarder fwd_inst(my_id, router_inst);
     forwarder = &fwd_inst;
