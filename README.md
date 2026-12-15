@@ -308,7 +308,8 @@ the node answer the RNode host protocol on USB and on Bluetooth.
   has connected takes delivery in place of USB.
 - **Routing.** The node reads the destination from each Reticulum packet. It learns
   which mesh node serves which destination from the announces that pass through,
-  sends announces to every node, and sends everything else to the one node that needs
+  sends announces to the nodes known to have a Reticulum host and to one other
+  node in turn (to find new ones), and sends everything else to the one node that needs
   it. `rns` on the console shows what it has learned.
 - **Console.** In RNode mode the USB port does not speak text. The setup page pauses
   RNode mode to talk to the node; closing the port or a restart resumes it.

@@ -62,6 +62,7 @@ void RnsFanout::mark_seen(const uint8_t* key, uint32_t now_ms) {
 
 void RnsFanout::pop_front() {
     if (count_ == 0) return;
+    serial_++;
     for (uint8_t i = 1; i < count_; i++) q_[i - 1] = q_[i];
     has_key_ = (uint8_t)(has_key_ >> 1);
     count_--;
@@ -110,11 +111,15 @@ bool RnsFanout::ready(uint32_t now_ms) {
     return count_ > 0 && credit_ > 0;
 }
 
-void RnsFanout::sent(uint32_t airtime_ms, uint32_t now_ms) {
+void RnsFanout::charge(uint32_t airtime_ms, uint32_t now_ms) {
     accrue(now_ms);
     int64_t c = (int64_t)credit_ - (int64_t)airtime_ms;
     if (c < INT32_MIN) c = INT32_MIN;
     credit_ = (int32_t)c;
+}
+
+void RnsFanout::sent(uint32_t airtime_ms, uint32_t now_ms) {
+    charge(airtime_ms, now_ms);
     pop_front();
     sent_++;
 }

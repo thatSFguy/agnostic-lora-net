@@ -48,6 +48,13 @@ public:
     // (which may go negative — a debt that delays the next release).
     void sent(uint32_t airtime_ms, uint32_t now_ms);
 
+    // One copy of the head went out: charge it and keep the packet for the next copy.
+    void charge(uint32_t airtime_ms, uint32_t now_ms);
+
+    // Changes whenever the head packet leaves the queue, so a sender working through its
+    // copies notices when the packet was pushed out by newer ones.
+    uint32_t head_serial() const { return serial_; }
+
     // Drop the head without charging.
     void drop_head();
 
@@ -87,6 +94,7 @@ private:
     uint32_t burst_ = 0;
     uint16_t share_ = 0;
     uint32_t last_ms_ = 0;
+    uint32_t serial_ = 0;
     uint32_t rem_ = 0;               // sub-ms remainder, in units of 1/1000 ms
 
     uint32_t sent_ = 0, dup_ = 0, replaced_ = 0, lost_ = 0;

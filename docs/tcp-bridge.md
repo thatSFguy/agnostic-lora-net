@@ -129,7 +129,8 @@ kiss off         # back to the normal console (persisted)
 In `kiss auto` the node reads each Reticulum packet's header and routes it by
 destination: unicast to the node a destination was learned from, link traffic to the
 node that sent the LINKREQUEST, proofs back along the reverse route. Announces and
-plain packets are sent by unicast to the nodes it knows, under an airtime budget, and
+plain packets are sent by unicast to every node that has sent Reticulum traffic
+and to one other node in turn, under an airtime budget, and
 the latest announces are replayed to a host that connects later. The console command
 `rns` shows what the node has learned. The mesh's own radio settings stay in force.
 
