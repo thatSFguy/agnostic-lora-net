@@ -163,7 +163,20 @@ function blake2b(data, outlen) {
 }
 
 // ---- firmware update ----
-let fwImg = null, fwHash = null, fwRun = false, fwStop = false, fwStaged = null;
+let fwImg = null, fwHash = null, fwRun = false, fwStop = false, fwStaged = null, fwLock = null;
+// While a transfer runs: ask before the page is closed, and keep the computer awake. The
+// wake lock is dropped by the browser when the tab is hidden, so it is taken again when
+// the tab comes back. Neither can be forced: a closed lid still stops the transfer.
+window.addEventListener('beforeunload', e => { if (fwRun) { e.preventDefault(); e.returnValue = ''; } });
+async function fwAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !fwLock) { fwLock = await navigator.wakeLock.request('screen'); fwLock.addEventListener('release', () => { fwLock = null; }); }
+    if (!on && fwLock) { await fwLock.release(); fwLock = null; }
+  } catch (e) { fwLock = null; }
+  $('rem_fw_awake').textContent = !on ? '' : fwLock ? 'Keeping this computer awake while the transfer runs. Leave this tab in front.'
+    : 'This browser cannot keep the computer awake: turn sleep off yourself until the transfer is done.';
+}
+document.addEventListener('visibilitychange', () => { if (fwRun && document.visibilityState === 'visible') fwAwake(true); });
 async function fwLoad() {
   let buf;
   if ($('rem_fw_file').files[0]) buf = await $('rem_fw_file').files[0].arrayBuffer();
@@ -200,6 +213,7 @@ async function fwSendChunk(t, idx) {
 async function fwStart() {
   const t = remTarget(); if (!t || fwRun) return;
   fwRun = true; fwStop = false; fwStaged = null; $('rem_fw_install').disabled = true;
+  await fwAwake(true);
   try {
     fwProgress(0, 0, 'reading the image…'); await fwLoad();
     const total = Math.ceil(fwImg.length / FWX_CHUNK);
@@ -226,7 +240,7 @@ async function fwStart() {
     }
     if (fwStop) { fwProgress(0, 0, 'stopped. Start again to continue where it left off.'); rlog('transfer stopped'); }
   } catch (e) { rlog('✗ ' + e.message); fwProgress(0, 0, 'failed: ' + e.message); }
-  fwRun = false;
+  fwRun = false; fwAwake(false);
 }
 $('rem_fw_start').onclick = fwStart;
 $('rem_fw_stop').onclick = () => { fwStop = true; };

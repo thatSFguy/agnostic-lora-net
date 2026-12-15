@@ -476,7 +476,13 @@
       <button class="act" id="rem_fw_install" disabled>Install and restart</button>
     </div>
     <div class="bar"><div id="rem_fw_bar"></div></div>
-    <p class="hint" id="rem_fw_txt" style="margin-bottom:0">Stopping, or closing the page, loses nothing: start again and only the missing part is sent.</p>
+    <p class="hint" id="rem_fw_txt">Not started.</p>
+    <p class="hint" id="rem_fw_awake" style="color:var(--warn)"></p>
+    <p class="hint" style="margin-bottom:0"><b>Keep this page open and in front, and the computer awake and
+      plugged in, until it says complete.</b> The page asks before closing and tries to stop the
+      computer sleeping, but a closed lid or a hidden tab can still pause it. If that happens
+      nothing is lost: press <i>Send image</i> again and only the missing part is sent. For an
+      unattended update use the <code>agnctl</code> program.</p>
   </div>
 
   <div class="card">
