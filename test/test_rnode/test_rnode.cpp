@@ -142,10 +142,28 @@ static void test_rns_startup_stream() {
     TEST_ASSERT_EQUAL_UINT32(0x36C00000u, r.freq());
 }
 
+// What the Reticulum web client (js/rnode.js) asks on connect, in order. It waits for every
+// answer and gives up after 10 s without one, so each must come, with the length it needs.
+static void test_web_client_connect() {
+    RNodeResponder r; RNodeReply rep; r.set_battery(80);
+    struct { uint8_t cmd; uint8_t data[4]; uint8_t n, want; } ask[] = {
+        { RN_CMD_DETECT, {0x73}, 1, 1 }, { RN_CMD_FW_VERSION, {0}, 1, 2 }, { RN_CMD_STAT_BAT, {}, 0, 1 },
+        { RN_CMD_FREQUENCY, {0x36,0x0A,0x01,0x40}, 4, 4 }, { RN_CMD_BANDWIDTH, {0,0,0xF4,0x24}, 4, 4 },
+        { RN_CMD_SF, {7}, 1, 1 }, { RN_CMD_CR, {5}, 1, 1 }, { RN_CMD_TXPOWER, {14}, 1, 1 }, { RN_CMD_RADIO_STATE, {1}, 1, 1 } };
+    for (auto& a : ask) {
+        TEST_ASSERT_EQUAL(RNodeResponder::HANDLED, run(r, rep, a.cmd, a.data, a.n));
+        TEST_ASSERT_EQUAL_UINT8(a.cmd, rep.cmd); TEST_ASSERT_EQUAL_UINT8(a.want, rep.len);
+        if (a.cmd == RN_CMD_STAT_BAT) TEST_ASSERT_EQUAL_UINT8(80, rep.data[0]);
+    }
+    TEST_ASSERT_EQUAL_UINT8(1, r.state());
+    r.set_battery(255); run(r, rep, RN_CMD_STAT_BAT); TEST_ASSERT_EQUAL_UINT8(100, rep.data[0]);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_detect); RUN_TEST(test_detect_and_leave_reset_radio_state); RUN_TEST(test_fw_platform_mcu); RUN_TEST(test_param_echo);
     RUN_TEST(test_radio_state); RUN_TEST(test_data_passthrough);
     RUN_TEST(test_unknown_and_ignored); RUN_TEST(test_malformed); RUN_TEST(test_rns_startup_stream);
+    RUN_TEST(test_web_client_connect);
     return UNITY_END();
 }

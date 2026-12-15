@@ -14,6 +14,8 @@
 //   TXPOWER/SF/CR [u8]               echo   } bandwidth, txpower, sf and radio
 //   RADIO_STATE [0|1|0xFF=ask]       echo   } state with what it sent, and aborts
 //   ST/LT_ALOCK [u16 BE]             echo     on mismatch (CR is not compared)
+//   STAT_BAT []                      battery percent, one byte. RNS never asks; the Reticulum
+//                                    web client does, and gives up connecting without it.
 //
 // Radio parameters are SHADOW values only: stored and echoed, never applied —
 // the real PHY is the mesh's. Data (cmd 0x00) is reported to the caller, which
@@ -28,7 +30,7 @@ namespace mesh {
 constexpr uint8_t RN_CMD_DATA = 0x00, RN_CMD_FREQUENCY = 0x01, RN_CMD_BANDWIDTH = 0x02,
                   RN_CMD_TXPOWER = 0x03, RN_CMD_SF = 0x04, RN_CMD_CR = 0x05,
                   RN_CMD_RADIO_STATE = 0x06, RN_CMD_DETECT = 0x08,
-                  RN_CMD_ST_ALOCK = 0x0B, RN_CMD_LT_ALOCK = 0x0C,
+                  RN_CMD_ST_ALOCK = 0x0B, RN_CMD_LT_ALOCK = 0x0C, RN_CMD_STAT_BAT = 0x27,
                   RN_CMD_PLATFORM = 0x48, RN_CMD_MCU = 0x49, RN_CMD_FW_VERSION = 0x50;
 constexpr uint8_t RN_DETECT_REQ = 0x73, RN_DETECT_RESP = 0x46;
 constexpr uint8_t RN_PLATFORM_ESP32 = 0x80, RN_PLATFORM_NRF52 = 0x70;
@@ -52,6 +54,8 @@ public:
     RNodeResponder(uint8_t platform = RN_PLATFORM_NRF52, uint8_t mcu = RN_MCU_NRF52)
         : platform_(platform), mcu_(mcu) {}
 
+    void set_battery(uint8_t pct) { battery_ = pct > 100 ? 100 : pct; }   // 0 = empty or not known
+
     // frame[0] = cmd, frame[1..len) = payload (as KissDecoder delivers it).
     Result handle(const uint8_t* frame, uint16_t len, RNodeReply* reply) {
         reply->len = 0;
@@ -74,6 +78,7 @@ public:
             return HANDLED;
         case RN_CMD_PLATFORM: put1(reply, platform_); return HANDLED;
         case RN_CMD_MCU:      put1(reply, mcu_);      return HANDLED;
+        case RN_CMD_STAT_BAT: put1(reply, battery_);  return HANDLED;
         case RN_CMD_FREQUENCY: if (n == 4) { freq_ = be32(p); echo32(reply, freq_); } return HANDLED;
         case RN_CMD_BANDWIDTH: if (n == 4) { bw_ = be32(p);   echo32(reply, bw_); }   return HANDLED;
         case RN_CMD_TXPOWER:   if (n == 1) { txp_ = p[0]; put1(reply, txp_); }        return HANDLED;
@@ -91,7 +96,7 @@ public:
         case 0x0A: state_ = 0; return HANDLED;      // LEAVE: host is going away
         case 0x07: case 0x0F:
         case 0x21: case 0x22: case 0x23: case 0x24: case 0x25: case 0x26:
-        case 0x27: case 0x28: case 0x29:
+        case 0x28: case 0x29:
         case 0x30: case 0x40: case 0x41: case 0x42: case 0x43: case 0x46:
         case 0x51: case 0x55: case 0x66: case 0x90:
             return HANDLED;
@@ -118,7 +123,7 @@ private:
         r->data[0] = (uint8_t)(v >> 24); r->data[1] = (uint8_t)(v >> 16);
         r->data[2] = (uint8_t)(v >> 8);  r->data[3] = (uint8_t)v; r->len = 4;
     }
-    uint8_t  platform_, mcu_;
+    uint8_t  platform_, mcu_, battery_ = 0;
     uint32_t freq_ = 0, bw_ = 0;
     uint16_t st_ = 0, lt_ = 0;
     uint8_t  txp_ = 0, sf_ = 0, cr_ = 0, state_ = 0;

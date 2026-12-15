@@ -792,6 +792,7 @@ static void ble_setup() {
 // One KISS frame from a BLE host: frame[0] = command, the rest its payload.
 static void ble_kiss_frame(const uint8_t* fr, uint16_t n) {
     mesh::RNodeReply rr;
+    rnode_ble.set_battery(batt_last_mv ? batt_pct(batt_last_mv) : 0);
     mesh::RNodeResponder::Result res = rnode_ble.handle(fr, n, &rr);
     if (rr.len) {
         uint8_t rf[16]; uint16_t rn = mesh::kiss_encode(rr.cmd, rr.data, rr.len, rf, sizeof(rf));
@@ -3907,6 +3908,7 @@ static void poll_console() {
                     Serial.println("KISS: returned to console (persisted setting unchanged)");
                 } else {
                     mesh::RNodeReply rr;
+                    rnode.set_battery(batt_last_mv ? batt_pct(batt_last_mv) : 0);
                     mesh::RNodeResponder::Result res = rnode.handle(kiss_rx.frame(), kiss_rx.len(), &rr);
                     if (rr.len) {
                         uint8_t rf[16]; uint16_t rn = mesh::kiss_encode(rr.cmd, rr.data, rr.len, rf, sizeof(rf));
