@@ -28,14 +28,15 @@ void test_host_every_time_and_one_other_in_turn() {
     TEST_ASSERT_EQUAL(2, tried[1]); TEST_ASSERT_EQUAL(2, tried[2]); TEST_ASSERT_EQUAL(0, tried[3]); TEST_ASSERT_EQUAL(2, tried[4]);
 }
 
-// Without a known host four are tried at once, and all ten get their turn.
+// Without a known host eight are tried at once, and all ten get their turn.
 void test_no_host_known_yet() {
     node_id_t r[10]; for (int i = 0; i < 10; i++) r[i] = N(i + 1);
     uint8_t g[RnsTargets::TARGETS_CAP]; RnsTargets t; bool seen[11] = {}; int all = 0;
-    for (int p = 0; p < 3; p++) { TEST_ASSERT_EQUAL_UINT8(4, run(t, r, 10, 5, g)); for (int i = 0; i < 4; i++) { if (!seen[g[i]]) all++; seen[g[i]] = true; } }
+    for (int p = 0; p < 2; p++) { TEST_ASSERT_EQUAL_UINT8(8, run(t, r, 10, 5, g)); for (int i = 0; i < 8; i++) { if (!seen[g[i]]) all++; seen[g[i]] = true; } }
     TEST_ASSERT_EQUAL(10, all);
     TEST_ASSERT_EQUAL_UINT8(2, run(t, r, 2, 5, g)); TEST_ASSERT_TRUE(g[0] != g[1]);      // fewer nodes: each once
     TEST_ASSERT_EQUAL_UINT8(0, run(t, r, 0, 5, g));
+    t.clear(); TEST_ASSERT_EQUAL_UINT8(5, run(t, r, 5, 5, g));      // seen on the bench: with five neighbours the fifth was left out
 }
 
 // Seen on the bench: one companion had been heard right after a restart, so the only request
@@ -44,7 +45,7 @@ void test_after_a_restart_every_node_is_tried_soon() {
     node_id_t r[7]; for (int i = 0; i < 7; i++) r[i] = N(i + 1);
     uint8_t g[RnsTargets::TARGETS_CAP]; RnsTargets t; t.heard(r[0], 1); bool seen[8] = {}; int all = 0;
     TEST_ASSERT_EQUAL_UINT8(2, run(t, r, 2, 2, g)); seen[g[1]] = true; all++;           // few routes yet
-    for (int p = 0; p < 2; p++) { uint8_t c = run(t, r, 7, 3, g); TEST_ASSERT_EQUAL_UINT8(5, c); for (int i = 1; i < c; i++) { if (!seen[g[i]]) all++; seen[g[i]] = true; } }
+    { uint8_t c = run(t, r, 7, 3, g); TEST_ASSERT_EQUAL_UINT8(7, c); for (int i = 1; i < c; i++) { if (!seen[g[i]]) all++; seen[g[i]] = true; } }
     TEST_ASSERT_EQUAL(6, all);
     TEST_ASSERT_EQUAL_UINT8(2, run(t, r, 7, 4, g));                                      // then one at a time
 }

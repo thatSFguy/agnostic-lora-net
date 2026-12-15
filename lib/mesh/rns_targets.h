@@ -18,8 +18,8 @@ namespace mesh {
 class RnsTargets {
 public:
     static const uint8_t  HOSTS_CAP    = 16;
-    static const uint8_t  TARGETS_CAP  = HOSTS_CAP + 4;
-    static const uint8_t  PROBES_FIRST = 4;                     // at once, until all were tried
+    static const uint8_t  TARGETS_CAP  = HOSTS_CAP + 8;
+    static const uint8_t  PROBES_FIRST = 8;                     // at once, until all were tried
     static const uint32_t HOST_TTL_MS  = 24UL * 3600 * 1000;    // apps announce about hourly at the slowest
 
     void clear() { for (Host& h : hosts_) h.used = false; count_ = pos_ = 0; next_probe_ = 0; }
