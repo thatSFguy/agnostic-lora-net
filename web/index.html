@@ -36,6 +36,12 @@
   .role { background:#13233b; border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
   .role b { display:block; font-size:15px; margin-bottom:2px; }
   .role p { color:var(--dim); font-size:13px; margin:0 0 10px; }
+  .role.on { border-color:var(--ok); box-shadow:0 0 0 1px var(--ok); } .role .pill { float:right; display:none; } .role.on .pill { display:inline; }
+  /* result of the last action: stays in view, since the buttons are spread over a long page */
+  #provMsg { position:sticky; top:8px; z-index:5; margin:0 0 18px; padding:11px 16px; border-radius:10px; font-size:14px;
+             background:#16202c; border:1px solid var(--line); box-shadow:0 4px 14px #0008; overflow-wrap:anywhere; }
+  #provMsg:empty { display:none; } #provMsg.ok { border-color:var(--ok); color:var(--ok); }
+  #provMsg.bad { border-color:var(--bad); color:var(--bad); } #provMsg.warn { border-color:var(--warn); color:var(--warn); }
   .foot { color:var(--dim); font-size:12.5px; text-align:center; margin-top:28px; }
   main { max-width:840px; margin:0 auto; padding:22px 20px 60px; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:12px;
@@ -226,24 +232,25 @@
         <span id="provFw" class="pill">fw —</span>
       </div>
     </div>
+    <div id="provMsg" role="status"></div>
 
     <div class="card">
       <h3>What is this node?</h3>
       <div class="roles">
-        <div class="role">
-          <b>Companion</b>
+        <div class="role" id="card_companion">
+          <span class="pill ok">✓ this node</span><b>Companion</b>
           <p>A phone or computer attaches to it. Turns on Reticulum (RNode) mode and Bluetooth,
             turns sleep off.</p>
           <button class="act" id="role_companion">Set up as companion</button>
         </div>
-        <div class="role">
-          <b>Repeater</b>
+        <div class="role" id="card_repeater">
+          <span class="pill ok">✓ this node</span><b>Repeater</b>
           <p>Relays only, usually on solar. Turns Reticulum mode and Bluetooth off, turns sleep
             on. Then calibrate the battery, set the cut-off and the controller key below.</p>
           <button class="act" id="role_repeater">Set up as repeater</button>
         </div>
       </div>
-      <p class="hint">The buttons set the items below in one go. You can still change each one.</p>
+      <p class="hint"><b id="role_txt"></b> The buttons set the items below in one go. You can still change each one.</p>
     </div>
 
     <div class="card">

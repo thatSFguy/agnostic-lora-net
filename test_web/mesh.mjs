@@ -16,7 +16,8 @@ function signedBy(pubHex, msg, sig) {
 export class Mesh {
   constructor(out) {
     this.out = out;                 // (text) => bytes from the node to the page
-    this.kiss = true;               // RNode mode: console text is ignored until KISS command 0xFF
+    this.kiss = this.kissSaved = true;   // RNode mode: console text is ignored until KISS command 0xFF
+    this.sleep = false; this.ble = false;
     this.silent = false;            // an open port with nothing answering
     this.name = 'Bench Node'; this.buf = Buffer.alloc(0); this.lines = [];
     const node = o => ({ name: '', key: null, counter: 0, applied: [], rejected: 0, dropStatus: 0, dropChunks: new Set(),
@@ -29,7 +30,7 @@ export class Mesh {
     this.buf = Buffer.concat([this.buf, bytes]);
     if (this.kiss) { const i = this.buf.indexOf(Buffer.from([0xC0, 0xFF, 0xC0])); if (i < 0) { this.buf = Buffer.alloc(0); return; }
       this.buf = this.buf.subarray(i + 3); this.kiss = false; this.say('KISS: returned to console'); }
-    for (let i; (i = this.buf.indexOf(10)) >= 0;) { const l = this.buf.subarray(0, i).toString('latin1').trim(); this.buf = this.buf.subarray(i + 1); if (l) this.command(l); }
+    for (let i; !this.kiss && (i = this.buf.indexOf(10)) >= 0;) { const l = this.buf.subarray(0, i).toString('latin1').trim(); this.buf = this.buf.subarray(i + 1); if (l) this.command(l); }
   }
   command(l) {
     this.lines.push(l);
@@ -40,7 +41,14 @@ export class Mesh {
     else if (c === 'name') { if (a === 'clear') { this.name = ''; this.say('name cleared — advertising ALN-<id>'); }
       else if (a) { this.name = l.slice(5); this.say('name set: ' + this.name); } else this.say('name: ' + (this.name || '(none — ALN-<id>)')); }
     else if (c === 'rf') this.say('[rf] freq_hz=906625024 bw_hz=62500 sf=7 cr=5 power_dbm=22 sync=0x4D preamble=16 (active)');
-    else if (c === 'ble') this.say(`BLE name=ALN-${this.name} id=${GW} advertising=0 connected=0 PIN=374097`);
+    else if (c === 'ble') { if (a) this.ble = a === 'on'; this.say(`BLE name=ALN-${this.name} id=${GW} advertising=${+this.ble} connected=0 PIN=374097`); }
+    else if (c === 'sleep') { if (a) this.sleep = a === 'on'; this.say(this.sleep ? 'sleep on (MCU sleeps between radio events)' : 'sleep off'); }
+    else if (c === 'lowbatt') this.say(a && a !== 'off' && (+a < 2800 || +a > 4000) ? 'usage: lowbatt <2800..4000 mV> [<resume mV>] | lowbatt off' : 'lowbatt off  (battery now 0 mV)');
+    else if (c === 'kiss') { if (a === 'auto') { this.kiss = this.kissSaved = true;      // from here on USB text is ignored
+        this.say('KISS ON (persisted): USB is now an RNode, RNS packets routed by destination.', 'Exit: KISS cmd 0xFF (runtime), or `kiss off` over BLE console.'); }
+      else if (a === 'off') { this.kiss = this.kissSaved = false; this.say('KISS off (persisted)'); }
+      else this.say(`kiss ${this.kiss ? 'on' : 'off'} dst=${this.kiss ? 'auto' : '0'.repeat(32)}`); }
+    else if (c === 'reboot') { this.kiss = this.kissSaved; this.buf = Buffer.alloc(0); }
     else if (c === 'nbrdump') this.say(`[nbrs] ${SOLAR} age=6s rssi=-71 snr=11 batt=90%`, `  nbr ${GW} q_rx=100 alias=13`);
     else if (c === 'status') { this.say('status query sent'); if (!n) return; if (n.dropStatus > 0) { n.dropStatus--; return; }
       // the nbr line is what the far node hears: it must not be taken for our own measurement

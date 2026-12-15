@@ -88,6 +88,33 @@ const tests = {
     await click('name_clear'); await until(`provName.textContent === 'no name set'`);
     await until(`rf_freq.value === '906.625'`);
   },
+  async 'a blank node becomes a companion and still takes its name afterwards'() {
+    await fresh(); mesh.kiss = mesh.kissSaved = false; mesh.name = ''; await click('mode-flash'); await ev('setStep(3)');
+    await click('provConnectUsb'); await until(`role_txt.textContent.includes('not set up as either')`); await until(`provMsg.textContent.includes('without a name')`);
+    await click('role_companion'); await until(`provMsg.className === 'ok' && provMsg.textContent.includes('Set up as a companion')`);
+    assert.deepEqual([mesh.kissSaved, mesh.ble, mesh.sleep], [true, true, false]);
+    const shown = () => ev(`[card_companion, card_repeater].map(e => getComputedStyle(e.querySelector('.pill')).display !== 'none')`);
+    assert.deepEqual(await shown(), [true, false]);
+    await ev(`name_in.value = 'Ridge North'; name_set.click()`); await until(`provMsg.textContent === '✓ Name saved: Ridge North'`); assert.equal(mesh.name, 'Ridge North');
+    await ev('provDisconnect()'); assert.deepEqual(await shown(), [false, false]);           // RNode mode is still paused in the node...
+    await click('provConnectUsb'); await until(`role_txt.textContent.includes('set up as a companion')`, 8000);   // ...and must not be shown as off
+    await click('role_repeater'); await until(`provMsg.textContent.includes('Set up as a repeater')`);
+    assert.deepEqual([mesh.kissSaved, mesh.ble, mesh.sleep], [false, false, true]); assert.deepEqual(await shown(), [false, true]);
+    await click('kiss_on'); await until(`provMsg.textContent.includes('Reticulum mode saved: on')`);
+    await ev(`cmd.value = 'kiss auto'; cmdsend.click()`); await sleep(300);                  // typed by hand: the page stays in charge too
+    await ev(`name_in.value = 'Two'; name_set.click()`); await until(`provMsg.textContent === '✓ Name saved: Two'`);
+    await click('rebootNode'); await until(`provMsg.textContent.includes('restarting')`); assert.equal(mesh.kiss, true, 'RNode mode runs after the restart');
+  },
+  async 'every set-up action says when it failed'() {
+    await fresh(); await click('mode-flash'); await ev('setStep(3)'); const bad = s => until(`provMsg.className === 'bad' && provMsg.textContent.includes(${JSON.stringify(s)})`, 9000);
+    await click('role_companion'); await bad('Connect to the node first');
+    await click('provConnectUsb'); await until(`provMsg.textContent.includes('Connected to Bench Node')`); await sleep(4200);
+    await ev(`name_in.value = ''; name_set.click()`); await bad('Type a name first');
+    mesh.silent = true; await ev(`name_in.value = 'X'; name_set.click()`); await bad('did not answer');
+    await click('role_repeater'); await bad('stopped at "kiss off"'); assert.equal(await ev('role_repeater.disabled'), false);
+    mesh.silent = false; await ev('name_set.click()'); await until(`provMsg.textContent === '✓ Name saved: X'`);
+    await ev('fake.lose()'); await until(`provMsg.className === 'warn' && provMsg.textContent.includes('USB port closed')`);
+  },
   async 'failed connections say why on the Remote nodes tab'() {
     await fresh();
     await ev(`fake.mode = 'cancel'`); await click('rem_connect'); await until(`rem_conn.textContent.includes('no port chosen')`);
