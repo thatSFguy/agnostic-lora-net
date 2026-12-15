@@ -56,48 +56,96 @@ function remWait(re, ms) {
     setTimeout(() => { const i = remWaiters.indexOf(w); if (i >= 0) { remWaiters.splice(i, 1); res(null); } }, ms); });
 }
 const remPending = new Map();      // target -> power asked for, awaiting its provisional ack
-const remNodes = new Map();        // id -> { name, hops, rssi, batt, fw }
+const remNodes = new Map();        // id -> { hops, rssi, and from a status reply: fw, up, sf, pwr, batt, mobile, ble, read }
+// Names are kept in this browser, so a node is recognised before it has been asked again.
+let remNames = {}; try { remNames = JSON.parse(localStorage.getItem('agn-node-names') || '{}') || {}; } catch (e) {}
+const remNaming = new Map();       // target -> name sent, awaiting its ack
+function remNameSet(id, name) { if (name) remNames[id] = name; else delete remNames[id]; localStorage.setItem('agn-node-names', JSON.stringify(remNames)); }
+const remLabel = id => remNames[id] ? remNames[id] + ' (' + id.slice(0, 8) + '…)' : id.slice(0, 8) + '…';
 function remoteLine(t) {
   for (let i = 0; i < remWaiters.length; i++) { const m = t.match(remWaiters[i].re);
     if (m) { remWaiters.splice(i, 1)[0].res(m); break; } }
   let m;
   if ((m = t.match(/^\[ctrl\] ack ([0-9A-F]{32}) cmd=(\d+) applied=(-?\d+) provisional=(\d)/i))) {
     const id = m[1].toUpperCase(), cmd = +m[2], applied = +m[3];
-    if (cmd === 7) rlog('✓ ' + id.slice(0,8) + '… applied: ' + (SET_NAMES[applied] || 'setting ' + applied));
-    else { rlog('✓ ' + id.slice(0,8) + '… power ' + applied + ' dBm' + (m[4] === '1' ? ' (confirming…)' : ''));
+    if (cmd === 7) { rlog('✓ ' + remLabel(id) + ' applied: ' + (SET_NAMES[applied] || 'setting ' + applied));
+      if (applied === 2 && remNaming.has(id)) { remNameSet(id, remNaming.get(id)); remNaming.delete(id); remDraw(); } }
+    else { rlog('✓ ' + remLabel(id) + ' power ' + applied + ' dBm' + (m[4] === '1' ? ' (confirming…)' : ''));
       if (m[4] === '1' && remPending.get(id) === applied) { remPending.delete(id); ctrlCmd(id, 2, applied); } }
   } else if (/^\[ctrl\] (REJECTED|command flooded)/.test(t)) rlog(t);
   // Known nodes: neighbours and routes from `info`, neighbours from `nbrdump`, and what each
-  // node says about itself in a `status` reply.
+  // node says about itself in a `status` reply. The `nbr` lines after a status reply are what
+  // THAT node hears; only those of `info` (with myAlias=) are heard by the connected node.
   let n;
-  if ((m = t.match(/^\s+nbr ([0-9A-F]{32}) .*rssi=(-?\d+)/)) || (m = t.match(/^\[nbrs\] ([0-9A-F]{32}) .*rssi=(-?\d+)/))) {
+  if ((m = t.match(/^\s+nbr ([0-9A-F]{32}) .*myAlias=.*rssi=(-?\d+)/)) || (m = t.match(/^\[nbrs\] ([0-9A-F]{32}) .*rssi=(-?\d+)/))) {
     n = remNode(m[1]); n.hops = 1; n.rssi = +m[2]; remDraw();
   } else if ((m = t.match(/^\s+route dst=([0-9A-F]{32}) .*hops=(\d+)/))) {
     if (+m[2] > 0) { n = remNode(m[1]); n.hops = +m[2]; remDraw(); }
   } else if ((m = t.match(/^\[status\] ([0-9A-F]{32}) (.*)$/))) {
-    n = remNode(m[1]); const s = m[2]; let x;
-    if ((x = s.match(/\bfw=(\S+)/))) n.fw = x[1];
-    if ((x = s.match(/\bbatt=(\d+)mV\/(\d+)%/))) n.batt = +x[1] ? x[1] + ' mV (' + x[2] + '%)' : '';
-    if ((x = s.match(/\bname=(.+)$/))) n.name = x[1].trim();
+    n = remNode(m[1]); const s = m[2], g = re => (s.match(re) || [])[1];
+    n.fw = g(/\bfw=(\S+)/); n.up = +g(/\bup=(\d+)min/); n.sf = g(/\bsf=(\d+)/); n.pwr = g(/\bpwr=(-?\d+)/);
+    const b = s.match(/\bbatt=(\d+)mV\/(\d+)%/); n.batt = b && +b[1] ? b[1] + ' mV (' + b[2] + '%)' : '';
+    n.mobile = g(/\bmob=(\d)/) === '1'; n.ble = g(/\bble=(\d)/) === '1'; n.read = Date.now();
+    remNameSet(m[1], (g(/\bname=(.*)$/) || '').trim());
     remDraw();
   }
 }
-function remNode(id) { if (!remNodes.has(id)) remNodes.set(id, { name: '', hops: 0 }); return remNodes.get(id); }
+function remNode(id) { if (!remNodes.has(id)) remNodes.set(id, { hops: 0 }); return remNodes.get(id); }
 function remDraw() {
   const box = $('rem_nodes'), sel = $('rem_target').value.trim().toUpperCase();
   const list = [...remNodes].filter(([id]) => id !== provNodeId);
   box.replaceChildren(...list.map(([id, n]) => {
     const b = document.createElement('button'), add = (tag, s) => { const e = document.createElement(tag); e.textContent = s; b.append(e); };
     b.className = 'rnode' + (id === sel ? ' on' : ''); b.type = 'button'; b.title = id;
-    add('b', n.name || id.slice(0, 8) + '…');
-    if (n.name) add('span', id.slice(0, 8) + '…');
-    add('span', n.hops > 1 ? n.hops + ' hops away' : 'direct' + (n.rssi !== undefined ? ', ' + n.rssi + ' dBm' : ''));
+    add('b', remNames[id] || (n.read ? 'no name set' : 'name not read yet'));
+    add('span', id.slice(0, 8) + '…');
+    add('span', n.hops > 1 ? n.hops + ' hops away' : !n.hops ? 'distance unknown' : 'direct' + (n.rssi !== undefined ? ', ' + n.rssi + ' dBm' : ''));
     if (n.batt) add('span', n.batt);
     if (n.fw) add('span', 'fw ' + n.fw);
-    b.onclick = () => { $('rem_target').value = id; remDraw(); };
+    b.onclick = () => { if ($('rem_target').value !== id) { $('rem_read_txt').textContent = ''; $('rem_name').value = ''; } $('rem_target').value = id; remDraw(); };
     return b; }));
+  remInfo();
   if (provConnected) $('rem_list_txt').textContent = list.length ? list.length + (list.length === 1 ? ' node' : ' nodes') + '. Pick one:' : 'No other node heard yet.';
 }
+// The selected node: its name above every group of commands, and what it last said of itself.
+function remInfo() {
+  const id = $('rem_target').value.trim().toUpperCase(), ok = /^[0-9A-F]{32}$/.test(id), n = ok && remNodes.get(id), box = $('rem_info');
+  for (const e of document.querySelectorAll('.rem_who')) e.textContent = !ok ? 'no node selected'
+    : remNames[id] ? remLabel(id) : id.slice(0, 8) + (n && n.read ? '… (no name set)' : '… (name not read yet: press “Read from node”)');
+  box.classList.toggle('hide', !(n && n.read)); if (!n || !n.read) return;
+  const up = n.up < 60 ? n.up + ' min' : n.up < 2880 ? Math.floor(n.up / 60) + ' h ' + n.up % 60 + ' min' : Math.floor(n.up / 1440) + ' days';
+  const rows = [['Name', remNames[id] || '(none set)'], ['Node id', id], ['Firmware', n.fw], ['Battery', n.batt || 'not measured'], ['Running for', up],
+    ['TX power', n.pwr + ' dBm'], ['Spreading factor', 'SF' + n.sf], ['Bluetooth', n.ble ? 'on' : 'off'], ['Mobile node', n.mobile ? 'yes' : 'no'],
+    ['Distance', n.hops > 1 ? n.hops + ' hops' : !n.hops ? 'unknown' : 'direct' + (n.rssi !== undefined ? ', heard at ' + n.rssi + ' dBm' : '')],
+    ['Read at', new Date(n.read).toLocaleTimeString()]];
+  box.replaceChildren(...rows.flatMap(([k, v], i) => { const a = document.createElement('span'), b = document.createElement('div');
+    a.textContent = k; b.textContent = v; if (!i) b.className = 'big'; return [a, b]; }));
+}
+// A node answers `status` at most once in 30 s, whoever asks, so keep asking for longer than that.
+let remReading = false;
+async function remRead() {
+  const id = $('rem_target').value.trim().toUpperCase(), txt = $('rem_read_txt');
+  if (!provConnected) { txt.textContent = 'Connect a node first.'; return; }
+  if (!/^[0-9A-F]{32}$/.test(id)) { txt.textContent = 'Pick a node in the list first.'; return; }
+  if (fwRun) { txt.textContent = 'Not during a firmware transfer.'; return; }
+  if (id === provNodeId) { txt.textContent = 'That is the connected node itself: see “Flash & set up”.'; return; }
+  if (remReading) return;
+  remReading = true; $('rem_read').disabled = true;
+  const t0 = Date.now(); let got = null;
+  txt.textContent = 'Asking ' + remLabel(id) + '… this can take up to 40 seconds.';
+  try {
+    while (!got && provConnected && !fwRun && Date.now() - t0 < 42000) {
+      const w = remWait(new RegExp('^\\[status\\] ' + id + ' '), 7000);
+      await prov.send('status ' + id); got = await w; }
+  } catch (e) {}
+  remReading = false; $('rem_read').disabled = false;
+  if (!got) { txt.textContent = '✗ ' + remLabel(id) + ' did not answer. It may be out of range or off.'; return; }
+  txt.textContent = '';
+  if ($('rem_target').value.trim().toUpperCase() === id) {           // start the forms from what the node has
+    const n = remNodes.get(id); $('rem_name').value = remNames[id] || '';
+    if (n.pwr !== undefined) { $('rem_pwr').value = n.pwr; $('rem_pwr_val').textContent = n.pwr; } }
+}
+$('rem_read').onclick = remRead;
 function remConn(state, text) {
   const e = $('rem_conn'); e.textContent = text; e.className = 'pill' + (state ? ' ' + state : '');
   if (state === 'bad') rlog('✗ ' + text);
@@ -161,7 +209,7 @@ $('rem_list').onclick = () => { if (provConnected) remList(); else remConn('bad'
 $('rem_name_set').onclick = () => { const t = remTarget(); if (!t) return;
   const b = new TextEncoder().encode($('rem_name').value.trim());
   if (b.length > 20 || /[\x00-\x1f\x7f]/.test($('rem_name').value)) { rlog('✗ name: at most 20 bytes'); return; }
-  const v = new Uint8Array(32); v.set(b); ctrlSet(t, 2, v); };
+  const v = new Uint8Array(32); v.set(b); remNaming.set(t, $('rem_name').value.trim()); ctrlSet(t, 2, v); };
 $('rem_beacon_set').onclick = () => { const t = remTarget(); if (!t) return;
   const s = Math.round(+$('rem_beacon').value || 0);
   if (s !== 0 && (s < 5 || s > 600)) { rlog('✗ beacon interval: 0 (automatic) or 5 to 600 seconds'); return; }
@@ -177,7 +225,7 @@ $('rem_pwr').oninput = () => { $('rem_pwr_val').textContent = $('rem_pwr').value
 $('rem_pwr_set').onclick = () => { const t = remTarget(); if (!t) return;
   const p = +$('rem_pwr').value; remPending.set(t, p); ctrlCmd(t, 1, p); };
 $('rem_reboot').onclick = () => { const t = remTarget(); if (!t) return;
-  if (confirm('Restart ' + t.slice(0, 8) + '…? It is off the air for a few seconds.')) ctrlSet(t, 1, new Uint8Array(32)); };
+  if (confirm('Restart ' + remLabel(t) + '? It is off the air for a few seconds.')) ctrlSet(t, 1, new Uint8Array(32)); };
 
 // ---- BLAKE2b (RFC 7693), for the image hash in the firmware manifest ----
 function blake2b(data, outlen) {
@@ -278,7 +326,7 @@ async function fwStart() {
       if (!q) throw new Error('the target does not answer. Does it hold this controller key, and is it a build with the update loader?');
       if (q.state === 3) { fwStaged = { t, hash: fwHash };
         fwProgress(1, 1, 'complete and verified on the node (' + Math.round((Date.now() - t0) / 1000) + ' s). Ready to install.');
-        rlog('✓ image staged on ' + t.slice(0, 8) + '…'); $('rem_fw_install').disabled = false; break; }
+        rlog('✓ image staged on ' + remLabel(t)); $('rem_fw_install').disabled = false; break; }
       if (q.state === 4) throw new Error('the node has a complete image with the wrong hash; start again');
       if (q.state < 2) { fwProgress(0, total, 'waiting for the node to erase its slot…'); await new Promise(r => setTimeout(r, 3000)); continue; }
       if (q.total !== total) throw new Error('the node is receiving a different image');
@@ -298,7 +346,7 @@ $('rem_fw_start').onclick = fwStart;
 $('rem_fw_stop').onclick = () => { fwStop = true; };
 $('rem_fw_install').onclick = async () => {
   if (!fwStaged || !provConnected) return;
-  if (!confirm('Install the new firmware on ' + fwStaged.t.slice(0, 8) + '…?\n\nIt restarts into the new image. If that image does not hear a neighbour within the trial time, the node puts the old one back.')) return;
+  if (!confirm('Install the new firmware on ' + remLabel(fwStaged.t) + '?\n\nIt restarts into the new image. If that image does not hear a neighbour within the trial time, the node puts the old one back.')) return;
   const v = new Uint8Array(32); v.set(fwStaged.hash);
   await ctrlSet(fwStaged.t, 9, v); $('rem_fw_install').disabled = true;
   fwProgress(1, 1, 'install command sent. The node restarts and swaps images (about a minute).');

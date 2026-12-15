@@ -69,6 +69,10 @@
            background:#13233b; color:var(--fg); border:1px solid var(--line); border-radius:8px; cursor:pointer; font:inherit; }
   .rnode:hover { background:#1b2f4d; } .rnode.on { border-color:var(--acc); } .rnode b { min-width:11rem; }
   .rnode span { color:var(--dim); font-size:13px; }
+  .rinfo { display:grid; grid-template-columns:9.5rem 1fr; gap:4px 10px; background:#0b1118; border:1px solid var(--line);
+           border-radius:8px; padding:12px 14px; margin:8px 0; font-size:14px; overflow-wrap:anywhere; }
+  .rinfo.hide { display:none; } .rinfo span { color:var(--dim); } .rinfo .big { font-size:17px; font-weight:600; }
+  b.rem_who { color:var(--fg); }
   code { background:#0e1722; padding:1px 6px; border-radius:5px; font-size:13px; }
   a { color:var(--acc); }
   .hide { display:none; }
@@ -434,13 +438,17 @@
     <div class="row">
       <span class="lab">Node id</span>
       <input type="text" id="rem_target" placeholder="pick one above, or type 32 hex characters" maxlength="32" class="mono" style="flex:1;min-width:18rem">
+      <button class="act primary" id="rem_read">Read from node</button>
     </div>
+    <div id="rem_info" class="rinfo hide"></div>
+    <p class="hint" id="rem_read_txt" style="margin:6px 0"></p>
     <p class="hint" style="margin-bottom:0">Every command below goes to this node. Its acknowledgement
       appears in the log at the bottom of the page.</p>
   </div>
 
   <div class="card">
     <h3>Settings</h3>
+    <p class="hint">For: <b class="rem_who">no node selected</b></p>
     <div class="row"><span class="lab">Name</span>
       <input type="text" id="rem_name" maxlength="20" placeholder="empty clears it" style="width:14rem">
       <button class="act" id="rem_name_set">Set</button></div>
@@ -464,6 +472,7 @@
 
   <div class="card">
     <h3>Firmware update</h3>
+    <p class="hint">For: <b class="rem_who">no node selected</b></p>
     <p class="hint">Sends a new application image by radio. The node checks the whole image
       against a signed hash before it can be installed, runs it on trial, and goes back to the
       old one if the new one hears no neighbour. About 35 minutes at the default radio
