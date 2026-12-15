@@ -165,7 +165,7 @@ async function remList() {
   if (!provNodeId) { $('rem_list_txt').textContent = 'No answer.';
     $('rem_conn').textContent = 'port open, but no node answers'; $('rem_conn').className = 'pill warn';
     rlog('✗ the port opened but nothing on it answers like a node. Is it the right COM port?'); return; }
-  $('rem_conn').textContent = 'connected: ' + provNodeId.slice(0, 8) + '…'; $('rem_conn').className = 'pill ok';
+  $('rem_conn').textContent = 'connected: ' + $('provName').textContent + ' (' + provNodeId.slice(0, 8) + '…)'; $('rem_conn').className = 'pill ok';
   await prov.send('nbrdump'); await pause(1000); remDraw();
   for (const id of [...remNodes.keys()]) {
     if (!live() || fwRun) return;

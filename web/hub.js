@@ -217,6 +217,8 @@ function makeConn() {
 let prov = makeConn(), provNodeId = null, provConnected = false, loadedRf = null, bleEnableTried = false, kissPaused = false;
 function pwrPill(){ const sl=$('sleep_val').textContent, lb=$('lb_val').textContent;
   mark('ck-pwr', sl==='on' ? 'ok' : '', 'sleep '+sl+(lb==='—' ? '' : lb==='off' ? ', no cut-off' : ', cut-off set')); }
+// The connected node's friendly name: in the field, and next to the connect buttons.
+function nameShow(n){ if (document.activeElement !== $('name_in')) $('name_in').value = n; $('provName').textContent = n || 'no name set'; }
 function plog(m){ const el=$('provLog'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
 function mark(id, state, text){ const e=$(id); e.textContent=text; e.className='pill'+(state?' '+state:''); }
 
@@ -249,8 +251,9 @@ prov.onLine = t => {
   if ((m=t.match(/^fw[= ](\S+)/))) $('provFw').textContent='fw '+m[1];
   if ((m=t.match(/PIN=(\d{6})/))) $('pin').textContent=m[1].split('').join(' ');
   // friendly name: `name: <v>` / `name set: <v>`; `(none …)`/cleared => blank
-  if ((m=t.match(/^name(?: set)?: (.+)$/))) $('name_in').value = m[1].startsWith('(none') ? '' : m[1];
-  if (/^name cleared/.test(t)) $('name_in').value='';
+  if ((m=t.match(/^name(?: set)?: (.+)$/))) nameShow(m[1].startsWith('(none') ? '' : m[1]);
+  if (/^name cleared/.test(t)) nameShow('');
+  if ((m=t.match(/^node [0-9A-F]{32} .*\bname=(.*)$/))) nameShow(m[1].trim());      // `info`
   // RNode mode: `kiss on|off dst=…`, the on/off replies, and the line printed when this page paused it
   if (/^KISS: returned to console/.test(t)) { kissPaused = true; mark('ck-kiss','ok','✓ on (paused for this page; reboot to resume)'); }
   else if ((m=t.match(/^kiss (on|off) dst=(\S+)/))) { if (!(kissPaused && m[1]==='off'))
@@ -319,6 +322,7 @@ async function provConnect(kind) {          // true when the port is open
     plog('connect failed: '+why); connShow('bad','not connected: '+why); return false; }
 }
 async function provDisconnect(){ const closing=prov.close(); provNodeId=null; provConnected=false; connShow('','not connected');
+  $('provName').textContent=''; $('name_in').value='';
   $('provNode').textContent='not connected'; $('provNode').className='pill'; $('provFw').textContent='fw —';
   for (const id of ['ck-pin','ck-key','ck-kiss','ck-pwr']) mark(id,'','pending');
   $('sleep_val').textContent='—'; $('lb_val').textContent='—'; await closing; }
