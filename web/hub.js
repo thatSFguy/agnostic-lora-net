@@ -253,7 +253,7 @@ function pwrPill(){ const sl=$('sleep_val').textContent, lb=$('lb_val').textCont
 let hasBle = true;
 const BLE_RE = /^BLE name=|^unknown cmd: ble\b/;
 function bleShow(has){ hasBle = has; for (const i of ['enable','disable','newpin','setbtn']) $(i).disabled = !has;
-  if (!has) { $('advstate').textContent = 'This board has no Bluetooth yet: use USB'; mark('ck-pin','','not available'); } }
+  if (!has) { $('advstate').textContent = 'No Bluetooth in this firmware: update it, or use USB'; mark('ck-pin','','not available'); } }
 // The connected node's friendly name: in the field, and next to the connect buttons.
 function nameShow(n){ if (document.activeElement !== $('name_in')) $('name_in').value = n; $('provName').textContent = n || 'no name set'; }
 function plog(m){ const el=$('provLog'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
@@ -312,7 +312,7 @@ prov.onLine = t => {
   else if ((m=t.match(/^batt raw=(\d+) UNCALIBRATED/))) $('batt_val').textContent='raw '+m[1]+' — UNCALIBRATED';
   else if ((m=t.match(/^batt mv=(\d+) pct=(\d+)/))) $('batt_val').textContent=m[1]+' mV — '+m[2]+'%';
   if ((m=t.match(/batt=(\d+)mV\/(\d+)%/))) $('batt_val').textContent=m[1]+' mV — '+m[2]+'%';
-  // BLE advertising state. ESP32-S3 boards have no Bluetooth in this firmware and do not know the command.
+  // BLE advertising state. ESP32-S3 firmware before 0.18.0-69 has no Bluetooth and does not know the command.
   if (/^unknown cmd: ble\b/.test(t)) bleShow(false);
   if ((m=t.match(/adv(?:ertising)?=([01])/))){ const on=m[1]==='1';
     $('advstate').textContent='BLE: '+(on?'ON, advertising':'off');
@@ -443,7 +443,7 @@ async function role(steps, what){ if(!needConn() || roleBusy) return;
       if (await askSure(line, re)===null) { if (provConnected) say('bad','✗ Setting up as a '+what+' stopped at "'+line+'". '+NO_ANSWER); return; }
     }
     say('ok','✓ Set up as a '+what+'. Set the name and the other items, then press "Reboot node" at the bottom to start with these settings.'
-      +(!hasBle && what==='companion' ? ' This board has no Bluetooth yet: connect your app over USB.' : ''));
+      +(!hasBle && what==='companion' ? ' This firmware has no Bluetooth for this board: update it, or connect your app over USB.' : ''));
     prov.send('lowbatt');
   }));
   roleBusy = false; $('role_companion').disabled = $('role_repeater').disabled = false; }

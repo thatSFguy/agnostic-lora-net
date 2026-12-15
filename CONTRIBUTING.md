@@ -30,8 +30,7 @@ hardware is equal or better on each of these:
 | LoRa radio | SX1262 class, hardware channel activity detection, TCXO |
 | Host links | native USB and Bluetooth LE |
 
-So no nRF52832, classic ESP32 with an SX1276, or similar. The check is on the hardware:
-an ESP32-S3 board passes, although this firmware does not use its Bluetooth yet.
+So no nRF52832, classic ESP32 with an SX1276, or similar.
 
 ## New-board PRs: you must have tested it on the real board
 

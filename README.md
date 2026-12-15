@@ -43,7 +43,7 @@ and Web Bluetooth need a Chromium browser).
 Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · XIAO ESP32-S3 + Wio-SX1262 ·
 Heltec V4. The RAK, the XIAO nRF52 and the Pro Micro have the most bench time. The
 T1000-E and the ESP32-S3 boards build clean but have had little hardware time, and the
-ESP32-S3 boards have no Bluetooth yet.
+Heltec V4 has not been run with Bluetooth.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page
@@ -262,8 +262,8 @@ Semtech **LR1110** (the radio HAL selects RadioLib's LR1110 class with
 `AGN_RADIO_LR1110`). Per-board pins, TCXO voltage, RF switch and power enable live in
 `include/board_config.h`.
 
-The **ESP32-S3 targets** (Heltec V4, XIAO ESP32-S3) have no Bluetooth yet (console over
-USB serial) and keep their settings on the ESP32 LittleFS. The Heltec's SX1262 sits
+The **ESP32-S3 targets** (Heltec V4, XIAO ESP32-S3) have Bluetooth through NimBLE
+(`include/ble_compat.h`, the same PIN pairing as the nRF52 boards), and keep their settings on the ESP32 LittleFS. The Heltec's SX1262 sits
 behind a front-end module whose control lines differ between board revisions: **check it
 on first flash** (see the note in `include/board_config.h`).
 
@@ -288,7 +288,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | six, listed above; no display support, no Bluetooth on ESP32-S3 yet |
+| Boards | many, including displays and ESP32 Bluetooth | six, listed above; no display support |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured
@@ -327,7 +327,7 @@ A repeater has no host and is meant to be left alone on a mast.
 - **Low-battery cut-off** (`lowbatt <cut mV> [<resume mV>]`). Below the cut level the
   node turns its radio and Bluetooth off and only checks the battery once a minute. At
   the resume level it restarts. It needs `batt cal` first, and stays inactive without it.
-- **Watchdog.** On nRF52 boards a hardware watchdog restarts a node that hangs.
+- **Watchdog.** A hardware watchdog restarts a node whose main loop hangs for 60 s.
 - **Remote settings.** With a controller key on the node, signed `SET` commands change
   its name, beacon period, mobile flag, sleep, cut-off and controller key over LoRa, and
   can restart it. See [`docs/remote-config.md`](docs/remote-config.md).

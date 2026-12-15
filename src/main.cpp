@@ -47,7 +47,7 @@
 #include "boot_ids.h"
 #include "fwxfer.h"
 #ifdef AGN_BLE
-#include <bluefruit.h>     // nRF52 SoftDevice BLE — Req 1 coexistence experiment
+#include "ble_compat.h"    // Bluefruit on nRF52; the same calls on NimBLE for the ESP32-S3
 #endif
 
 #ifndef AGN_FW_VERSION
@@ -173,15 +173,18 @@ static node_id_t kiss_dst  = {};
 static mesh::KissDecoder kiss_rx;
 // RNode host protocol on the same USB KISS link (lib/mesh/rnode.h): answers rnsd's
 // RNodeInterface handshake; radio parameters are echoed shadows, never applied.
+static mesh::RNodeResponder new_rnode() {
 #if defined(ESP32)
-static mesh::RNodeResponder rnode(mesh::RN_PLATFORM_ESP32, mesh::RN_MCU_ESP32);
+    return mesh::RNodeResponder(mesh::RN_PLATFORM_ESP32, mesh::RN_MCU_ESP32);
 #else
-static mesh::RNodeResponder rnode;
+    return mesh::RNodeResponder();
 #endif
+}
+static mesh::RNodeResponder rnode = new_rnode();
 #ifdef AGN_BLE
 // A second RNode session for a host on the BLE UART (Sideband, Columba, rnsd with
 // port = ble://). Its radio is "on" only between the host's handshake and its disconnect.
-static mesh::RNodeResponder rnode_ble;
+static mesh::RNodeResponder rnode_ble = new_rnode();
 #endif
 // `kiss auto`: no pinned destination (kiss_dst stays zero). The node reads each RNS
 // packet's header and routes it itself (lib/mesh/rns_edge.h): unicast to the node a
@@ -818,7 +821,7 @@ static void ble_poll() {
     // KISS (RNode) channel: 0xC0-delimited, shares bf with the HDLC channel, since a host
     // speaks one or the other. Only in KISS mode, so 0xC0 stays free for text otherwise.
     static bool     kin = false, kesc = false;
-    if (!ble_connected) { rnode_ble = mesh::RNodeResponder(); kin = false; inf = false; }
+    if (!ble_connected) { rnode_ble = new_rnode(); kin = false; inf = false; }
     while (bleuart.available()) {
         uint8_t c = (uint8_t)bleuart.read();
         ble_rxb++;
@@ -1887,7 +1890,6 @@ static void ctrl_apply_verified(const mesh::CtrlMsg& m, node_id_t reply_to) {
         Serial.println(line);
         ack(on ? 1 : 0, 0);
 #endif
-        // (targets without AGN_BLE have no SoftDevice — command is a no-op, no ack)
     } else if (m.cmd == mesh::CTRL_RETUNE) {
         // Remote PHY retune (docs/remote-config.md §3). Atomic: unpack the signed PHY blob,
         // apply via the same seam the console uses, persist. PHY only — power stays under
@@ -3103,6 +3105,7 @@ static void print_info() {
 }
 
 #if defined(ESP32)
+#  include <esp_task_wdt.h>
 #  include "soc/rtc_cntl_reg.h"   // RTC_CNTL_OPTION1_REG / RTC_CNTL_FORCE_DOWNLOAD_BOOT
 #endif
 
@@ -4014,7 +4017,11 @@ void setup() {
     uint32_t t0 = millis();
     while (!Serial && (millis() - t0) < 2000) { /* wait for monitor, briefly */ }
 
-#if !defined(ESP32)
+#if defined(ESP32)
+    { esp_reset_reason_t why = esp_reset_reason();
+      if (why == ESP_RST_TASK_WDT || why == ESP_RST_INT_WDT || why == ESP_RST_WDT) Serial.println("[wdt] restarted after a hang");
+      else if (why == ESP_RST_PANIC) Serial.println("[FAULT] restarted after a crash"); }
+#else
     if (g_fault.magic == FAULT_MAGIC) {   // a HardFault was captured before the last reset
         g_fault.magic = 0;
         char fb[128];
@@ -4145,6 +4152,11 @@ static void wdt_arm() {
     NRF_WDT->TASKS_START = 1;
 }
 static inline void wdt_feed() { NRF_WDT->RR[0] = WDT_RR_RR_Reload; }
+#elif defined(ESP32)
+// The same rail on the ESP32-S3: the task watchdog watches this loop and restarts the chip
+// when it has not been fed for 60 s.
+static void wdt_arm() { esp_task_wdt_init(60, true); esp_task_wdt_add(NULL); }
+static inline void wdt_feed() { esp_task_wdt_reset(); }
 #endif
 
 // Low-battery cut-off: stop the radio and BLE and sleep, looking at the battery once a
@@ -4165,9 +4177,7 @@ static void lowbatt_cutoff() {
     radio.sleep();
     for (;;) {
         for (uint8_t i = 0; i < 60; i++) {
-#if defined(NRF52_SERIES)
             wdt_feed();
-#endif
             delay(1000);                              // an RTOS delay: the MCU sleeps through it
             if (Serial.available()) node_reboot();    // someone is at the USB console
         }
@@ -4177,11 +4187,9 @@ static void lowbatt_cutoff() {
 }
 
 static void agn_loop_once() {
-#if defined(NRF52_SERIES)
     static bool wdt_armed = false;
     if (!wdt_armed) { wdt_armed = true; wdt_arm(); Serial.println("[wdt] armed 60s"); }
     wdt_feed();
-#endif
     // 0) Bring-up heartbeat: a line every ~3 s so a monitor opened at any moment
     //    sees the node is alive (and whether it has found neighbours), without
     //    waiting for the ~10 s beacon cadence.

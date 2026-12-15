@@ -107,10 +107,10 @@ const tests = {
     await until('!provConnected'); await click('provConnectUsb'); await until(`kissSaved === true`, 8000); assert.equal(mesh.kiss, false);
     await ev('markReady()'); await until('!provConnected'); assert.equal(mesh.kiss, true, 'Done leaves the node in RNode mode');
   },
-  async 'an ESP32-S3 board, which has no Bluetooth, can be set up in both roles'() {
+  async 'an ESP32-S3 board with firmware without Bluetooth can be set up in both roles'() {
     await fresh(); mesh.hasBle = false; mesh.kiss = mesh.kissSaved = false; await click('mode-flash');
     await ev(`board.value = 'xiao-s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-xiao-s3\.manifest\.json$/);
-    await ev('setStep(3)'); await click('provConnectUsb'); await until(`advstate.textContent.includes('no Bluetooth')`, 8000);
+    await ev('setStep(3)'); await click('provConnectUsb'); await until(`advstate.textContent.includes('No Bluetooth')`, 8000);
     assert.deepEqual(await ev(`['enable', 'disable', 'newpin', 'setbtn'].map(i => document.getElementById(i).disabled)`), [true, true, true, true]);
     await click('role_companion'); await until(`provMsg.className === 'ok' && provMsg.textContent.includes('Set up as a companion') && provMsg.textContent.includes('over USB')`, 9000);
     assert.deepEqual([mesh.kissSaved, mesh.sleep], [true, false]);

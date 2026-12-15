@@ -21,8 +21,8 @@ numbers here (+10%) to arm the check for that board.
 | `xiao_nrf52` | 336896 | 82944 | 290556 | 67140 | v0.15.0 |
 | `promicro` | 335872 | 82944 | 290244 | 67140 | v0.15.0 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
-| `heltec_v4` | 472064 | 88064 | 428945 | 68000 | v0.15.0 |
-| `xiao_esp32s3` | 476160 | 88064 | 432617 | 68268 | v0.15.0 |
+| `heltec_v4` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
+| `xiao_esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
 
 Baselines were captured from the `main` CI build of v0.15.0
 (commit `0fa0a37`, run 28237078384, 2026-06-26).
@@ -51,6 +51,10 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
+- 2026-12: ESP32-S3 budgets raised for Bluetooth, at the operator's request: flash to 720896
+  and RAM to 104448 on both boards. The BLE stack (NimBLE-Arduino 2.6.0, peripheral role
+  only) adds about 230 kB of flash and 15 kB of RAM; the boards are at 10% and 20% of chip
+  flash and 29% of RAM. The nRF52 boards are unchanged: they use the SoftDevice.
 - 2026-07: budgets introduced (handoff plan Task 0), baselined at v0.15.0.
 - 2026-12: ESP32-S3 RAM budgets raised 75776 -> 79872 (+4 KiB), baselines unchanged.
   The Reticulum edge tables for `kiss auto` (`rns_edge`: 32 destination bindings, 8
