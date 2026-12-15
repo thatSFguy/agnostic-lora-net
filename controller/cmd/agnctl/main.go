@@ -180,7 +180,11 @@ func main() {
 				fmt.Fprintf(os.Stderr, "http: %v\n", err)
 			}
 		}()
-		fmt.Fprintf(os.Stderr, "dashboard: http://localhost%s\n", *httpAddr)
+		shown := *httpAddr
+		if strings.HasPrefix(shown, ":") {
+			shown = "localhost" + shown
+		}
+		fmt.Fprintf(os.Stderr, "dashboard: http://%s\n", shown)
 	}
 
 	srcName := *file

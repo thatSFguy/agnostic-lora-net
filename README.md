@@ -335,7 +335,8 @@ A repeater has no host and is meant to be left alone on a mast.
 T1000-E), which are built with the update loader. Only the Pro Micro has been tried on
 hardware. A node flashed before the loader layout needs one cable flash first. The
 ESP32-S3 boards cannot receive an update, but relay one and can send one. A node on USB sends the image
-through the mesh, from the web page (*Remote nodes*) or with `scripts/fw_send.py`:
+through the mesh: from the web page (*Remote nodes*), or unattended with `agnctl fwsend`
+or the `agnctl` dashboard:
 
 1. A signed manifest gives the target the image size and its blake2b hash. The target
    erases its spare slot.
@@ -350,7 +351,7 @@ through the mesh, from the web page (*Remote nodes*) or with `scripts/fw_send.py
 Measured on the bench, one hop at the default radio settings: a 329 kB image in 36
 minutes (154 bytes a second), no chunk sent twice, then swap, trial and confirmation.
 A transfer fills the channel while it runs. Not tried yet: more than one hop, a sleeping
-target, and sending from the `agnctl` controller. All
+target. All
 nodes must still run the same version.
 
 ## Control plane — the `agnctl` controller
@@ -474,8 +475,7 @@ formal CLA. Be kind; assume good faith.
 The scope is closed, so this is **my own backlog**, not a roadmap and not a request
 queue.
 
-- **Firmware update over LoRa** tried on the RAK4631, XIAO nRF52 and T1000-E, sent from the
-  controller, over several hops, and with a smaller image (compression or a difference
+- **Firmware update over LoRa** tried on the RAK4631, XIAO nRF52 and T1000-E, over several hops, and with a smaller image (compression or a difference
   from the running one).
 - **A per-host airtime budget**, so one host cannot fill the channel. The right figure
   needs measuring first.

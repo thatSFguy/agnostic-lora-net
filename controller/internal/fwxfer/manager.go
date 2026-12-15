@@ -49,9 +49,9 @@ type Status struct {
 	Target      string   `json:"target,omitempty"`
 	Size        int      `json:"size,omitempty"`
 	Total       int      `json:"total,omitempty"`
-	Have        int      `json:"have,omitempty"` // chunks the target holds, from its last answer
-	Sent        int      `json:"sent,omitempty"`
-	Rounds      int      `json:"rounds,omitempty"`
+	Have        int      `json:"have"` // chunks the target holds, from its last answer
+	Sent        int      `json:"sent"`
+	Rounds      int      `json:"rounds"`
 	TargetState int      `json:"target_state"`
 	Staged      bool     `json:"staged"`    // target holds the complete, verified image
 	Installed   bool     `json:"installed"` // install command was sent
@@ -79,9 +79,9 @@ func (m *Manager) Active() bool {
 	return m.cur != nil
 }
 
-var reNoise = regexp.MustCompile(`^(ok \d+|busy)$`)
+var reNoise = regexp.MustCompile(`^(ok \d+|busy|> fwsend .*)$`)
 
-// IsChunkNoise reports the per-chunk reply lines, which the console pane need not show.
+// IsChunkNoise reports the per-chunk lines (the replies, and the gateway's echo of the command), which the console pane need not show.
 func IsChunkNoise(line string) bool { return reNoise.MatchString(strings.TrimSpace(line)) }
 
 // Feed hands one console line to the running transfer (non-blocking; dropped if idle).
