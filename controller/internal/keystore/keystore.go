@@ -285,9 +285,15 @@ func (s *Store) Export() (privB64, pubHex string, counter uint32, err error) {
 func (s *Store) Next() (uint32, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	prev := s.counter
 	s.counter++
+	// The web page signs with the same key and uses the clock as its counter, so a store that
+	// only counted up would fall behind it and have its commands dropped as replays.
+	if now := uint32(time.Now().Unix()); s.counter < now {
+		s.counter = now
+	}
 	if err := s.save(); err != nil {
-		s.counter-- // roll back the in-memory bump if we couldn't persist
+		s.counter = prev // roll back the in-memory bump if we couldn't persist
 		return 0, err
 	}
 	return s.counter, nil
