@@ -3106,6 +3106,9 @@ static void print_info() {
 
 #if defined(ESP32)
 #  include <esp_task_wdt.h>
+#  if ARDUINO_USB_MODE
+#    include "hal/usb_serial_jtag_ll.h"
+#  endif
 #  include "soc/rtc_cntl_reg.h"   // RTC_CNTL_OPTION1_REG / RTC_CNTL_FORCE_DOWNLOAD_BOOT
 #endif
 
@@ -3891,6 +3894,20 @@ static void console_exec(char* line, Print* out) {
     g_con = &Serial;
 }
 
+// Does a program on the USB host have the port open? The ESP32-S3's USB serial unit does not
+// report that (DTR): it only knows whether a cable with a host is there. But a port nobody has
+// open is not read either, so what the console printed last stays in the output FIFO.
+// Meaningful only while the console prints, i.e. not in RNode mode.
+static bool usb_port_open() {
+#if defined(ESP32) && ARDUINO_USB_MODE
+    static uint32_t read_ms = 0;
+    if ((bool)usb_serial && usb_serial_jtag_ll_txfifo_writable()) read_ms = millis();
+    return millis() - read_ms < 1000;
+#else
+    return (bool)usb_serial;
+#endif
+}
+
 static void poll_console() {
     // Text-line console until `tunnel` switches us to a binary HDLC pipe.
     static char    buf[720];
@@ -3900,7 +3917,7 @@ static void poll_console() {
     static uint16_t flen = 0;
     static bool     in_frame = false, esc = false;
 
-    if (kiss_pause.active() && kiss_pause.resume((bool)usb_serial, millis())) { kiss_mode = true; len = 0; }
+    if (kiss_pause.active() && kiss_pause.resume(usb_port_open(), millis())) { kiss_mode = true; len = 0; }
 
     // Synced here, not where kiss_mode is set, so the `kiss <id>` command's own
     // confirmation still prints before the USB console goes silent.
