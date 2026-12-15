@@ -4013,8 +4013,11 @@ void setup() {
     // had heard it before. Drawn from the hardware RNG, like the node key just above
     // and still before the SoftDevice starts: random() is seeded from the node id and
     // boot timing repeats to the microsecond, so neither changes between boots.
-    { uint8_t r[4]; entropy_fill(r, sizeof(r));
-      sar_xfer_id = (uint16_t)(r[0] | (r[1] << 8)); data_seq = (uint16_t)(r[2] | (r[3] << 8)); }
+    // loc_pktid numbers the control plane (command acks, status and firmware replies): from 0,
+    // a restarted node applied commands but its acks and replies were dropped by its peers.
+    { uint8_t r[6]; entropy_fill(r, sizeof(r));
+      sar_xfer_id = (uint16_t)(r[0] | (r[1] << 8)); data_seq = (uint16_t)(r[2] | (r[3] << 8));
+      loc_pktid = (uint16_t)(r[4] | (r[5] << 8)); }
     rns_replay.clear();
     static mesh::Forwarder fwd_inst(my_id, router_inst);
     forwarder = &fwd_inst;
