@@ -17,6 +17,22 @@ so others can use, fork, and build on it. Please read the posture before opening
    for a vulnerability.
 4. **Docs and host-test improvements** — as long as they don't grow the feature surface.
 
+## New boards must be at least as good as a Pro Micro
+
+The baseline is the **Pro Micro nRF52840 with an SX1262**. A board is only added if its
+hardware is equal or better on each of these:
+
+| | Baseline |
+|---|---|
+| Processor | 64 MHz, 32-bit |
+| RAM | 256 kB |
+| Flash | 1 MB |
+| LoRa radio | SX1262 class, hardware channel activity detection, TCXO |
+| Host links | native USB and Bluetooth LE |
+
+So no nRF52832, classic ESP32 with an SX1276, or similar. The check is on the hardware:
+an ESP32-S3 board passes, although this firmware does not use its Bluetooth yet.
+
 ## New-board PRs: you must have tested it on the real board
 
 Boards cannot be validated blind — FEM/RF-switch wiring, TCXO, and the TX path bite in ways

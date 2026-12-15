@@ -24,6 +24,7 @@
 
 **Untested board PRs will not be merged.** Confirm you ran this on the real hardware:
 
+- [ ] Its hardware is **at least as good as a Pro Micro nRF52840 + SX1262** (baseline in CONTRIBUTING.md).
 - [ ] I **own this board** and **flashed this firmware** onto it.
 - [ ] It **boots** and the console/boot banner is sane.
 - [ ] It **joins the mesh** (announces seen, neighbours appear).

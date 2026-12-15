@@ -149,7 +149,7 @@
         <option value="rak">RAK4631 (WisBlock)</option>
         <option value="xiao">XIAO nRF52840 + Wio-SX1262</option>
         <option value="promicro">Pro Micro nRF52840 (“faketec”)</option>
-        <option value="xiao-s3">XIAO ESP32-S3 + Wio-SX1262</option>
+        <option value="xiao-s3">Seeed XIAO ESP32-S3 kit (with Wio-SX1262, USB only)</option>
         <option value="heltec-v4">Heltec WiFi LoRa 32 V4 (ESP32-S3)</option>
       </select>
       <label class="row" style="margin:0"><input type="checkbox" id="isBoot"> already in bootloader</label>
@@ -205,7 +205,9 @@
     <div id="espFlash" class="hide">
       <p class="hint">ESP32-S3 boards flash over USB serial with <b>ESP Web Tools</b>. Plug the board
         in, click below, choose its serial port, and confirm. (If it isn’t detected, hold its
-        <b>BOOT</b> button while plugging in.)</p>
+        <b>BOOT</b> button while plugging in; on the Seeed XIAO kit it is under the radio board, so take
+        that off first.) When it is done, put the radio board back on if you removed it, then
+        unplug the board and plug it in again.</p>
       <esp-web-install-button id="espBtn">
         <button slot="activate" class="act primary">Flash via ESP Web Tools →</button>
         <span slot="unsupported">Web Serial isn’t supported — use Chrome or Edge.</span>

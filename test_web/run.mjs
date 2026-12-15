@@ -107,6 +107,16 @@ const tests = {
     await until('!provConnected'); await click('provConnectUsb'); await until(`kissSaved === true`, 8000); assert.equal(mesh.kiss, false);
     await ev('markReady()'); await until('!provConnected'); assert.equal(mesh.kiss, true, 'Done leaves the node in RNode mode');
   },
+  async 'an ESP32-S3 board, which has no Bluetooth, can be set up in both roles'() {
+    await fresh(); mesh.hasBle = false; mesh.kiss = mesh.kissSaved = false; await click('mode-flash');
+    await ev(`board.value = 'xiao-s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-xiao-s3\.manifest\.json$/);
+    await ev('setStep(3)'); await click('provConnectUsb'); await until(`advstate.textContent.includes('no Bluetooth')`, 8000);
+    assert.deepEqual(await ev(`['enable', 'disable', 'newpin', 'setbtn'].map(i => document.getElementById(i).disabled)`), [true, true, true, true]);
+    await click('role_companion'); await until(`provMsg.className === 'ok' && provMsg.textContent.includes('Set up as a companion') && provMsg.textContent.includes('over USB')`, 9000);
+    assert.deepEqual([mesh.kissSaved, mesh.sleep], [true, false]);
+    await click('role_repeater'); await until(`provMsg.textContent.includes('Set up as a repeater')`, 9000); assert.deepEqual([mesh.kissSaved, mesh.sleep], [false, true]);
+    await ev('provDisconnect()'); mesh.hasBle = true; await click('provConnectUsb'); await until(`advstate.textContent === 'BLE: off' && !enable.disabled`, 8000);   // another board
+  },
   async 'every set-up action says when it failed'() {
     await fresh(); await click('mode-flash'); await ev('setStep(3)'); const bad = s => until(`provMsg.className === 'bad' && provMsg.textContent.includes(${JSON.stringify(s)})`, 9000);
     await click('role_companion'); await bad('Connect to the node first');

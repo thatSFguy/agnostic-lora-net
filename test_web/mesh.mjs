@@ -17,7 +17,7 @@ export class Mesh {
   constructor(out) {
     this.out = out;                 // (text) => bytes from the node to the page
     this.kiss = this.kissSaved = true;   // RNode mode: console text is ignored until KISS command 0xFF
-    this.sleep = false; this.ble = false;
+    this.sleep = false; this.ble = false; this.hasBle = true;   // ESP32-S3 boards have no `ble` commands
     this.silent = false;            // an open port with nothing answering
     this.name = 'Bench Node'; this.buf = Buffer.alloc(0); this.lines = [];
     const node = o => ({ name: '', key: null, counter: 0, applied: [], rejected: 0, dropStatus: 0, dropChunks: new Set(),
@@ -41,6 +41,7 @@ export class Mesh {
     else if (c === 'name') { if (a === 'clear') { this.name = ''; this.say('name cleared — advertising ALN-<id>'); }
       else if (a) { this.name = l.slice(5); this.say('name set: ' + this.name); } else this.say('name: ' + (this.name || '(none — ALN-<id>)')); }
     else if (c === 'rf') this.say('[rf] freq_hz=906625024 bw_hz=62500 sf=7 cr=5 power_dbm=22 sync=0x4D preamble=16 (active)');
+    else if (/^ble/.test(c) && !this.hasBle) this.say('unknown cmd: ' + c);
     else if (c === 'ble') { if (a) this.ble = a === 'on'; this.say(`BLE name=ALN-${this.name} id=${GW} advertising=${+this.ble} connected=0 PIN=374097`); }
     else if (c === 'sleep') { if (a) this.sleep = a === 'on'; this.say(this.sleep ? 'sleep on (MCU sleeps between radio events)' : 'sleep off'); }
     else if (c === 'lowbatt') this.say(a && a !== 'off' && (+a < 2800 || +a > 4000) ? 'usage: lowbatt <2800..4000 mV> [<resume mV>] | lowbatt off' : 'lowbatt off  (battery now 0 mV)');

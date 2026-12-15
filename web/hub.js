@@ -249,6 +249,11 @@ function roleShow(){ const sl=$('sleep_val').textContent, known = kissSaved!==nu
   $('role_txt').textContent = r==='' ? '' : r==='none' ? 'This node is not set up as either one yet.' : 'This node is set up as a '+r+'.'; }
 function pwrPill(){ const sl=$('sleep_val').textContent, lb=$('lb_val').textContent;
   mark('ck-pwr', sl==='on' ? 'ok' : '', 'sleep '+sl+(lb==='—' ? '' : lb==='off' ? ', no cut-off' : ', cut-off set')); }
+// Bluetooth card: usable only on a board that has Bluetooth.
+let hasBle = true;
+const BLE_RE = /^BLE name=|^unknown cmd: ble\b/;
+function bleShow(has){ hasBle = has; for (const i of ['enable','disable','newpin','setbtn']) $(i).disabled = !has;
+  if (!has) { $('advstate').textContent = 'This board has no Bluetooth yet: use USB'; mark('ck-pin','','not available'); } }
 // The connected node's friendly name: in the field, and next to the connect buttons.
 function nameShow(n){ if (document.activeElement !== $('name_in')) $('name_in').value = n; $('provName').textContent = n || 'no name set'; }
 function plog(m){ const el=$('provLog'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
@@ -307,7 +312,8 @@ prov.onLine = t => {
   else if ((m=t.match(/^batt raw=(\d+) UNCALIBRATED/))) $('batt_val').textContent='raw '+m[1]+' — UNCALIBRATED';
   else if ((m=t.match(/^batt mv=(\d+) pct=(\d+)/))) $('batt_val').textContent=m[1]+' mV — '+m[2]+'%';
   if ((m=t.match(/batt=(\d+)mV\/(\d+)%/))) $('batt_val').textContent=m[1]+' mV — '+m[2]+'%';
-  // BLE advertising state
+  // BLE advertising state. ESP32-S3 boards have no Bluetooth in this firmware and do not know the command.
+  if (/^unknown cmd: ble\b/.test(t)) bleShow(false);
   if ((m=t.match(/adv(?:ertising)?=([01])/))){ const on=m[1]==='1';
     $('advstate').textContent='BLE: '+(on?'ON, advertising':'off');
     if(on){ mark('ck-pin','ok','✓ BLE on'); bleEnableTried=false; }
@@ -343,7 +349,7 @@ async function provConnect(kind) {          // true when the port is open
   try {
     if (provConnected) await provDisconnect();
     const label = await (kind==='usb'?prov.serial():prov.ble()); $('provNode').textContent=label;
-    provConnected = true; kissPaused = false; kissSaved = null; plog('connected — reading node…');
+    provConnected = true; kissPaused = false; kissSaved = null; bleShow(true); plog('connected — reading node…');
     setTimeout(()=>act('Reading the node','info',/^node [0-9A-F]{32} /,                // fw + node id + mesh state
       ()=>'Connected to '+($('name_in').value || 'a node without a name')), 400);
     setTimeout(()=>prov.send('rf show'), 800);    // radio PHY -> fills the form
@@ -436,12 +442,13 @@ async function role(steps, what){ if(!needConn() || roleBusy) return;
       say('', 'Setting up as a '+what+': '+(i+1)+' of '+steps.length+'…');
       if (await askSure(line, re)===null) { if (provConnected) say('bad','✗ Setting up as a '+what+' stopped at "'+line+'". '+NO_ANSWER); return; }
     }
-    say('ok','✓ Set up as a '+what+'. Set the name and the other items, then press "Reboot node" at the bottom to start with these settings.');
+    say('ok','✓ Set up as a '+what+'. Set the name and the other items, then press "Reboot node" at the bottom to start with these settings.'
+      +(!hasBle && what==='companion' ? ' This board has no Bluetooth yet: connect your app over USB.' : ''));
     prov.send('lowbatt');
   }));
   roleBusy = false; $('role_companion').disabled = $('role_repeater').disabled = false; }
-$('role_companion').onclick=()=>role([['sleep off',/^sleep off/],['ble on',/^BLE name=/],['kiss auto',kissRe()]],'companion');
-$('role_repeater').onclick=()=>role([['kiss off',/^KISS off/],['ble off',/^BLE name=/],['sleep on',/^sleep on/]],'repeater');
+$('role_companion').onclick=()=>role([['sleep off',/^sleep off/],['ble on',BLE_RE],['kiss auto',kissRe()]],'companion');
+$('role_repeater').onclick=()=>role([['kiss off',/^KISS off/],['ble off',BLE_RE],['sleep on',/^sleep on/]],'repeater');
 // Reticulum (RNode mode) and repeater power
 $('kiss_on').onclick=()=>{ if(needConn()) kissOn(); };
 $('kiss_off').onclick=()=>{ if(needConn()) act('Turning Reticulum mode off','kiss off',/^KISS off/,()=>'Reticulum mode off'); };
