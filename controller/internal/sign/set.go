@@ -76,3 +76,30 @@ func SetKeyValue(pub ed25519.PublicKey) ([SetValBytes]byte, error) {
 	copy(v[:], pub)
 	return v, nil
 }
+
+// Firmware image limits and hash size (lib/mesh/fwxfer.h).
+const (
+	FwChunk     = 192
+	FwMaxImage  = 393216
+	FwHashBytes = 28
+)
+
+// SetFwValue encodes the firmware manifest: u32 LE image size, then the 28-byte
+// BLAKE2b-224 of the image. Size must be 1..FwMaxImage.
+func SetFwValue(size int, digest [FwHashBytes]byte) ([SetValBytes]byte, error) {
+	var v [SetValBytes]byte
+	if size <= 0 || size > FwMaxImage {
+		return v, ErrBadValue
+	}
+	v[0], v[1], v[2], v[3] = byte(size), byte(size>>8), byte(size>>16), byte(size>>24)
+	copy(v[4:], digest[:])
+	return v, nil
+}
+
+// SetFwGoValue encodes the install command: the 28-byte digest of the staged image,
+// zero-padded to 32.
+func SetFwGoValue(digest [FwHashBytes]byte) [SetValBytes]byte {
+	var v [SetValBytes]byte
+	copy(v[:], digest[:])
+	return v
+}

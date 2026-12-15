@@ -98,6 +98,16 @@
       <div class="row"><button class="danger" data-ns="reboot">Reboot node</button></div>
       <div class="kv">The node ACKs in the gateway console (<code>cmd=7</code>); a refused value gets no ACK.</div>
     </details>
+    <details class="cfgcard" id="fw_card"><summary>Firmware update over LoRa (signed, runs in the controller)</summary>
+      <div class="row"><select id="fw_node"></select></div>
+      <div class="row"><input type="file" id="fw_file" accept=".bin"> <label><input type="checkbox" id="fw_noinst"> stage only (do not install)</label></div>
+      <div class="row"><button id="fw_start" class="primary">Send firmware</button><button id="fw_stop">Stop</button><button id="fw_install" class="danger">Install</button>
+        <span id="fw_state" class="pill">idle</span></div>
+      <div class="bar" style="height:8px"><span id="fw_prog" style="width:0"></span></div>
+      <div class="kv" id="fw_line">—</div>
+      <div id="fw_log" class="termlog" style="height:6rem"></div>
+      <div class="kv">Pick the application image (<code>.pio/build/&lt;env&gt;/app.bin</code>). About 36 min for 330 kB; it keeps going if you close this page, and a stopped transfer resumes. Telemetry polling of remote nodes pauses meanwhile.</div>
+    </details>
     <div id="nodelist"></div></section>
     <section id="console"><h2>Gateway console</h2><div id="conout"></div>
     <div id="conin"><input id="conline" placeholder="console command (info, rf show, nbrdump, trace on/off…)" autocomplete="off"><button id="consend">Send</button></div>
@@ -616,6 +626,20 @@ function render(st){
   if(view==='map'){ renderMap(st); } else if(view==='security'){ renderSecurity(st); } else if(view==='retune'){ renderRetune(st); } else if(view==='dash'){ syncNsNodes(st); renderNodes(st); renderConsole(st.console); }
 }
 async function tick(){ try{ const r=await fetch('/api/state'); if(r.ok) render(await r.json()); }catch(e){} if(Date.now()-lastOk>6000)$('#stale').textContent='● controller not responding'; }
+// ===== Firmware update over LoRa: the controller process does the transfer; this card only starts/watches it.
+function syncFwNodes(){ const a=$('#ns_node'), sel=$('#fw_node'); if(!a||!sel||document.activeElement===sel) return;
+  const sig=a.dataset.sig||''; if(sel.dataset.sig===sig) return; sel.dataset.sig=sig; const cur=sel.value; sel.innerHTML=a.innerHTML; if(cur) sel.value=cur; }
+async function fwPost(url,body){ try{ const r=await fetch(url,{method:'POST',body}); const j=await r.json(); toast((j.ok?'✓ ':'✗ ')+j.msg); fwPoll(); return j.ok; }catch(e){ toast('✗ '+e); } }
+async function fwPoll(){ try{ const j=await (await fetch('/api/fw/status')).json(); const run=j.state==='running';
+  $('#fw_state').textContent=j.state+(j.phase&&run?' · '+j.phase:''); $('#fw_prog').style.width=(j.total?Math.min(100,100*j.have/j.total):0)+'%';
+  $('#fw_line').textContent=j.total?`${j.have}/${j.total} chunks · sent ${j.sent} · round ${j.rounds} · ${j.bytes_per_s} B/s · ${Math.floor(j.elapsed_s/60)}m${j.elapsed_s%60}s`+(j.err?' · '+j.err:j.message?' · '+j.message:''):'—';
+  const lg=$('#fw_log'); lg.textContent=(j.log||[]).join('\n'); lg.scrollTop=lg.scrollHeight;
+  $('#fw_start').disabled=run; $('#fw_stop').disabled=!run; $('#fw_install').disabled=!j.can_install; }catch(e){} }
+$('#fw_start').onclick=()=>{ const f=$('#fw_file').files[0], node=$('#fw_node').value; if(!node){ toast('✗ pick a node'); return; } if(!f){ toast('✗ choose app.bin'); return; }
+  const fd=new FormData(); fd.append('target',node); fd.append('no_install',$('#fw_noinst').checked?'1':'0'); fd.append('image',f); fwPost('/api/fw/start',fd); };
+$('#fw_stop').onclick=()=>fwPost('/api/fw/stop');
+$('#fw_install').onclick=()=>{ if(confirm('Install the staged image on the target and restart it?')) fwPost('/api/fw/install'); };
+setInterval(()=>{ syncFwNodes(); if($('#fw_card').open) fwPoll(); },2000); fwPoll();
 $('#consend').onclick=()=>{ const v=$('#conline').value.trim(); if(v){api('raw',{line:v});$('#conline').value='';} };
 $('#conline').addEventListener('keydown',e=>{ if(e.key==='Enter')$('#consend').click(); });
 // ===================== CONFIGURE: direct Web Serial / BLE to a local node =====================

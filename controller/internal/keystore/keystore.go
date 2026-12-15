@@ -117,6 +117,47 @@ func ParseBackupPriv(b []byte) (ed25519.PrivateKey, error) {
 	return priv, nil
 }
 
+// ParseKeyFile accepts either a controller backup JSON (the browser's "Back up key to a
+// file", or agnctl -export) or a bare 32-byte Ed25519 seed as 64 hex characters.
+func ParseKeyFile(b []byte) (ed25519.PrivateKey, error) {
+	t := strings.TrimSpace(string(b))
+	if len(t) == 2*ed25519.SeedSize {
+		if seed, err := hex.DecodeString(t); err == nil {
+			return ed25519.NewKeyFromSeed(seed), nil
+		}
+	}
+	return ParseBackupPriv(b)
+}
+
+// OpenForKey returns a store holding priv, without ever overwriting a different key:
+//   - dir already holds a store for the same key: it is reused (same replay counter, so a
+//     second tool on this key can never go backwards);
+//   - dir holds nothing: a fresh store is created there;
+//   - dir holds a different key: a store for priv is created in dir/key-<pub prefix> instead.
+//
+// The returned string is the directory actually used.
+func OpenForKey(dir string, priv ed25519.PrivateKey) (*Store, string, error) {
+	want := priv.Public().(ed25519.PublicKey)
+	ks, err := Open(dir)
+	switch {
+	case err == nil:
+		if ks.Pub().Equal(want) {
+			return ks, dir, nil
+		}
+		sub := filepath.Join(dir, "key-"+hex.EncodeToString(want[:4]))
+		if ks, err := Open(sub); err == nil && ks.Pub().Equal(want) {
+			return ks, sub, nil
+		}
+		ks, err := newStore(sub, priv)
+		return ks, sub, err
+	case os.IsNotExist(err):
+		ks, err := newStore(dir, priv)
+		return ks, dir, err
+	default:
+		return nil, "", err
+	}
+}
+
 // ImportBrowserBackup reads a backup JSON file and adopts its controller key, persisting a
 // fresh store in dir. Used at startup (-import-backup).
 func ImportBrowserBackup(dir, backupPath string) (*Store, error) {

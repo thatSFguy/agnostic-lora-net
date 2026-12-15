@@ -258,7 +258,7 @@ func TestSetRoundTripAndTamper(t *testing.T) {
 	if _, err := BuildSet(NodeID{}, SetName, val, 1, priv); err != ErrBadTarget {
 		t.Fatalf("zero target: %v", err)
 	}
-	for _, k := range []uint8{0, 8, 255} {
+	for _, k := range []uint8{0, 10, 255} {
 		if _, err := BuildSet(idTarget, k, val, 1, priv); err != ErrBadKey {
 			t.Fatalf("key %d: %v", k, err)
 		}
@@ -323,5 +323,38 @@ func TestSetValueHelpers(t *testing.T) {
 	}
 	if _, err := SetKeyValue(make([]byte, 32)); err == nil {
 		t.Fatal("all-zero key accepted")
+	}
+}
+
+func TestFwValues(t *testing.T) {
+	var d [FwHashBytes]byte
+	for i := range d {
+		d[i] = byte(i + 1)
+	}
+	v, err := SetFwValue(329000, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v[0] != 0x28 || v[1] != 0x05 || v[2] != 0x05 || v[3] != 0 || v[4] != 1 || v[31] != 28 {
+		t.Fatalf("manifest layout: % x", v)
+	}
+	for _, n := range []int{0, -1, FwMaxImage + 1} {
+		if _, err := SetFwValue(n, d); err != ErrBadValue {
+			t.Fatalf("size %d: %v", n, err)
+		}
+	}
+	if _, err := SetFwValue(FwMaxImage, d); err != nil {
+		t.Fatal(err)
+	}
+	g := SetFwGoValue(d)
+	if g[27] != 28 || g[28] != 0 || g[31] != 0 || g[0] != 1 {
+		t.Fatalf("install layout: % x", g)
+	}
+	_, priv, _ := ed25519.GenerateKey(nil)
+	tgt := idTarget
+	for _, k := range []uint8{SetFw, SetFwGo} {
+		if _, err := BuildSet(tgt, k, v, 5, priv); err != nil {
+			t.Fatalf("key %d: %v", k, err)
+		}
 	}
 }

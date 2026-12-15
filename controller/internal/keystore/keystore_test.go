@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -157,4 +158,46 @@ func toLowerHex(s string) string {
 		}
 	}
 	return string(b)
+}
+
+func TestParseKeyFileAndOpenForKey(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	// backup JSON as written by the browser (PKCS#8 base64)
+	der, _ := x509.MarshalPKCS8PrivateKey(priv)
+	pub := priv.Public().(ed25519.PublicKey)
+	js := `{"_warning":"x","controllerKey":{"priv":"` + base64.StdEncoding.EncodeToString(der) +
+		`","pub":"` + strings.ToUpper(hex.EncodeToString(pub)) + `"},"controllerCounter":"12"}`
+	got, err := ParseKeyFile([]byte(js))
+	if err != nil || !got.Equal(priv) {
+		t.Fatalf("backup json: %v", err)
+	}
+	got, err = ParseKeyFile([]byte(hex.EncodeToString(priv.Seed()) + "\n"))
+	if err != nil || !got.Equal(priv) {
+		t.Fatalf("hex seed: %v", err)
+	}
+	if _, err := ParseKeyFile([]byte("garbage")); err == nil {
+		t.Fatal("garbage accepted")
+	}
+
+	dir := t.TempDir()
+	ks, used, err := OpenForKey(dir, priv) // empty dir: created there
+	if err != nil || used != dir || !ks.Pub().Equal(pub) {
+		t.Fatalf("fresh: %v %s", err, used)
+	}
+	c1, _ := ks.Next()
+	ks2, used, err := OpenForKey(dir, priv) // same key: reused, counter continues
+	if err != nil || used != dir {
+		t.Fatalf("reuse: %v %s", err, used)
+	}
+	if c2, _ := ks2.Next(); c2 != c1+1 {
+		t.Fatalf("counter went %d -> %d", c1, c2)
+	}
+	_, other, _ := ed25519.GenerateKey(rand.Reader) // different key: must not clobber dir
+	ks3, used, err := OpenForKey(dir, other)
+	if err != nil || used == dir || !ks3.Pub().Equal(other.Public().(ed25519.PublicKey)) {
+		t.Fatalf("other: %v %s", err, used)
+	}
+	if again, _ := Open(dir); !again.Pub().Equal(pub) {
+		t.Fatal("original store was overwritten")
+	}
 }

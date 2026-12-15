@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"agnostic-lora-net/controller/internal/commander"
+	"agnostic-lora-net/controller/internal/fwxfer"
 	"agnostic-lora-net/controller/internal/keystore"
 	"agnostic-lora-net/controller/internal/sign"
 	"agnostic-lora-net/controller/internal/topo"
@@ -48,6 +49,7 @@ type Server struct {
 	mu      sync.Mutex
 	console []string
 	retunes map[string]*retuneRec // node id -> latest remote retune sent (see retune.go)
+	fw      *fwxfer.Manager       // firmware transfer in progress, if any (fw.go)
 }
 
 // New builds the server. uiPath persists aliases + map positions ("" = in-memory only).
@@ -58,6 +60,12 @@ func New(graph *topo.Graph, ks *keystore.Store, send func(string) error, uiPath,
 
 // Console records a raw node console line for the dashboard's console pane.
 func (s *Server) Console(line string) {
+	if s.fw != nil {
+		s.fw.Feed(line)
+		if s.fw.Active() && fwxfer.IsChunkNoise(line) {
+			return // one "ok N" per chunk would drown the console pane during a transfer
+		}
+	}
 	s.mu.Lock()
 	s.console = append(s.console, line)
 	if len(s.console) > maxConsole {
@@ -408,6 +416,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, map[string]any{"ok": true, "msg": msg})
 	})
+	mux.HandleFunc("/api/fw/", s.handleFw)
 	mux.HandleFunc("/api/acl", func(w http.ResponseWriter, r *http.Request) {
 		// Membership management: approve/revoke a node pubkey on the allowlist. Localhost-only
 		// by the SECURITY note (it mutates the WRITE-key's membership list). Approval is keyed on the

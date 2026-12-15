@@ -60,6 +60,7 @@ type pollCfg struct {
 	factor    float64       // interval multiplier per unchanged poll
 	mobileMax time.Duration // a mobile node never backs off past this (it moves)
 	busyQuiet time.Duration // suppress telemetry until messaging is this quiet
+	hold      func() bool   // optional: true while remote radio queries must stay off the air (firmware transfer)
 }
 
 func defaultPollCfg() pollCfg {
@@ -178,7 +179,7 @@ func pollLoop(ctx context.Context, src ingest.Source, graph *topo.Graph, act *ac
 			}
 
 			// Yield the channel entirely while the mesh is carrying messaging.
-			if act.busy(now, cfg.busyQuiet) {
+			if act.busy(now, cfg.busyQuiet) || (cfg.hold != nil && cfg.hold()) {
 				continue
 			}
 

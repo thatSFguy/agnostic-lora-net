@@ -24,6 +24,8 @@ controller/
   internal/capture/   passive airtime/chattiness recorder → CSV
   internal/sign/      Ed25519 control codec — byte-exact mirror of lib/mesh/control.*
   internal/keystore/  controller key + monotonic replay counter (import browser / mint)
+  internal/blake2b/   BLAKE2b (RFC 7693) for the firmware manifest hash — stdlib has none
+  internal/fwxfer/    firmware transfer state machine + one-at-a-time manager
   internal/commander/ build POWER/BLOCK/… as the node's `ctrlsend <hex>` line
   internal/httpd/     live web dashboard (topology, map, manual signed commands, Configure/Flash)
   testdata/           a sample console log for replay (no hardware needed)
@@ -69,6 +71,41 @@ pub                         # print the controller pubkey
 Acks (`[ctrl] ack …`) come back through the normal console stream. The replay counter is
 seeded from wall-clock seconds, so it always clears a node's existing floor — even when
 reusing a key the browser already used.
+
+## Firmware update over LoRa
+
+Sends an application image (`.pio/build/<env>/app.bin`, at most 393216 bytes) to one node
+through the gateway on USB: a signed manifest (size + BLAKE2b-224), 192-byte chunks one at a
+time, a status query after each round to repeat what the target missed, then a signed install.
+It is the same flow as `scripts/fw_send.py` and the web page, but unattended (about 36 min for
+330 kB). The target must hold this controller's key (`ctrlkey`). A stopped or failed transfer
+resumes when started again with the same image.
+
+```bash
+# one shot; prints progress, exits 0 when the image is staged and the install command was sent
+agnctl fwsend -serial /dev/ttyACM0 -target <32 hex id> -image ../.pio/build/rak4631/app.bin \
+      [-key backup.json|seed.hex] [-keydir state] [-no-install] [-kiss-exit]
+```
+
+`-key` takes the browser's "Back up key to a file" JSON (or `agnctl -export` output) or a file
+of 64 hex characters (the Ed25519 seed), so one key works in both tools; without it the key in
+`-keydir` is used. The replay counter is shared with that key's store (a different key gets its
+own store under `<keydir>/key-<prefix>/`). `-no-install` leaves the image staged. `-kiss-exit`
+sends `C0 FF C0 0A` first, for a gateway left in RNode/KISS mode (agnctl does not send it on
+its own).
+
+In the running controller (`-http`), the dashboard has a card "Firmware update over LoRa" under
+Nodes: pick the target, the `app.bin`, press **Send firmware**; **Stop** and **Install**
+(for a stage-only transfer) sit beside it. The transfer runs in the agnctl process, so closing
+the browser does not stop it, and the remote-node telemetry poll (`status <id>`) pauses while it
+runs. One transfer at a time. API (localhost only, like the rest):
+
+| Route | |
+| --- | --- |
+| `POST /api/fw/start` | multipart `target`, `image` (file), `no_install=1`; or JSON `{"target","path","no_install"}` |
+| `GET /api/fw/status` | state, phase, have/total chunks, sent, rounds, bytes/s, log tail |
+| `POST /api/fw/stop` | stop; the target keeps what it has |
+| `POST /api/fw/install` | signed install of the image staged by a `no_install` transfer |
 
 ## Web dashboard
 

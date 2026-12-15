@@ -35,6 +35,7 @@ import (
 
 	"agnostic-lora-net/controller/internal/capture"
 	"agnostic-lora-net/controller/internal/commander"
+	"agnostic-lora-net/controller/internal/fwxfer"
 	"agnostic-lora-net/controller/internal/httpd"
 	"agnostic-lora-net/controller/internal/ingest"
 	"agnostic-lora-net/controller/internal/keystore"
@@ -43,6 +44,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "fwsend" {
+		os.Exit(fwsendMain(os.Args[2:]))
+	}
 	var (
 		port      = flag.String("port", "", "serial device of the tethered node (e.g. /dev/ttyACM0)")
 		file      = flag.String("file", "", "replay console lines from a file ('-' = stdin) instead of serial")
@@ -138,9 +142,25 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Firmware transfer manager (dashboard card / /api/fw/*): runs in this process, fed with the
+	// console lines below, and holds the poller's radio queries off while it runs.
+	var fwm *fwxfer.Manager
+	if serial && ks != nil {
+		fwm = fwxfer.NewManager(src.Send, func(target sign.NodeID, key uint8, val [sign.SetValBytes]byte) (string, error) {
+			ctr, err := ks.Next()
+			if err != nil {
+				return "", err
+			}
+			return commander.Set(target, key, val, ctr, ks.Priv())
+		})
+	}
+
 	act := &activity{}
 	if serial && *poll {
 		pcfg := defaultPollCfg()
+		if fwm != nil {
+			pcfg.hold = fwm.Active
+		}
 		pcfg.base, pcfg.max, pcfg.busyQuiet = *pollBase, *pollMax, *pollBusy
 		go pollLoop(ctx, src, graph, act, pcfg)
 		fmt.Fprintf(os.Stderr, "telemetry poll: adaptive %s→%s (×%.1f, mobile≤%s), pause while messaging until %s quiet\n",
@@ -154,6 +174,7 @@ func main() {
 	var dash *httpd.Server
 	if *httpAddr != "" {
 		dash = httpd.New(graph, ks, src.Send, filepath.Join(*keydir, "ui.json"), *fwDir)
+		dash.SetFirmware(fwm)
 		go func() {
 			if err := http.ListenAndServe(*httpAddr, dash.Handler()); err != nil {
 				fmt.Fprintf(os.Stderr, "http: %v\n", err)

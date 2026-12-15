@@ -41,6 +41,8 @@ const (
 	SetSleep   = 5 // u8 0/1
 	SetLowBatt = 6 // u16 cut-off mV | u16 resume mV
 	SetCtrlKey = 7 // 32-byte Ed25519 pubkey replacing the controller key (DANGEROUS)
+	SetFw      = 8 // firmware manifest: u32 LE image size | blake2b-224 of the image (28 bytes)
+	SetFwGo    = 9 // install the staged image whose blake2b-224 this is (28 bytes), then restart
 
 	SetValBytes = 32
 	SetNameMax  = 20
@@ -250,7 +252,7 @@ func BuildSet(target NodeID, key uint8, val [SetValBytes]byte, counter uint32, p
 	if target.IsZero() {
 		return nil, ErrBadTarget
 	}
-	if key < SetReboot || key > SetCtrlKey {
+	if key < SetReboot || key > SetFwGo {
 		return nil, ErrBadKey
 	}
 	b := make([]byte, unsignedBytesSet)
