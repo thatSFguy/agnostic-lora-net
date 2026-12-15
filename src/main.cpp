@@ -24,6 +24,7 @@
 #include "link_arq.h"
 #include "telemetry.h"
 #include "kiss.h"
+#include "kiss_pause.h"
 #include "rnode.h"
 #include "rns_edge.h"
 #include "rns_fanout.h"
@@ -166,6 +167,7 @@ static bool      trace_beacons = true;
 // (`kiss <node8hex>`, persisted — the node boots straight into TNC mode). BLE keeps
 // the normal console/tunnel, so a KISS node stays manageable over BLE.
 static bool      kiss_mode = false;
+static mesh::KissPause kiss_pause;   // kiss_mode is off, but only while a USB host uses the console
 static node_id_t kiss_dst  = {};
 static mesh::KissDecoder kiss_rx;
 // RNode host protocol on the same USB KISS link (lib/mesh/rnode.h): answers rnsd's
@@ -734,7 +736,7 @@ static const size_t BLE_NAME_BUF = mesh::BLE_NAME_BUF;
 static_assert(AGN_NAME_MAX == mesh::BLE_NAME_FRIENDLY_MAX, "the Bluetooth name buffer is sized for the friendly name");
 static void ble_adv_name(char* out, size_t cap) {          // lib/mesh/ble_name.h
     char idhx[33]; nid_hex(my_id, idhx);
-    mesh::ble_adv_name(out, cap, kiss_mode, node_name, idhx);
+    mesh::ble_adv_name(out, cap, kiss_mode || kiss_pause.active(), node_name, idhx);
 }
 
 // Apply the advertised name live (after `name` or a `kiss` mode change).
@@ -3490,16 +3492,16 @@ static void handle_command(char* line) {
     } else if (!strcmp(cmd, "kiss")) {         // kiss <node id> | kiss auto | kiss off — KISS TNC / RNode on USB and BLE
         char* a = strtok(nullptr, " ");
         if (a && !strcmp(a, "off")) {
-            kiss_mode = false; kiss_cfg_save(); ble_rename();
+            kiss_mode = false; kiss_pause.cancel(); kiss_cfg_save(); ble_rename();
             Serial.println("KISS off (persisted)");
         } else if (a && !strcmp(a, "auto")) {
-            kiss_dst = node_id_t{}; kiss_mode = true; rns_edge.clear(); rns_fanout.clear(); rns_replay.clear(); kiss_cfg_save(); ble_rename();
+            kiss_dst = node_id_t{}; kiss_mode = true; kiss_pause.cancel(); rns_edge.clear(); rns_fanout.clear(); rns_replay.clear(); kiss_cfg_save(); ble_rename();
             Serial.println("KISS ON (persisted): USB is now an RNode, RNS packets routed by destination.");
             Serial.println("Exit: KISS cmd 0xFF (runtime), or `kiss off` over BLE console. `rns` shows what was learned.");
         } else if (a) {
             node_id_t d = parse_id(a);
             if (d.is_zero()) { Serial.println("usage: kiss <dest node id> | kiss auto | kiss off"); return; }
-            kiss_dst = d; kiss_mode = true; kiss_cfg_save(); ble_rename();
+            kiss_dst = d; kiss_mode = true; kiss_pause.cancel(); kiss_cfg_save(); ble_rename();
             char l[96]; char dsthx[33]; nid_hex(kiss_dst, dsthx);
             snprintf(l, sizeof(l), "KISS ON (persisted): USB is now a TNC, data -> %s.",
                      dsthx);
@@ -3507,8 +3509,10 @@ static void handle_command(char* line) {
             Serial.println("Exit: KISS cmd 0xFF (runtime), or `kiss off` over BLE console.");
         } else {
             char l[80]; char dsthx[33]; nid_hex(kiss_dst, dsthx);
-            snprintf(l, sizeof(l), "kiss %s dst=%s", kiss_mode ? "on" : "off",
-                     kiss_auto() ? "auto" : dsthx);
+            bool paused = kiss_pause.active();
+            snprintf(l, sizeof(l), "kiss %s dst=%s%s", kiss_mode || paused ? "on" : "off",
+                     (kiss_mode || paused) && kiss_dst.is_zero() ? "auto" : dsthx,
+                     paused ? " (paused while this USB port is open)" : "");
             Serial.println(l);
         }
     } else if (!strcmp(cmd, "status")) {       // status <node8hex> — on-demand remote telemetry
@@ -3878,6 +3882,8 @@ static void poll_console() {
     static uint16_t flen = 0;
     static bool     in_frame = false, esc = false;
 
+    if (kiss_pause.active() && kiss_pause.resume((bool)usb_serial, millis())) { kiss_mode = true; len = 0; }
+
     // Synced here, not where kiss_mode is set, so the `kiss <id>` command's own
     // confirmation still prints before the USB console goes silent.
     usb_serial.quiet = kiss_mode;
@@ -3888,7 +3894,7 @@ static void poll_console() {
         if (kiss_mode) {
             // USB is a KISS TNC: data frames go to the pinned destination; the
             // standard 0xFF 'return' command drops back to the text console
-            // (runtime only — `kiss off` clears the persisted setting).
+            // until it closes the port (`kiss off` clears the persisted setting).
             if (kiss_rx.feed(c)) {
                 uint8_t cmd = kiss_rx.frame()[0];
                 if (cmd == 0xFE) {
@@ -3897,7 +3903,7 @@ static void poll_console() {
                     char c2[] = "info";
                     usb_serial.quiet = false; console_exec(c2, &Serial); Serial.flush(); usb_serial.quiet = true;
                 } else if (cmd == mesh::KISS_CMD_RETURN) {
-                    kiss_mode = false; usb_serial.quiet = false;
+                    kiss_mode = false; kiss_pause.begin(); usb_serial.quiet = false;
                     Serial.println("KISS: returned to console (persisted setting unchanged)");
                 } else {
                     mesh::RNodeReply rr;

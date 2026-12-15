@@ -311,7 +311,7 @@ the node answer the RNode host protocol on USB and on Bluetooth.
   sends announces to every node, and sends everything else to the one node that needs
   it. `rns` on the console shows what it has learned.
 - **Console.** In RNode mode the USB port does not speak text. The setup page pauses
-  RNode mode to talk to the node; a restart resumes it.
+  RNode mode to talk to the node; closing the port or a restart resumes it.
 
 Design notes, what was measured and the open items:
 [`docs/rnode-dropin-proposal.md`](docs/rnode-dropin-proposal.md).

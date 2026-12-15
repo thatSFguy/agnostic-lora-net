@@ -104,6 +104,8 @@ const tests = {
     await ev(`cmd.value = 'kiss auto'; cmdsend.click()`); await sleep(300);                  // typed by hand: the page stays in charge too
     await ev(`name_in.value = 'Two'; name_set.click()`); await until(`provMsg.textContent === '✓ Name saved: Two'`);
     await click('rebootNode'); await until(`provMsg.textContent.includes('restarting')`); assert.equal(mesh.kiss, true, 'RNode mode runs after the restart');
+    await until('!provConnected'); await click('provConnectUsb'); await until(`kissSaved === true`, 8000); assert.equal(mesh.kiss, false);
+    await ev('markReady()'); await until('!provConnected'); assert.equal(mesh.kiss, true, 'Done leaves the node in RNode mode');
   },
   async 'every set-up action says when it failed'() {
     await fresh(); await click('mode-flash'); await ev('setStep(3)'); const bad = s => until(`provMsg.className === 'bad' && provMsg.textContent.includes(${JSON.stringify(s)})`, 9000);

@@ -134,7 +134,8 @@ the latest announces are replayed to a host that connects later. The console com
 `rns` shows what the node has learned. The mesh's own radio settings stay in force.
 
 While KISS mode is on, USB console text is silenced (the host must see only KISS
-frames). To get the USB console back for the current session send KISS command `0xFF`;
+frames). To get the USB console back send KISS command `0xFF`; RNode mode resumes when the port is
+closed or the node restarts;
 `kiss off` over the BLE console clears the persisted setting.
 
 ### 3.2 USB: `rnsd` or any Reticulum app on the host

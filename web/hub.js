@@ -154,7 +154,9 @@ function flashFail(msg) {
 }
 function afterFlash() { setStep(3); }
 function markReady() {
-  $('readyNode').textContent = provNodeId || 'node';
+  $('readyNode').textContent = $('name_in').value || provNodeId || 'node';
+  // This page paused RNode mode: start it again, or no Reticulum app can use the node.
+  if (provConnected && kissSaved) $('rebootNode').onclick(); else provDisconnect();
   setStep(4);
 }
 function setMode(m) {

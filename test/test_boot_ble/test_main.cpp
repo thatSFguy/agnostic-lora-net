@@ -8,6 +8,7 @@
 #include "ble_name.h"
 #include "boot_ids.h"
 #include "forwarder.h"
+#include "kiss_pause.h"
 
 using namespace mesh;
 
@@ -61,10 +62,26 @@ static void test_ble_name() {
     check_name("RNode 12345678901234567890", true,  "12345678901234567890");   // longest name, whole
 }
 
+// A node with a battery stayed out of RNode mode for good once the set-up page had paused it.
+void test_rnode_mode_resumes_when_the_port_closes() {
+    mesh::KissPause p; uint32_t t = 0xFFFFFF00u;                      // across the millis() wrap
+    TEST_ASSERT_FALSE(p.resume(false, t));                            // nothing paused, nothing to resume
+    p.begin(); TEST_ASSERT_TRUE(p.active());
+    for (int i = 0; i < 100; i++) TEST_ASSERT_FALSE(p.resume(true, t += 1000));    // port open: stays paused
+    TEST_ASSERT_FALSE(p.resume(false, t += 10));
+    TEST_ASSERT_FALSE(p.resume(false, t += 1000));
+    TEST_ASSERT_FALSE(p.resume(true,  t += 100));                     // reopened at once: still paused
+    TEST_ASSERT_FALSE(p.resume(false, t += 10));
+    TEST_ASSERT_TRUE(p.resume(false,  t += mesh::KissPause::CLOSED_MS));
+    TEST_ASSERT_FALSE(p.active()); TEST_ASSERT_FALSE(p.resume(false, t += 5000));  // once only
+    p.begin(); p.cancel(); TEST_ASSERT_FALSE(p.resume(false, t)); TEST_ASSERT_FALSE(p.resume(false, t += 5000));  // `kiss off`
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_every_number_space_is_random);
     RUN_TEST(test_replies_after_restart_are_delivered);
     RUN_TEST(test_ble_name);
+    RUN_TEST(test_rnode_mode_resumes_when_the_port_closes);
     return UNITY_END();
 }
