@@ -2,6 +2,8 @@ package sign
 
 import (
 	"crypto/ed25519"
+	"encoding/binary"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -64,6 +66,33 @@ func SetLowBattValue(cutoffMV, resumeMV int) ([SetValBytes]byte, error) {
 	}
 	v[0], v[1] = byte(cutoffMV), byte(cutoffMV>>8)
 	v[2], v[3] = byte(resumeMV), byte(resumeMV>>8)
+	return v, nil
+}
+
+// SetLocValue encodes a location from its text: 6 characters of Crockford base32, an S2 cell
+// of level 13 (https://github.com/thatSFguy/SixCell). The empty string removes the location.
+func SetLocValue(cell string) ([SetValBytes]byte, error) {
+	const digits = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	var v [SetValBytes]byte
+	if cell == "" {
+		return v, nil
+	}
+	if len(cell) != 6 {
+		return v, ErrBadValue
+	}
+	var c uint32
+	for _, r := range strings.ToUpper(cell) {
+		i := strings.IndexRune(digits, r)
+		if i < 0 {
+			return v, ErrBadValue
+		}
+		c = c<<5 | uint32(i)
+	}
+	c <<= 2
+	if c&7 != 4 || c>>29 > 5 { // another level, or no such cube face
+		return v, ErrBadValue
+	}
+	binary.BigEndian.PutUint32(v[:], c)
 	return v, nil
 }
 

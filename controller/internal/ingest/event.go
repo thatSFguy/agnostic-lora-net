@@ -12,31 +12,33 @@ import "time"
 type Kind int
 
 const (
-	KindUnknown    Kind = iota
-	KindInfoHeader      // "node X  neighbors=N routes=N blocked=N"
-	KindBlocked         // "[blocked] X X ..."
-	KindFW              // "fw <ver>"
-	KindBatt            // gateway battery: "batt mv=N pct=N" / "batt raw=N UNCALIBRATED"
-	KindRF              // "[rf] freq_hz=.. sf=.. power_dbm=.."
-	KindBeaconCfg       // "net beacon=Ns"
-	KindNbr             // gateway's own neighbour (from info): "nbr X q_rx=.. q_tx=.."
-	KindRoute           // "route dst=X via=X cost=N hops=N"
-	KindCtrlAck         // "[ctrl] ack X cmd=N applied=N provisional=N"
-	KindNodeBatt        // "[batt] X mv=N pct=N age=Ns"
-	KindStatus          // "[status] X fw=V up=Nmin sf=N pwr=N batt=..."
-	KindAnnNbr          // "[nbrs] X age=Ns rssi=R snr=S" (announce-derived topology)
-	KindBeaconTX        // "[TX] beacon seq=N from X +announce NB"   (trace on)
-	KindBeaconRX        // "[RX] beacon src=X seq=N up=Ns ..."        (trace on)
-	KindFrameRX         // "[RX] type=N src=X seq=N len=N ..."        (trace on)
-	KindIdentity        // "[ann] <id> pub=<64hex> sig=ok|bad" — gateway-verified id↔pubkey binding
-	KindVersionDrop     // "[ver] drops=N last=V supported=S" — frames dropped for wrong proto major
+	KindUnknown     Kind = iota
+	KindInfoHeader       // "node X  neighbors=N routes=N blocked=N"
+	KindBlocked          // "[blocked] X X ..."
+	KindFW               // "fw <ver>"
+	KindBatt             // gateway battery: "batt mv=N pct=N" / "batt raw=N UNCALIBRATED"
+	KindRF               // "[rf] freq_hz=.. sf=.. power_dbm=.."
+	KindBeaconCfg        // "net beacon=Ns"
+	KindNbr              // gateway's own neighbour (from info): "nbr X q_rx=.. q_tx=.."
+	KindRoute            // "route dst=X via=X cost=N hops=N"
+	KindCtrlAck          // "[ctrl] ack X cmd=N applied=N provisional=N"
+	KindNodeBatt         // "[batt] X mv=N pct=N age=Ns"
+	KindNodeLoc          // "[loc] X cell=G22RD5|none" — where the node is, a ~1 km map cell
+	KindStatus           // "[status] X fw=V up=Nmin sf=N pwr=N batt=..."
+	KindAnnNbr           // "[nbrs] X age=Ns rssi=R snr=S" (announce-derived topology)
+	KindBeaconTX         // "[TX] beacon seq=N from X +announce NB"   (trace on)
+	KindBeaconRX         // "[RX] beacon src=X seq=N up=Ns ..."        (trace on)
+	KindFrameRX          // "[RX] type=N src=X seq=N len=N ..."        (trace on)
+	KindIdentity         // "[ann] <id> pub=<64hex> sig=ok|bad" — gateway-verified id↔pubkey binding
+	KindVersionDrop      // "[ver] drops=N last=V supported=S" — frames dropped for wrong proto major
 )
 
 var kindNames = map[Kind]string{
 	KindUnknown: "unknown", KindInfoHeader: "info", KindBlocked: "blocked",
 	KindFW: "fw", KindBatt: "batt", KindRF: "rf", KindBeaconCfg: "beaconcfg",
 	KindNbr: "nbr", KindRoute: "route", KindCtrlAck: "ctrlack", KindNodeBatt: "nodebatt",
-	KindStatus: "status", KindAnnNbr: "annnbr", KindBeaconTX: "beacon_tx",
+	KindNodeLoc: "nodeloc",
+	KindStatus:  "status", KindAnnNbr: "annnbr", KindBeaconTX: "beacon_tx",
 	KindBeaconRX: "beacon_rx", KindFrameRX: "frame_rx", KindIdentity: "identity",
 	KindVersionDrop: "verdrop",
 }

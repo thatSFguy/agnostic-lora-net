@@ -85,15 +85,19 @@ int main(int argc, char** argv) {
     dump("control", "ack", msg, 32u + n);
 
     // --- telemetry ---
-    n = telem_build_batt(3712, 88, buf, sizeof(buf));
+    n = telem_build_batt(3712, 88, 0, buf, sizeof(buf));
     dump("telemetry", "batt", buf, n);
+    n = telem_build_batt(3712, 88, 0x80858694u, buf, sizeof(buf));
+    dump("telemetry", "batt_loc", buf, n);
     n = telem_build_query(target, buf, sizeof(buf));
     dump("telemetry", "query", buf, n);
     TelemNbr nbrs[2] = {{nid_from_u32(0xAAAAAAAAu), 90, 85, 7, -88},
                         {nid_from_u32(0xBBBBBBBBu), 40, 55, -3, -110}};
     n = telem_build_reply(3650, 76, 1234, 14, 11, TELEM_FLAG_COMPANION,
-                          "0.15.0", "bench-node", nbrs, 2, buf, sizeof(buf));
+                          "0.15.0", "bench-node", nbrs, 2, 0, buf, sizeof(buf));
     dump("telemetry", "reply", buf, n);
+    n = telem_build_reply(3650, 76, 1234, 14, 11, 0, "0.15.0", "", nbrs, 1, 0x80858694u, buf, sizeof(buf));
+    dump("telemetry", "reply_loc", buf, n);
 
     // --- locator directory ---
     const uint8_t rid[10] = {0xDE, 0xAD, 0xBE, 0xEF, 1, 2, 3, 4, 5, 6};
@@ -184,7 +188,7 @@ int main(int argc, char** argv) {
         uint16_t cn = ctrl_build(CTRL_POWER, src, 14, 7, sk, cmsg, sizeof(cmsg));
         emit(PKT_CONTROL, cmsg, cn, "control_power");
 
-        cn = telem_build_batt(3712, 88, cmsg, sizeof(cmsg));
+        cn = telem_build_batt(3712, 88, 0, cmsg, sizeof(cmsg));
         emit(PKT_TELEM, cmsg, cn, "telem_batt");
 
         cn = loc_build_query(0x1234, rid, sizeof(rid), cmsg, sizeof(cmsg));

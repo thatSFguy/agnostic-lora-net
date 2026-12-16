@@ -107,6 +107,8 @@ the node and not acknowledged.
 | 5 | idle sleep | u8 0/1 (see `docs/idle-power.md`) | `sleep on\|off` |
 | 6 | low-battery cut-off | u16 cut-off mV, u16 resume mV; cut-off 0 = off | `lowbatt <cut> [<resume>]` |
 | 7 | controller key | the 32-byte public key that replaces the current one | `ctrlkey <hex>` |
+| 8, 9 | firmware manifest, install | see `lib/mesh/fwxfer.h` | |
+| 10 | location | 4 bytes, a map cell; all zero removes it (3.3) | `loc <cell>\|off` |
 
 Key 7 is signed by the key it replaces. A node given a key nobody holds can only be
 recovered at its USB or BLE console, so `agnctl` exposes it in the HTTP API only, behind
@@ -125,6 +127,23 @@ console also reboots it. Off by default. It acts only on a calibrated battery re
 (`batt cal <mV>`) of at least 2500 mV, so a board with no battery on the sense pin never
 trips it. While cut off the node hears nothing: it cannot be reached over LoRa until the
 battery recovers.
+
+### 3.3 Location
+
+Optional, off by default, meant for repeaters. A location is one map cell about 1 km wide:
+an S2 cell of level 13, made with [SixCell](https://github.com/thatSFguy/SixCell) and
+written as 6 characters (`G22RD5`). The set-up page and the dashboard turn latitude and
+longitude into the cell in the browser (`sixcell.js`). The node stores only the cell
+(`lib/mesh/cell.h`).
+
+The node adds the cell, 4 bytes, to its battery broadcast (about every 6 h) and to its
+status reply, and sends a broadcast 3 s after the location changes. A node with a location
+but no calibrated battery broadcasts too, with the battery marked unknown. Firmware up to
+v0.18.0-78 ignores the extra bytes but still relays them. Like everything in telemetry the
+cell is neither encrypted nor signed: anyone in range can read it.
+
+Consoles and the controller see `[loc] <id> cell=G22RD5` (or `cell=none`) in `info` and
+before every `[status]` line; `battdump` prints it for nodes that have one.
 
 This means **no new radio code** is needed for remote config — only the signed-control
 envelope and key handling. The risky part isn't applying a setting; it's applying a

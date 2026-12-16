@@ -34,6 +34,12 @@ var indexHTML []byte
 //go:embed nrf-dfu.js
 var dfuJS []byte
 
+// sixcell.js turns a position into a map cell and back: a copy of web/sixcell.js, which is
+// extras/viewer/sixcell.js of https://github.com/thatSFguy/SixCell.
+//
+//go:embed sixcell.js
+var sixcellJS []byte
+
 var errNoKey = errors.New("no controller key — start with -import-backup or -mint")
 
 const maxConsole = 200
@@ -270,14 +276,15 @@ type cmdReq struct {
 	Preamble int    `json:"preamble"`
 	Line     string `json:"line"`  // raw console line
 	Force    bool   `json:"force"` // gwretune: proceed even though some nodes haven't ACKed
-	// set: which setting (reboot|name|beacon|sleep|lowbatt|ctrlkey) and its argument
+	// set: which setting (reboot|name|beacon|sleep|lowbatt|location|ctrlkey) and its argument
 	// (name -> Name, beacon -> Seconds, sleep -> On, lowbatt -> CutMV/ResumeMV,
-	// ctrlkey -> NewKey + ConfirmRekey).
+	// location -> Cell, ctrlkey -> NewKey + ConfirmRekey).
 	Setting      string `json:"setting"`
 	Name         string `json:"name"`
 	Seconds      int    `json:"seconds"`
 	CutMV        int    `json:"cut_mv"`
 	ResumeMV     int    `json:"resume_mv"`
+	Cell         string `json:"cell"`          // location: 6-character map cell, "" removes it
 	NewKey       string `json:"new_key"`       // ctrlkey: 64-hex Ed25519 public key
 	ConfirmRekey bool   `json:"confirm_rekey"` // ctrlkey: must be true, or the request is refused
 }
@@ -318,6 +325,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/nrf-dfu.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		_, _ = w.Write(dfuJS)
+	})
+	mux.HandleFunc("/sixcell.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = w.Write(sixcellJS)
 	})
 	if s.fwDir != "" {
 		// Serve firmware packages (UF2 / .dfu.json) so the Flash tab works without the

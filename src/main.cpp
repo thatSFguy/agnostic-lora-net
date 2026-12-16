@@ -482,6 +482,26 @@ static bool pwr_set_lowbatt(uint16_t cut, uint16_t resume) {
 static bool pwr_batt_low() {
     return pwr_cut_mv && batt_last_mv >= PWR_PLAUSIBLE_MV && batt_last_mv < pwr_cut_mv;
 }
+// --- location: a ~1 km map cell (lib/mesh/cell.h), sent with the battery broadcast. Off until set.
+static const char     LOC_PATH[]  = "/agn_loc.cfg";
+static const uint32_t LOC_MAGIC   = 0x434C4741;   // "AGLC"
+struct __attribute__((packed)) LocStore { uint32_t magic; uint32_t cell; };
+static uint32_t my_cell = 0;            // 0 = no location
+static bool     cell_changed = false;   // tell the mesh soon, also when it was removed
+static void loc_cfg_load() {
+    LocStore rec; File f(InternalFS);
+    if (!f.open(LOC_PATH, FILE_O_READ)) return;
+    int n = f.read((void*)&rec, sizeof(rec));
+    f.close();
+    if (n == (int)sizeof(rec) && rec.magic == LOC_MAGIC && mesh::cell_ok(rec.cell)) my_cell = rec.cell;
+}
+static void loc_set(uint32_t cell) {
+    if (cell == my_cell) return;
+    my_cell = cell; cell_changed = true;
+    LocStore want; want.magic = LOC_MAGIC; want.cell = cell;
+    store_save(LOC_PATH, &want, sizeof(want));
+}
+
 static void lowbatt_cutoff();   // fwd decl: needs the radio and the watchdog
 static uint32_t pwr_slept = 0;  // loop passes that ended in an MCU sleep (`info`)
 
@@ -1833,6 +1853,12 @@ static void ctrl_apply_verified(const mesh::CtrlMsg& m, node_id_t reply_to) {
             if (zero) { ok = false; break; }
             memcpy(ctrl_pubkey, v, 32); ctrl_cfg_save();
             break; }
+        case mesh::CTRL_SET_LOC: {
+            bool none = !v[0] && !v[1] && !v[2] && !v[3];
+            uint32_t c = mesh::cell_read(v);
+            ok = none || c;
+            if (ok) loc_set(c);
+            break; }
 #ifdef AGN_FW_LOADER
         case mesh::CTRL_SET_FW:   ok = fwx_manifest(v); break;
         case mesh::CTRL_SET_FWGO: ok = fwx_go(v);       break;
@@ -2015,17 +2041,18 @@ static void on_control_rx(const uint8_t* buf, uint16_t len, const NetHeader& net
 // --- sparse telemetry: BATT flood + STATUS query/reply (lib/mesh/telemetry) ----
 static mesh::TelemCache telem_cache;
 static uint32_t next_batt_flood_ms = 0;     // ~6 h jittered; first report ~2 min after boot
+static bool     cell_flood = false;         // a changed location goes out with the next one
 static uint32_t last_status_reply_ms = 0;   // rate limit BY TARGET: one reply / 30 s, any asker
 static const uint32_t TELEM_BATT_PERIOD_MS  = 6UL * 3600UL * 1000UL;
 static const uint32_t STATUS_REPLY_COOLDOWN_MS = 30000;
 
 static void telem_flood_batt() {
-    if (batt_scale <= 0.0f) return;          // nothing honest to report
+    // Uncalibrated: battery unknown (0), sent only for the sake of the location.
+    uint8_t pp1 = (batt_scale > 0.0f) ? (uint8_t)(batt_pct(batt_last_mv) + 1) : 0;
     uint8_t m[8];
-    uint16_t n = mesh::telem_build_batt(batt_last_mv,
-                                        (uint8_t)(batt_pct(batt_last_mv) + 1), m, sizeof(m));
+    uint16_t n = mesh::telem_build_batt(batt_last_mv, pp1, my_cell, m, sizeof(m));
     if (n) send_loc_flood(m, n, DEFAULT_TTL, PKT_TELEM);
-    telem_cache.upsert(my_id, batt_last_mv, (uint8_t)(batt_pct(batt_last_mv) + 1), millis());
+    telem_cache.upsert(my_id, batt_last_mv, pp1, my_cell, millis());
 }
 
 // What this node is: a companion if a phone or computer can attach to it (RNode mode or
@@ -2037,8 +2064,20 @@ static bool node_companion() {
     return kiss_mode || kiss_pause.active();
 }
 
+// `[loc] <id> cell=<6 characters>|none`, the line the controller and the set-up page read.
+static const char* loc_line(node_id_t id, uint32_t cell, char* l, size_t cap) {
+    char hx[33], t[mesh::CELL_TEXT + 1]; nid_hex(id, hx);
+    snprintf(l, cap, "[loc] %s cell=%s", hx, mesh::cell_text(cell, t));
+    return l;
+}
+
 static void telem_print_status(node_id_t origin, const mesh::TelemMsg& m) {
     char line[160]; char orighx[33]; nid_hex(origin, orighx);
+    loc_line(origin, m.cell, line, sizeof(line));       // before [status], whose `nbr` lines must follow it
+#ifdef AGN_BLE
+    if (ble_connected && !ble_rnode_on()) bleuart.println(line);
+#endif
+    Serial.println(line);
     const char* role = (m.flags & (mesh::TELEM_FLAG_COMPANION | mesh::TELEM_FLAG_BLE)) ? "companion" : "repeater";
     unsigned ble = (m.flags & mesh::TELEM_FLAG_BLE) ? 1u : 0u;
     // `name=` is LAST because a friendly name may contain spaces (controller captures to EOL).
@@ -2089,7 +2128,7 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
         if (loc_flood_seen(net.src, net.pkt_id)) return; // shared flood-dedup ring
         loc_flood_mark(net.src, net.pkt_id);
         if (m.kind == mesh::TELEM_BATT) {
-            telem_cache.upsert(net.src, m.mv, m.pct_plus1, millis());
+            telem_cache.upsert(net.src, m.mv, m.pct_plus1, m.cell, millis());
         } else if (m.kind == mesh::TELEM_QUERY && m.target == my_id) {
             // Rate-limited by US, not by asker (asker ids are spoofable): bounds the
             // airtime a query flood can extract from this node, per the plan's
@@ -2098,9 +2137,12 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
                 last_status_reply_ms = millis();
                 mesh::TelemNbr nbrs[mesh::TELEM_NBR_MAX];
                 uint8_t nn = 0;
+                // One frame: a reply that does not fit is never sent, so list what fits.
+                const uint8_t room = mesh::telem_reply_room(AGN_FW_VERSION, node_name, my_cell,
+                                                            MAX_PAYLOAD - HEADER_BYTES);
                 if (router) {
                     const mesh::NeighborTable& nt = router->neighbors();
-                    for (uint8_t i = 0; i < mesh::MAX_NEIGHBORS && nn < mesh::TELEM_NBR_MAX; i++) {
+                    for (uint8_t i = 0; i < mesh::MAX_NEIGHBORS && nn < room; i++) {
                         const mesh::Neighbor* nb = nt.at(i);
                         if (!nb->used) continue;
                         nbrs[nn].id   = nb->id;
@@ -2116,7 +2158,7 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
                         nn++;
                     }
                 }
-                uint8_t r[10 + mesh::TELEM_FW_MAX + 1 + mesh::TELEM_NAME_MAX + 1 + mesh::TELEM_NBR_MAX * 21];  // nbr entry is 21 B (16-byte id)
+                uint8_t r[MAX_PAYLOAD - HEADER_BYTES];
                 uint8_t pp1 = (batt_scale > 0.0f) ? (uint8_t)(batt_pct(batt_last_mv) + 1) : 0;
                 uint8_t flags = node_companion() ? mesh::TELEM_FLAG_COMPANION : 0;
 #ifdef AGN_BLE
@@ -2125,7 +2167,7 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
                 uint16_t rlen = mesh::telem_build_reply(batt_last_mv, pp1,
                         (uint16_t)((millis() - boot_ms) / 60000u),
                         radio.config().power_dbm, radio.config().sf, flags, AGN_FW_VERSION,
-                        node_name, nbrs, nn, r, sizeof(r));
+                        node_name, nbrs, nn, my_cell, r, sizeof(r));
                 if (rlen) send_loc_unicast(net.src, r, rlen, PKT_TELEM);
             }
         }
@@ -2139,7 +2181,7 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
     mesh::Decision d = forwarder->decide(p);
     if (d.action == mesh::Action::DELIVER) {
         if (m.kind == mesh::TELEM_REPLY) {
-            telem_cache.upsert(net.src, m.mv, m.pct_plus1, millis());
+            telem_cache.upsert(net.src, m.mv, m.pct_plus1, m.cell, millis());
             telem_print_status(net.src, m);
         }
     } else if (d.action == mesh::Action::FORWARD && lh.next_hop != LINK_ADDR_BROADCAST) {
@@ -3051,6 +3093,7 @@ static void print_info() {
              (unsigned)router->routes().count(), (unsigned)router->blocked_count(),
              node_companion() ? "companion" : "repeater", node_name);
     Serial.println(l);
+    Serial.println(loc_line(my_id, my_cell, l, sizeof(l)));
     // Protocol-version drops: only printed once a foreign-version frame has been
     // heard, so a healthy same-version mesh keeps the line clean. The controller
     // map ingests this to flag an incompatible neighbour (Task 2).
@@ -3325,6 +3368,16 @@ static void handle_command(char* line) {
                       (unsigned)pwr_resume_mv, (unsigned)batt_last_mv,
                       batt_scale > 0.0f ? "" : "; NOT calibrated, cut-off inactive until `batt cal`");
         Serial.println(l);
+    } else if (!strcmp(cmd, "loc")) {          // loc [<cell>|off]: where this node is, as a ~1 km map cell
+        char* a = strtok(nullptr, " ");
+        if (a) {
+            uint32_t c = mesh::cell_parse(a);
+            if (!c && strcmp(a, "off")) { Serial.println("usage: loc <cell, 6 characters> | loc off"); return; }
+            loc_set(c);
+        }
+        char t[mesh::CELL_TEXT + 1], l[48];
+        snprintf(l, sizeof(l), "loc %s", my_cell ? mesh::cell_text(my_cell, t) : "off");
+        Serial.println(l);
 #if defined(NRF52_SERIES) && defined(LED_BUILTIN)
     } else if (!strcmp(cmd, "led")) {          // what is driving the LED pin: latch changes over 1.5 s, PWM, pin mode
         uint32_t pin = g_ADigitalPinMap[LED_BUILTIN];
@@ -3589,6 +3642,7 @@ static void handle_command(char* line) {
                 snprintf(l, sizeof(l), "[batt] %s UNKNOWN age=%lus",
                          orighx, (unsigned long)(v[i].age_ms / 1000u));
             Serial.println(l);
+            if (v[i].cell) Serial.println(loc_line(v[i].origin, v[i].cell, l, sizeof(l)));
         }
         if (!n) Serial.println("[batt] no reports cached yet");
     } else if (!strcmp(cmd, "nbrdump")) {      // announce-derived 1-hop topology (map app)
@@ -3685,7 +3739,7 @@ static void handle_command(char* line) {
         Serial.println("send <id> <msg> | block/unblock <id> | info | sbegin <len> <crc> | sdata <hex> | xfer <id> | dump | tunnel");
         Serial.println("rf [show] | rf <freq|bw|sf|cr|power|sync|preamble> <val> | rf apply | rf revert | rf default");
         Serial.println("cad [on|off]   (CSMA listen-before-talk; counters in `info`)");
-        Serial.println("register <idhex> | resolve <idhex> | dirdump | nbrdump | batt [cal <mV>] | net [beacon <s>|auto] | trace [on|off] | status <id> | battdump | kiss [<id>|off] | pub | anndump | ctrlkey [<64hex>|clear] | ctrlsend <hex>");
+        Serial.println("register <idhex> | resolve <idhex> | dirdump | nbrdump | batt [cal <mV>] | net [beacon <s>|auto] | loc [<cell>|off] | trace [on|off] | status <id> | battdump | kiss [<id>|off] | pub | anndump | ctrlkey [<64hex>|clear] | ctrlsend <hex>");
 #ifdef AGN_BLE
         Serial.println("ble [on|off|unbond] | blepin [random|<6 digits>] | bletest <size> [count]");
 #endif
@@ -4142,6 +4196,7 @@ void setup() {
 
     batt_cfg_load();   // restore the battery calibration scale (LittleFS, like rf/ble)
     batt_refresh();
+    loc_cfg_load();    // location, if one was set
     pwr_cfg_load();    // idle sleep and the low-battery cut-off
 #ifdef AGN_FW_LOADER
     fw_boot_check();   // a new image runs on trial until it confirms itself
@@ -4420,7 +4475,9 @@ static void agn_loop_once() {
     // Sparse battery telemetry: first flood ~2 min after boot (fresh node reports
     // soon), then every ~6 h with jitter — 4 tiny floods/day (plan §6).
     if (next_batt_flood_ms == 0) next_batt_flood_ms = millis() + 120000;
-    if (batt_scale > 0.0f && (int32_t)(millis() - next_batt_flood_ms) >= 0) {
+    if (cell_changed) { cell_changed = false; cell_flood = true; next_batt_flood_ms = millis() + 3000; }
+    if ((batt_scale > 0.0f || my_cell || cell_flood) && (int32_t)(millis() - next_batt_flood_ms) >= 0) {
+        cell_flood = false;
         telem_flood_batt();
         next_batt_flood_ms = millis() + TELEM_BATT_PERIOD_MS + (uint32_t)random(0, 1800000);
     }

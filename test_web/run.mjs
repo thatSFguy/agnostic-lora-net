@@ -177,6 +177,21 @@ const tests = {
     await click('rem_reboot'); await logHas('applied: restart'); assert.match(dialogs.at(-1), /Restart Hill Top/);
     assert.equal(n.rejected, 0); assert.equal(mesh.nodes[FAR].applied.length, 0, 'only the selected node is changed');
   },
+  async 'a location goes out as its map cell only, by cable and by radio'() {
+    await fresh(); await click('mode-flash'); await ev('setStep(3)'); await click('provConnectUsb'); await until(`loc_val.textContent === 'none set'`, 9000);
+    await ev(`loc_in.value = 'San Francisco'; loc_set.click()`); await until(`provMsg.className === 'bad' && provMsg.textContent.includes('latitude')`);
+    await ev(`loc_in.value = '95, 10'; loc_set.click()`); await sleep(200); assert.equal(mesh.loc, undefined);
+    await ev(`loc_in.value = '37.8199, -122.4783'; loc_set.click()`); await until(`provMsg.textContent === '✓ Location saved: cell G22RD5'`); assert.equal(mesh.loc, 'G22RD5');
+    assert.match(await ev(`loc_val.querySelector('a').href`), /openstreetmap\.org\/\?mlat=37\.8\d\d&mlon=-122\.4\d\d#/);
+    assert.ok(!mesh.lines.some(l => l.includes('122.4')), 'the position itself is never sent');
+    await click('loc_off'); await until(`loc_val.textContent === 'none set'`); await ev('provDisconnect()'); await click('mode-remote');
+    await connect(); await pick(SOLAR); const n = mesh.nodes[SOLAR];
+    await ev(`rem_loc.value = '91, 0'; rem_loc_set.click()`); await logHas('location: Enter latitude'); assert.equal(n.applied.length, 0);
+    await ev(`rem_loc.value = '37.8199 -122.4783'; rem_loc_set.click()`); await logHas('applied: location');
+    assert.deepEqual([n.applied.at(-1).key, n.applied.at(-1).val.subarray(0, 5).toString('hex')], [10, '8085869400']);
+    await click('rem_read'); await until('!remReading && !!remNodes.get(rem_target.value).read', 20000); assert.match(await text('rem_info'), /LocationG22RD5/);
+    await click('rem_loc_off'); for (let i = 0; i < 40 && n.cell; i++) await sleep(50); assert.equal(n.cell, '');
+  },
   async 'bad values are refused before anything is sent'() {
     await fresh(); await connect(); await pick(SOLAR); const sent = () => mesh.lines.filter(l => l.startsWith('ctrlsend')).length;
     await ev(`rem_cut.value = 2000; rem_lb_set.click(); rem_cut.value = 3300; rem_res.value = 3350; rem_lb_set.click(); rem_beacon.value = 2; rem_beacon_set.click()`);

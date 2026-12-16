@@ -2,7 +2,8 @@
 //
 // Two mechanisms, both deliberately stingy with airtime:
 //
-//   * BATT flood — each node floods its battery (~7 B payload) every ~6 h,
+//   * BATT flood — each node floods its battery, and its location if one is set
+//     (4 or 8 B payload), every ~6 h,
 //     jittered. Every node caches every node's last report, so connecting to
 //     ANY gateway shows last-known battery for the whole mesh (`battdump`)
 //     without querying anyone. 4 floods/node/day ≈ nothing, even at SF11.
@@ -14,11 +15,13 @@
 //     node burn airtime — see the plan's security posture.
 //
 // Wire layout (LE) inside a PKT_TELEM payload:
-//   BATT   : u8 kind=1 | u16 mv | u8 pct_plus1
+//   BATT   : u8 kind=1 | u16 mv | u8 pct_plus1 [| cell[4]]
 //   QUERY  : u8 kind=2 | id[16] target
 //   REPLY  : u8 kind=3 | u16 mv | u8 pct_plus1 | u16 uptime_min | i8 power_dbm | u8 sf |
 //            u8 flags | u8 fw_len | fw_len×char | u8 n_nbrs |
-//            n×{id[16], u8 q_rx, u8 q_tx, i8 snr, i16 rssi}
+//            n×{id[16], u8 q_rx, u8 q_tx, i8 snr, i16 rssi} [| cell[4]]
+// cell: where the node is, as a ~1 km map cell (cell.h). Left out when none is set; firmware up
+//   to v0.18.0-78 ignores the extra bytes.
 // flags bit0 = node is a companion (a phone or computer can attach: RNode mode or Bluetooth is
 //   on), otherwise a repeater. Up to v0.18.0-77 this bit was a "mobile" flag set by hand, so a
 //   reader also takes bit1 (Bluetooth on) for a companion.
@@ -34,6 +37,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "mesh_types.h"
+#include "cell.h"
 
 namespace mesh {
 
@@ -66,34 +70,38 @@ struct TelemMsg {
     char      name[TELEM_NAME_MAX + 1] = {};  // REPLY — operator friendly name ("" = none)
     uint8_t   n_nbrs      = 0;     // REPLY
     TelemNbr  nbrs[TELEM_NBR_MAX];
+    uint32_t  cell        = 0;     // BATT / REPLY — location (cell.h), 0 = none
 };
 
 // Builders return bytes written, or 0 if `cap` is too small / args out of range.
-uint16_t telem_build_batt(uint16_t mv, uint8_t pct_plus1, uint8_t* out, uint16_t cap);
+// `cell` is the location (cell.h) or 0 for none.
+uint16_t telem_build_batt(uint16_t mv, uint8_t pct_plus1, uint32_t cell, uint8_t* out, uint16_t cap);
 uint16_t telem_build_query(node_id_t target, uint8_t* out, uint16_t cap);
 uint16_t telem_build_reply(uint16_t mv, uint8_t pct_plus1, uint16_t uptime_min,
                            int8_t power_dbm, uint8_t sf, uint8_t flags,
                            const char* fw, const char* name,
-                           const TelemNbr* nbrs, uint8_t n_nbrs,
+                           const TelemNbr* nbrs, uint8_t n_nbrs, uint32_t cell,
                            uint8_t* out, uint16_t cap);
+// How many neighbours fit in a REPLY of at most `cap` bytes with this name and location.
+uint8_t telem_reply_room(const char* fw, const char* name, uint32_t cell, uint16_t cap);
 
 constexpr uint8_t TELEM_FLAG_COMPANION = 0x01;
 constexpr uint8_t TELEM_FLAG_BLE    = 0x02;   // REPLY: node is currently BLE-advertising
 // Parse any TELEM message. Returns true only for a well-formed message.
 bool telem_parse(const uint8_t* msg, uint16_t len, TelemMsg* out);
 
-// Per-node cache of last-known battery per origin (LRU on overflow).
+// Per-node cache of last-known battery and location per origin (LRU on overflow).
 class TelemCache {
 public:
-    void upsert(node_id_t origin, uint16_t mv, uint8_t pct_plus1, uint32_t now_ms);
+    void upsert(node_id_t origin, uint16_t mv, uint8_t pct_plus1, uint32_t cell, uint32_t now_ms);
 
-    struct View { node_id_t origin; uint16_t mv; uint8_t pct_plus1; uint32_t age_ms; };
+    struct View { node_id_t origin; uint16_t mv; uint8_t pct_plus1; uint32_t cell; uint32_t age_ms; };
     // Copy up to `cap` entries into `out`; returns how many were written.
     uint16_t snapshot(View* out, uint16_t cap, uint32_t now_ms) const;
 
 private:
     struct Entry { node_id_t origin = {}; uint16_t mv = 0; uint8_t pct_plus1 = 0;
-                   uint32_t ms = 0; bool used = false; };
+                   uint32_t cell = 0; uint32_t ms = 0; bool used = false; };
     Entry e_[TELEM_CACHE_CAP];
 };
 

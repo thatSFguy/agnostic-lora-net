@@ -31,6 +31,7 @@ var (
 	reRoute      = idre(`^route dst=(§) via=(§) cost=(-?\d+) hops=(\d+)`)
 	reCtrlAck    = idre(`^\[ctrl\] ack (§) cmd=(\d+) applied=(-?\d+) provisional=(\d)`)
 	reNodeBatt   = idre(`^\[batt\] (§) mv=(\d+) pct=(\d+) age=(\d+)s`)
+	reNodeLoc    = idre(`^\[loc\] (§) cell=(none|[0-9A-HJKMNP-TV-Z]{6})$`)
 	reStatus     = idre(`^\[status\] (§) fw=(\S+) up=(\d+)min sf=(\d+) pwr=(-?\d+) batt=(?:(\d+)mV/(\d+)%|\?)(?: (?:mob=(\d)|role=(\w+)))?(?: ble=(\d))?(?: name=(.*))?$`)
 	reAnnNbr     = idre(`^\[nbrs\] (§) age=(\d+)s rssi=(-?\d+) snr=(-?\d+)(?: batt=(\d+)%)?`)
 	reAnn        = idre(`^\[ann\] (§)(?: pub=([0-9A-Fa-f]{64}))? sig=(ok|bad|none)`)
@@ -136,6 +137,15 @@ func ParseLine(line string) (Event, bool) {
 		e := newEvent(KindNodeBatt, t)
 		e.ID = up(m[1])
 		e.Num["mv"], e.Num["pct"], e.Num["age"] = atoi(m[2]), atoi(m[3]), atoi(m[4])
+		return e, true
+	}
+	if m := reNodeLoc.FindStringSubmatch(t); m != nil {
+		e := newEvent(KindNodeLoc, t)
+		e.ID = up(m[1])
+		e.Str["cell"] = ""
+		if m[2] != "none" {
+			e.Str["cell"] = m[2]
+		}
 		return e, true
 	}
 	if m := reCtrlAck.FindStringSubmatch(t); m != nil {

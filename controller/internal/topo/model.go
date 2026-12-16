@@ -23,6 +23,7 @@ type Node struct {
 	Power     int       `json:"power_dbm,omitempty"`
 	BattMv    int       `json:"batt_mv,omitempty"`
 	BattPct   int       `json:"batt_pct,omitempty"`
+	Cell      string    `json:"cell,omitempty"` // where it is: a ~1 km map cell, SixCell/S2 level 13 text ("" = none set)
 	IsGateway bool      `json:"is_gateway,omitempty"`
 	Blocked   bool      `json:"blocked,omitempty"` // blocked by the gateway/controller
 	Role      string    `json:"role,omitempty"`    // "companion" | "repeater", as the node reports ("" = not heard yet)
@@ -263,6 +264,11 @@ func (g *Graph) Apply(e ingest.Event, at time.Time) {
 		n := g.node(e.ID)
 		n.LastSeen = at
 		n.BattMv, n.BattPct = e.Num["mv"], e.Num["pct"]
+
+	case ingest.KindNodeLoc:
+		n := g.node(e.ID)
+		n.LastSeen = at
+		n.Cell = e.Str["cell"]
 
 	case ingest.KindCtrlAck:
 		// A node acked a signed control command. For CTRL_BLE (cmd=5) the `applied` field is

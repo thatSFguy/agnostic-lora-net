@@ -5,10 +5,12 @@ namespace mesh {
 static void put_u16(uint8_t* p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static uint16_t get_u16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 
-uint16_t telem_build_batt(uint16_t mv, uint8_t pct_plus1, uint8_t* out, uint16_t cap) {
-    if (cap < 4) return 0;
+uint16_t telem_build_batt(uint16_t mv, uint8_t pct_plus1, uint32_t cell, uint8_t* out, uint16_t cap) {
+    uint16_t need = cell_ok(cell) ? 4 + CELL_BYTES : 4;
+    if (cap < need) return 0;
     out[0] = TELEM_BATT; put_u16(out + 1, mv); out[3] = pct_plus1;
-    return 4;
+    if (cell_ok(cell)) cell_write(out + 4, cell);
+    return need;
 }
 
 uint16_t telem_build_query(node_id_t target, uint8_t* out, uint16_t cap) {
@@ -17,17 +19,27 @@ uint16_t telem_build_query(node_id_t target, uint8_t* out, uint16_t cap) {
     return 17;
 }
 
+uint8_t telem_reply_room(const char* fw, const char* name, uint32_t cell, uint16_t cap) {
+    uint16_t fixed = 12 + (cell_ok(cell) ? CELL_BYTES : 0);
+    for (uint8_t i = 0; fw && fw[i] && i < TELEM_FW_MAX; i++) fixed++;
+    for (uint8_t i = 0; name && name[i] && i < TELEM_NAME_MAX; i++) fixed++;
+    if (cap < fixed) return 0;
+    uint16_t n = (uint16_t)((cap - fixed) / 21);
+    return n > TELEM_NBR_MAX ? TELEM_NBR_MAX : (uint8_t)n;
+}
+
 uint16_t telem_build_reply(uint16_t mv, uint8_t pct_plus1, uint16_t uptime_min,
                            int8_t power_dbm, uint8_t sf, uint8_t flags,
                            const char* fw, const char* name,
-                           const TelemNbr* nbrs, uint8_t n_nbrs,
+                           const TelemNbr* nbrs, uint8_t n_nbrs, uint32_t cell,
                            uint8_t* out, uint16_t cap) {
     uint8_t fw_len = 0;
     while (fw && fw[fw_len] && fw_len < TELEM_FW_MAX) fw_len++;
     uint8_t name_len = 0;
     while (name && name[name_len] && name_len < TELEM_NAME_MAX) name_len++;
     if (n_nbrs > TELEM_NBR_MAX) n_nbrs = TELEM_NBR_MAX;
-    uint16_t need = (uint16_t)(10 + fw_len + 1 + name_len + 1 + n_nbrs * 21);
+    uint16_t need = (uint16_t)(10 + fw_len + 1 + name_len + 1 + n_nbrs * 21 +
+                               (cell_ok(cell) ? CELL_BYTES : 0));
     if (cap < need) return 0;
     uint8_t* p = out;
     *p++ = TELEM_REPLY;
@@ -49,6 +61,7 @@ uint16_t telem_build_reply(uint16_t mv, uint8_t pct_plus1, uint16_t uptime_min,
         *p++ = (uint8_t)nbrs[i].snr;
         put_u16(p, (uint16_t)nbrs[i].rssi); p += 2;
     }
+    if (cell_ok(cell)) cell_write(p, cell);
     return need;
 }
 
@@ -60,6 +73,7 @@ bool telem_parse(const uint8_t* msg, uint16_t len, TelemMsg* out) {
         case TELEM_BATT:
             if (len < 4) return false;
             out->mv = get_u16(msg + 1); out->pct_plus1 = msg[3];
+            if (len >= 4 + CELL_BYTES) out->cell = cell_read(msg + 4);
             return true;
         case TELEM_QUERY:
             if (len < 17) return false;
@@ -90,6 +104,7 @@ bool telem_parse(const uint8_t* msg, uint16_t len, TelemMsg* out) {
                 out->nbrs[i].snr  = (int8_t)*p++;
                 out->nbrs[i].rssi = (int16_t)get_u16(p); p += 2;
             }
+            if ((uint16_t)(p - msg) + CELL_BYTES <= len) out->cell = cell_read(p);
             return true;
         }
         default:
@@ -97,7 +112,7 @@ bool telem_parse(const uint8_t* msg, uint16_t len, TelemMsg* out) {
     }
 }
 
-void TelemCache::upsert(node_id_t origin, uint16_t mv, uint8_t pct_plus1, uint32_t now_ms) {
+void TelemCache::upsert(node_id_t origin, uint16_t mv, uint8_t pct_plus1, uint32_t cell, uint32_t now_ms) {
     Entry* slot = nullptr;
     for (auto& e : e_) if (e.used && e.origin == origin) { slot = &e; break; }
     if (!slot) for (auto& e : e_) if (!e.used) { slot = &e; break; }
@@ -106,14 +121,14 @@ void TelemCache::upsert(node_id_t origin, uint16_t mv, uint8_t pct_plus1, uint32
         for (auto& e : e_) if ((int32_t)(e.ms - slot->ms) < 0) slot = &e;
     }
     slot->used = true; slot->origin = origin; slot->mv = mv;
-    slot->pct_plus1 = pct_plus1; slot->ms = now_ms;
+    slot->pct_plus1 = pct_plus1; slot->cell = cell; slot->ms = now_ms;
 }
 
 uint16_t TelemCache::snapshot(View* out, uint16_t cap, uint32_t now_ms) const {
     uint16_t n = 0;
     for (auto& e : e_) {
         if (!e.used || n >= cap) continue;
-        out[n].origin = e.origin; out[n].mv = e.mv; out[n].pct_plus1 = e.pct_plus1;
+        out[n].origin = e.origin; out[n].mv = e.mv; out[n].pct_plus1 = e.pct_plus1; out[n].cell = e.cell;
         out[n].age_ms = now_ms - e.ms;
         n++;
     }

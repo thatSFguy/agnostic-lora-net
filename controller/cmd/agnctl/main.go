@@ -372,7 +372,7 @@ func handleCommand(line string, src ingest.Source, ks *keystore.Store, graph *to
 		// set <id> <setting> [arg...] — signed CTRL_SET. Key rotation is deliberately not
 		// offered here (use the HTTP API with its explicit confirmation).
 		if len(f) < 3 {
-			warn("usage: set <id> reboot | name <text> | beacon <s> | sleep <0|1> | lowbatt <cutMV> [resumeMV]")
+			warn("usage: set <id> reboot | name <text> | beacon <s> | sleep <0|1> | lowbatt <cutMV> [resumeMV] | loc <cell|off>")
 			return
 		}
 		id, e1 := parseID(f[1])
@@ -418,6 +418,13 @@ func handleCommand(line string, src ingest.Source, ks *keystore.Store, graph *to
 			}
 			if verr == nil {
 				val, verr = sign.SetLowBattValue(cut, resume)
+			}
+		case "loc":
+			key = sign.SetLoc
+			if len(f) != 4 {
+				verr = errors.New("loc needs a 6-character cell, or off")
+			} else if f[3] != "off" {
+				val, verr = sign.SetLocValue(f[3])
 			}
 		default:
 			verr = errors.New("unknown setting " + f[2])

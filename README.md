@@ -184,8 +184,8 @@ addressing and the apps.
 | Reliability | flood + optional ACK/retry | per-hop ACK and retry, end-to-end repair of missing fragments, duplicate suppression |
 | Addressing | device-derived node ids (+ public keys) | **self-certifying**: 16-byte node id = `blake2b(Ed25519 public key)`, signed announces |
 | Hosts | its own phone app | **anything that speaks RNode**: Reticulum, Sideband, the web client |
-| Remote management | admin channel / app | **Ed25519-signed commands over LoRa**: name, beacon period, sleep, low-battery cut-off, TX power, retune, reboot, key rotation |
-| Telemetry | built-in device telemetry | battery, per-neighbour RSSI/SNR and quality, neighbour tables; shown on a live map |
+| Remote management | admin channel / app | **Ed25519-signed commands over LoRa**: name, beacon period, sleep, low-battery cut-off, location, TX power, retune, reboot, key rotation |
+| Telemetry | built-in device telemetry | battery, per-neighbour RSSI/SNR and quality, neighbour tables, and an optional location (a map cell of about 1 km); shown on a live map |
 
 The honest trade: a short text is about four times larger on air than Meshtastic's
 (about 200 bytes against 50). That is the cost of Reticulum's end-to-end encryption and
@@ -415,11 +415,11 @@ One page, `web/index.html` with `hub.js`:
 - **Flash** a board: nRF52 by in-browser serial DFU (`nrf-dfu.js`) with a UF2 fallback,
   ESP32 by ESP Web Tools.
 - **Set up** the node over USB: one button for a companion or a repeater, then name,
-  Bluetooth PIN, Reticulum mode, radio, battery calibration, sleep and low-battery
-  cut-off, controller key, and a raw console.
+  Bluetooth PIN, Reticulum mode, radio, battery calibration, location, sleep and
+  low-battery cut-off, controller key, and a raw console.
 
 - **Remote nodes** (`remote.js`): through a node on USB, send signed settings (name,
-  beacon interval, sleep, low-battery cut-off, power, restart) and a firmware update to a
+  beacon interval, sleep, low-battery cut-off, location, power, restart) and a firmware update to a
   node you cannot reach with a cable. The browser makes the controller key pair itself
   and keeps it in its own storage; back it up to a file from the page.
 

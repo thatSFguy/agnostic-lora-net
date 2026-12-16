@@ -3,13 +3,14 @@
 //   pio test -e native
 
 #include <unity.h>
+#include <initializer_list>
 #include "telemetry.h"
 
 using namespace mesh;
 
 static void test_batt_roundtrip() {
     uint8_t b[8];
-    uint16_t n = telem_build_batt(4052, 90, b, sizeof(b));
+    uint16_t n = telem_build_batt(4052, 90, 0, b, sizeof(b));
     TEST_ASSERT_EQUAL_UINT16(4, n);
     TelemMsg m;
     TEST_ASSERT_TRUE(telem_parse(b, n, &m));
@@ -35,7 +36,7 @@ static void test_reply_roundtrip() {
     TelemNbr nbrs[2] = { {nid_from_u32(0xD97EEC3Au), 99, 100, -4, -95},
                          {nid_from_u32(0xB51EEC13u), 87, 0, 0, 0} };
     uint8_t b[128];   // REPLY with two 16-byte-id nbr entries
-    uint16_t n = telem_build_reply(4021, 86, 1234, 22, 9, TELEM_FLAG_COMPANION, "0.7.0", "Pixel Node", nbrs, 2, b, sizeof(b));
+    uint16_t n = telem_build_reply(4021, 86, 1234, 22, 9, TELEM_FLAG_COMPANION, "0.7.0", "Pixel Node", nbrs, 2, 0, b, sizeof(b));
     TEST_ASSERT_TRUE(n > 0);
     TelemMsg m;
     TEST_ASSERT_TRUE(telem_parse(b, n, &m));
@@ -67,22 +68,87 @@ static void test_parse_rejects_malformed() {
     // reply whose nbr count overruns the buffer
     TelemNbr nbrs[1] = { {nid_from_u32(1), 1, 1, 0, 0} };
     uint8_t b[128];
-    uint16_t n = telem_build_reply(1, 1, 1, 10, 9, 0, "x", "", nbrs, 1, b, sizeof(b));
+    uint16_t n = telem_build_reply(1, 1, 1, 10, 9, 0, "x", "", nbrs, 1, 0, b, sizeof(b));
     b[n - 22] = 5;                                              // n_nbrs byte (one 21 B entry trails it): claim 5, carry 1
     TEST_ASSERT_FALSE(telem_parse(b, n, &m));
 }
 
+// Cells from SixCell (https://github.com/thatSFguy/SixCell), level 13.
+static void test_cell_text_and_bytes() {
+    struct { uint32_t cell; const char* text; } v[] = {
+        {0x80858694u, "G22RD5"}, {0x487604C4u, "91V09H"}, {0x6B12AE64u, "DC9AWS"}, {0xB000076Cu, "P000EV"} };
+    char t[CELL_TEXT + 1]; uint8_t b[CELL_BYTES];
+    for (auto& c : v) {
+        TEST_ASSERT_TRUE(cell_ok(c.cell));
+        TEST_ASSERT_EQUAL_STRING(c.text, cell_text(c.cell, t));
+        TEST_ASSERT_EQUAL_UINT32(c.cell, cell_parse(c.text));
+        cell_write(b, c.cell);
+        TEST_ASSERT_EQUAL_UINT32(c.cell, cell_read(b));
+    }
+    TEST_ASSERT_EQUAL_UINT8(0x80, v[0].cell >> 24);                    // face first: big-endian
+    TEST_ASSERT_EQUAL_UINT32(0x80858694u, cell_parse("g22rd5"));
+    TEST_ASSERT_EQUAL_STRING("none", cell_text(0, t));
+    const char* bad[] = { "", "G22RD", "G22RD55", "G22RD4", "G22RDU", "Z22RD5", "off", "G22 D5" };
+    for (auto s : bad) TEST_ASSERT_EQUAL_UINT32(0, cell_parse(s));     // short, long, other level, not base32, no such face
+    const uint8_t other[4] = { 0x80, 0x85, 0x86, 0x90 };
+    TEST_ASSERT_EQUAL_UINT32(0, cell_read(other));
+}
+
+static void test_batt_with_location() {
+    uint8_t b[8]; TelemMsg m;
+    TEST_ASSERT_EQUAL_UINT16(8, telem_build_batt(4052, 90, 0x80858694u, b, sizeof(b)));
+    TEST_ASSERT_TRUE(telem_parse(b, 8, &m));
+    TEST_ASSERT_EQUAL_UINT16(4052, m.mv);
+    TEST_ASSERT_EQUAL_UINT32(0x80858694u, m.cell);
+    TEST_ASSERT_TRUE(telem_parse(b, 4, &m));                           // without one, as before
+    TEST_ASSERT_EQUAL_UINT32(0, m.cell);
+    TEST_ASSERT_TRUE(telem_parse(b, 7, &m));                           // cut short: battery only
+    TEST_ASSERT_EQUAL_UINT32(0, m.cell);
+    b[7] = 0;                                                          // not a cell: battery only
+    TEST_ASSERT_TRUE(telem_parse(b, 8, &m));
+    TEST_ASSERT_EQUAL_UINT16(4052, m.mv);
+    TEST_ASSERT_EQUAL_UINT32(0, m.cell);
+    TEST_ASSERT_EQUAL_UINT16(0, telem_build_batt(4052, 90, 0x80858694u, b, 7));
+}
+
+static void test_reply_with_location_and_room() {
+    TelemNbr nbrs[TELEM_NBR_MAX];
+    for (uint8_t i = 0; i < TELEM_NBR_MAX; i++) nbrs[i] = { nid_from_u32(i + 1u), 90, 80, 5, -90 };
+    const char* fw = "0.18.0-79-gabcdef"; const char* name = "a name of 20 letters";
+    const uint16_t frame = 255 - 41;                                   // MAX_PAYLOAD - HEADER_BYTES
+    TEST_ASSERT_EQUAL_UINT8(8, telem_reply_room(fw, name, 0, frame));
+    TEST_ASSERT_EQUAL_UINT8(7, telem_reply_room(fw, name, 0x80858694u, frame));
+    TEST_ASSERT_EQUAL_UINT8(TELEM_NBR_MAX, telem_reply_room(fw, name, 0, 1000));
+    TEST_ASSERT_EQUAL_UINT8(0, telem_reply_room(fw, name, 0, 20));
+    uint8_t b[255]; TelemMsg m;
+    for (uint32_t cell : { 0u, 0x80858694u }) {
+        uint8_t k = telem_reply_room(fw, name, cell, frame);
+        uint16_t n = telem_build_reply(1, 1, 1, 10, 9, 0, fw, name, nbrs, k, cell, b, frame);
+        TEST_ASSERT_TRUE(n > 0);
+        TEST_ASSERT_EQUAL_UINT16(0, telem_build_reply(1, 1, 1, 10, 9, 0, fw, name, nbrs, (uint8_t)(k + 1), cell, b, frame));
+        TEST_ASSERT_TRUE(telem_parse(b, n, &m));
+        TEST_ASSERT_EQUAL_UINT8(k, m.n_nbrs);
+        TEST_ASSERT_EQUAL_UINT32(cell, m.cell);
+    }
+}
+
 static void test_cache_upsert_and_eviction() {
     TelemCache c;
-    c.upsert(nid_from_u32(0xAAAA0001u), 4000, 81, 1000);
-    c.upsert(nid_from_u32(0xAAAA0001u), 3900, 71, 2000);          // refresh, not duplicate
+    c.upsert(nid_from_u32(0xAAAA0001u), 4000, 81, 0, 1000);
+    c.upsert(nid_from_u32(0xAAAA0001u), 3900, 71, 0, 2000);          // refresh, not duplicate
     TelemCache::View v[TELEM_CACHE_CAP + 2];
     TEST_ASSERT_EQUAL_UINT16(1, c.snapshot(v, TELEM_CACHE_CAP, 3000));
     TEST_ASSERT_EQUAL_UINT16(3900, v[0].mv);
     TEST_ASSERT_EQUAL_UINT32(1000, v[0].age_ms);
+    c.upsert(nid_from_u32(0xAAAA0001u), 3900, 71, 0x80858694u, 2000);
+    c.snapshot(v, TELEM_CACHE_CAP, 3000);
+    TEST_ASSERT_EQUAL_UINT32(0x80858694u, v[0].cell);
+    c.upsert(nid_from_u32(0xAAAA0001u), 3900, 71, 0, 2000);       // the node removed its location
+    c.snapshot(v, TELEM_CACHE_CAP, 3000);
+    TEST_ASSERT_EQUAL_UINT32(0, v[0].cell);
     // fill beyond capacity: the stalest entry is evicted
     for (uint32_t i = 0; i < TELEM_CACHE_CAP + 1; i++)
-        c.upsert(nid_from_u32(0xBBBB0000u + i), 3700, 51, 10000 + i);
+        c.upsert(nid_from_u32(0xBBBB0000u + i), 3700, 51, 0, 10000 + i);
     uint16_t n = c.snapshot(v, TELEM_CACHE_CAP + 2, 20000);
     TEST_ASSERT_EQUAL_UINT16(TELEM_CACHE_CAP, n);
     for (uint16_t i = 0; i < n; i++)
@@ -95,6 +161,9 @@ void tearDown() {}
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_batt_roundtrip);
+    RUN_TEST(test_cell_text_and_bytes);
+    RUN_TEST(test_batt_with_location);
+    RUN_TEST(test_reply_with_location_and_room);
     RUN_TEST(test_query_roundtrip);
     RUN_TEST(test_reply_roundtrip);
     RUN_TEST(test_parse_rejects_malformed);

@@ -38,6 +38,12 @@ func (c cmdReq) setValue() (uint8, [sign.SetValBytes]byte, error) {
 			return 0, zero, wrap(err, "low-battery cut-off must be 0 (off) or 2800..4000 mV; resume 0 (auto) or at least cut-off+150 mV")
 		}
 		return sign.SetLowBatt, v, nil
+	case "location":
+		v, err := sign.SetLocValue(c.Cell)
+		if err != nil {
+			return 0, zero, wrap(err, "cell must be a level 13 SixCell id (6 characters), or empty to remove the location")
+		}
+		return sign.SetLoc, v, nil
 	case "ctrlkey":
 		// DANGEROUS: a wrong key orphans the node until someone visits it. API-only, and
 		// only with an explicit confirmation.
@@ -54,5 +60,5 @@ func (c cmdReq) setValue() (uint8, [sign.SetValBytes]byte, error) {
 		}
 		return sign.SetCtrlKey, v, nil
 	}
-	return 0, zero, fmt.Errorf("unknown setting %q (reboot|name|beacon|sleep|lowbatt|ctrlkey)", c.Setting)
+	return 0, zero, fmt.Errorf("unknown setting %q (reboot|name|beacon|sleep|lowbatt|location|ctrlkey)", c.Setting)
 }

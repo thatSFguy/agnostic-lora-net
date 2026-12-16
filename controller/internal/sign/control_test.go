@@ -227,6 +227,22 @@ func TestBuildSetGolden(t *testing.T) {
 	}
 }
 
+func TestSetLocValue(t *testing.T) {
+	for text, want := range map[string][4]byte{ // same vectors as test/test_telemetry
+		"G22RD5": {0x80, 0x85, 0x86, 0x94}, "91v09h": {0x48, 0x76, 0x04, 0xC4}, "P000EV": {0xB0, 0x00, 0x07, 0x6C}, "": {},
+	} {
+		v, err := SetLocValue(text)
+		if err != nil || [4]byte(v[:4]) != want || [28]byte(v[4:]) != ([28]byte{}) {
+			t.Fatalf("%q: % X %v", text, v[:4], err)
+		}
+	}
+	for _, bad := range []string{"G22RD", "G22RD55", "G22RD4", "G22RDU", "Z22RD5", "none", "G22éD5"} {
+		if _, err := SetLocValue(bad); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
 func TestSetRoundTripAndTamper(t *testing.T) {
 	priv := KeyFromSeed(interopSeed())
 	pub := pubOf(priv)
@@ -258,7 +274,7 @@ func TestSetRoundTripAndTamper(t *testing.T) {
 	if _, err := BuildSet(NodeID{}, SetName, val, 1, priv); err != ErrBadTarget {
 		t.Fatalf("zero target: %v", err)
 	}
-	for _, k := range []uint8{0, 10, 255} {
+	for _, k := range []uint8{0, 11, 255} {
 		if _, err := BuildSet(idTarget, k, val, 1, priv); err != ErrBadKey {
 			t.Fatalf("key %d: %v", k, err)
 		}

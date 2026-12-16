@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -238,6 +239,14 @@ func TestGatewayRetuneForce(t *testing.T) {
 // CTRL_SET over the HTTP API: each setting builds a verifiable signed command with the right
 // key/value, a bad value is refused WITHOUT burning a counter, and key rotation needs an
 // explicit confirmation.
+// The dashboard's copy must be the set-up page's: both turn positions into the same cells.
+func TestSixcellCopy(t *testing.T) {
+	want, err := os.ReadFile("../../../web/sixcell.js")
+	if err != nil || string(want) != string(sixcellJS) {
+		t.Fatalf("sixcell.js differs from web/sixcell.js (%v)", err)
+	}
+}
+
 func TestSetAPI(t *testing.T) {
 	ks, err := keystore.Mint(t.TempDir())
 	if err != nil {
@@ -295,12 +304,16 @@ func TestSetAPI(t *testing.T) {
 		t.Fatalf("resume bytes: %v", c.Val[:4])
 	}
 
+	ok(pre+`"setting":"location","cell":"G22RD5"}`, sign.SetLoc, 0x80, 0x85)
+	ok(pre+`"setting":"location","cell":""}`, sign.SetLoc, 0, 0)
+
 	// Refusals: nothing sent, counter not advanced.
 	c0, sentN := counter(), len(sent)
 	for _, bad := range []string{
 		`"setting":"beacon","seconds":3}`,
 		`"setting":"name","name":"this name is far too long"}`,
 		`"setting":"lowbatt","cut_mv":2000}`,
+		`"setting":"location","cell":"37.8,-122.4"}`,
 		`"setting":"bogus"}`,
 		`"setting":"ctrlkey","new_key":"` + strings.Repeat("11", 32) + `"}`,                      // no confirmation
 		`"setting":"ctrlkey","confirm_rekey":true,"new_key":"1234"}`,                             // short key

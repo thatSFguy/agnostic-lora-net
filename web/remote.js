@@ -9,7 +9,7 @@
 'use strict';
 const CTRL_DOMAIN = new TextEncoder().encode('AGN-CTRL-1');
 const FWX_CHUNK = 192, FWX_STATE = ['idle','erasing','receiving','staged','bad hash'];
-const SET_NAMES = {1:'restart',2:'name',3:'beacon interval',5:'sleep',6:'low-battery cut-off',7:'controller key',8:'firmware manifest',9:'firmware install'};
+const SET_NAMES = {1:'restart',2:'name',3:'beacon interval',5:'sleep',6:'low-battery cut-off',7:'controller key',8:'firmware manifest',9:'firmware install',10:'location'};
 const hexOf = b => [...b].map(x=>x.toString(16).padStart(2,'0')).join('');
 
 function rlog(m){ const el=$('remLog'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-300).join('\n'); el.scrollTop=el.scrollHeight; }
@@ -81,6 +81,8 @@ function remoteLine(t) {
     n = remNode(m[1]); n.hops = 1; n.rssi = +m[2]; remDraw();
   } else if ((m = t.match(/^\s+route dst=([0-9A-F]{32}) .*hops=(\d+)/))) {
     if (+m[2] > 0) { n = remNode(m[1]); n.hops = +m[2]; remDraw(); }
+  } else if ((m = t.match(/^\[loc\] ([0-9A-F]{32}) cell=(none|[0-9A-HJKMNP-TV-Z]{6})$/))) {
+    remNode(m[1]).cell = m[2] === 'none' ? '' : m[2]; remDraw();
   } else if ((m = t.match(/^\[status\] ([0-9A-F]{32}) (.*)$/))) {
     n = remNode(m[1]); const s = m[2], g = re => (s.match(re) || [])[1];
     n.fw = g(/\bfw=(\S+)/); n.up = +g(/\bup=(\d+)min/); n.sf = g(/\bsf=(\d+)/); n.pwr = g(/\bpwr=(-?\d+)/);
@@ -116,11 +118,11 @@ function remInfo() {
   box.classList.toggle('hide', !(n && n.read)); if (!n || !n.read) return;
   const up = n.up < 60 ? n.up + ' min' : n.up < 2880 ? Math.floor(n.up / 60) + ' h ' + n.up % 60 + ' min' : Math.floor(n.up / 1440) + ' days';
   const rows = [['Name', remNames[id] || '(none set)'], ['Node id', id], ['Firmware', n.fw], ['Battery', n.batt || 'not measured'], ['Running for', up],
-    ['TX power', n.pwr + ' dBm'], ['Spreading factor', 'SF' + n.sf], ['Bluetooth', n.ble ? 'on' : 'off'], ['Role', n.role],
+    ['TX power', n.pwr + ' dBm'], ['Spreading factor', 'SF' + n.sf], ['Bluetooth', n.ble ? 'on' : 'off'], ['Role', n.role], ['Location', n.cell],
     ['Distance', n.hops > 1 ? n.hops + ' hops' : !n.hops ? 'unknown' : 'direct' + (n.rssi !== undefined ? ', heard at ' + n.rssi + ' dBm' : '')],
     ['Read at', new Date(n.read).toLocaleTimeString()]];
   box.replaceChildren(...rows.flatMap(([k, v], i) => { const a = document.createElement('span'), b = document.createElement('div');
-    a.textContent = k; b.textContent = v; if (!i) b.className = 'big'; return [a, b]; }));
+    a.textContent = k; if (k === 'Location') locShow(b, v); else b.textContent = v; if (!i) b.className = 'big'; return [a, b]; }));
 }
 // A node answers `status` at most once in 30 s, whoever asks, so keep asking for longer than that.
 let remReading = false;
@@ -222,6 +224,10 @@ $('rem_lb_set').onclick = () => { const t = remTarget(); if (!t) return;
   if (cut < 2800 || cut > 4000 || (res !== 0 && res < cut + 150)) { rlog('✗ cut-off: 2800 to 4000 mV; resume empty or at least cut-off + 150 mV'); return; }
   ctrlSet(t, 6, valU16(cut, res)); };
 $('rem_lb_off').onclick = () => { const t = remTarget(); if (t) ctrlSet(t, 6, valU16(0, 0)); };
+$('rem_loc_set').onclick = () => { const t = remTarget(); if (!t) return; const c = locCell($('rem_loc').value);
+  if (!c) { rlog('✗ location: ' + LOC_BAD); return; }
+  const v = new Uint8Array(32); v.set(SixCell.toBytes(SixCell.fromText(c).id).bytes); ctrlSet(t, 10, v); };
+$('rem_loc_off').onclick = () => { const t = remTarget(); if (t) ctrlSet(t, 10, new Uint8Array(32)); };
 $('rem_pwr').oninput = () => { $('rem_pwr_val').textContent = $('rem_pwr').value; };
 $('rem_pwr_set').onclick = () => { const t = remTarget(); if (!t) return;
   const p = +$('rem_pwr').value; remPending.set(t, p); ctrlCmd(t, 1, p); };

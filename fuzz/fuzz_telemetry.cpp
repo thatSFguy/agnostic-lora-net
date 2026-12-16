@@ -22,20 +22,20 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     uint16_t n = 0;
     switch (m.kind) {
         case TELEM_BATT:
-            n = telem_build_batt(m.mv, m.pct_plus1, buf, sizeof(buf));
+            n = telem_build_batt(m.mv, m.pct_plus1, m.cell, buf, sizeof(buf));
             break;
         case TELEM_QUERY:
             n = telem_build_query(m.target, buf, sizeof(buf));
             break;
         case TELEM_REPLY:
             n = telem_build_reply(m.mv, m.pct_plus1, m.uptime_min, m.power_dbm,
-                                  m.sf, m.flags, m.fw, m.name, m.nbrs, m.n_nbrs,
+                                  m.sf, m.flags, m.fw, m.name, m.nbrs, m.n_nbrs, m.cell,
                                   buf, sizeof(buf));
             break;
     }
     if (n == 0) __builtin_trap();   // parser accepted what the builder rejects
     TelemMsg m2;
     if (!telem_parse(buf, n, &m2)) __builtin_trap();
-    if (m2.kind != m.kind || m2.n_nbrs != m.n_nbrs) __builtin_trap();
+    if (m2.kind != m.kind || m2.n_nbrs != m.n_nbrs || m2.cell != m.cell) __builtin_trap();
     return 0;
 }

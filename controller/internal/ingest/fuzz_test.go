@@ -25,6 +25,7 @@ func FuzzParseLine(f *testing.F) {
 		"route dst=00112233 via=44556677 cost=12 hops=2",
 		"[ctrl] ack 00112233 cmd=1 applied=14 provisional=0",
 		"[batt] 00112233 mv=3650 pct=76 age=42s",
+		"[loc] 00112233 cell=G22RD5",
 		"[status] 00112233 fw=0.15.0 up=1234min sf=11 pwr=14 batt=3650mV/76% mob=1 ble=0 name=n",
 		"[ann] 00112233 pub=" + strings.Repeat("ab", 32) + " sig=ok",
 		"[RX] type=5 src=00112233 seq=7 len=42",

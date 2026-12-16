@@ -234,7 +234,7 @@ static void test_vec_telemetry() {
     TEST_ASSERT_EQUAL_STRING("bench-node", m.name);
 
     uint8_t buf[128];
-    uint16_t n = telem_build_batt(3712, 88, buf, sizeof(buf));
+    uint16_t n = telem_build_batt(3712, 88, 0, buf, sizeof(buf));
     TEST_ASSERT_EQUAL_UINT16(sizeof(VEC_TELEM_BATT), n);
     TEST_ASSERT_EQUAL_MEMORY(VEC_TELEM_BATT, buf, n);
 }

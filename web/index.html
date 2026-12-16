@@ -332,6 +332,19 @@
     </div>
 
     <div class="card">
+      <h3>Location (optional)</h3>
+      <div class="row">
+        <span class="hint" style="margin:0">cell: <b id="loc_val">—</b></span>
+        <input id="loc_in" type="text" placeholder="latitude, longitude (37.82, -122.48)" style="width:18rem">
+        <button class="act" id="loc_set">Set</button>
+        <button class="act" id="loc_off">Remove</button>
+      </div>
+      <p class="hint">Shows where a repeater is. The node gets only the map cell the position is in,
+        about 1 km wide, and sends it with its battery report every 6 hours. Anyone in radio range
+        can read it, so leave it empty if the place should stay private.</p>
+    </div>
+
+    <div class="card">
       <h3>Reticulum (RNode mode) <span id="ck-kiss" class="pill">pending</span></h3>
       <p class="hint">For a <b>companion</b>: a node a phone or computer attaches to. With this on,
         the node looks like an RNode on USB and on BLE, so Reticulum, Sideband and the
@@ -472,6 +485,9 @@
       <input type="number" id="rem_cut" placeholder="cut mV (3300)" style="width:9rem">
       <input type="number" id="rem_res" placeholder="resume mV" style="width:9rem">
       <button class="act" id="rem_lb_set">Set</button><button class="act" id="rem_lb_off">Off</button></div>
+    <div class="row"><span class="lab">Location</span>
+      <input type="text" id="rem_loc" placeholder="latitude, longitude" style="width:18rem">
+      <button class="act" id="rem_loc_set">Set</button><button class="act" id="rem_loc_off">Remove</button></div>
     <div class="row"><span class="lab">TX power</span>
       <input type="range" id="rem_pwr" min="-9" max="22" value="14" style="flex:1;min-width:10rem">
       <span class="mono"><span id="rem_pwr_val">14</span> dBm</span>
@@ -524,6 +540,7 @@
 <p class="foot">Needs Chrome or Edge on a computer (Web Serial). Firmware and this page:
   <a href="https://github.com/thatSFguy/agnostic-lora-net">github.com/thatSFguy/agnostic-lora-net</a>.</p>
 </main>
+<script src="sixcell.js"></script>
 <script src="hub.js"></script>
 <script src="remote.js"></script>
 </body>

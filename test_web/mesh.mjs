@@ -45,6 +45,7 @@ export class Mesh {
     else if (c === 'ble') { if (a) this.ble = a === 'on'; this.say(`BLE name=ALN-${this.name} id=${GW} advertising=${+this.ble} connected=0 PIN=374097`); }
     else if (c === 'sleep') { if (a) this.sleep = a === 'on'; this.say(this.sleep ? 'sleep on (MCU sleeps between radio events)' : 'sleep off'); }
     else if (c === 'lowbatt') this.say(a && a !== 'off' && (+a < 2800 || +a > 4000) ? 'usage: lowbatt <2800..4000 mV> [<resume mV>] | lowbatt off' : 'lowbatt off  (battery now 0 mV)');
+    else if (c === 'loc') { if (a) this.loc = a; this.say('loc ' + (this.loc || 'off')); }
     else if (c === 'kiss') { if (a === 'auto') { this.kiss = this.kissSaved = true;      // from here on USB text is ignored
         this.say('KISS ON (persisted): USB is now an RNode, RNS packets routed by destination.', 'Exit: KISS cmd 0xFF (runtime), or `kiss off` over BLE console.'); }
       else if (a === 'off') { this.kiss = this.kissSaved = false; this.say('KISS off (persisted)'); }
@@ -53,6 +54,7 @@ export class Mesh {
     else if (c === 'nbrdump') this.say(`[nbrs] ${SOLAR} age=6s rssi=-71 snr=11 batt=90%`, `  nbr ${GW} q_rx=100 alias=13`);
     else if (c === 'status') { this.say('status query sent'); if (!n) return; if (n.dropStatus > 0) { n.dropStatus--; return; }
       // the nbr line is what the far node hears: it must not be taken for our own measurement
+      this.say(`[loc] ${a} cell=${n.cell || 'none'}`);
       this.say(`[status] ${a} fw=0.18.0-56-gabc up=450min sf=7 pwr=22 batt=4061mV/90% role=repeater ble=0 name=${n.name}`, `  nbr ${SOLAR} q_rx=100 q_tx=100 rssi=-13 snr=12`); }
     else if (c === 'ctrlsend') this.signed(Buffer.from(a, 'hex'));
     else if (c === 'fwquery') { if (!n) return; const f = n.fw, total = Math.ceil(f.size / 192), miss = [];
@@ -75,6 +77,7 @@ export class Mesh {
     if (cmd !== 7) return;
     const key = body[18], val = body.subarray(19, 51); n.applied.push({ cmd, key, val });
     if (key === 2) n.name = val.toString().replace(/\0+$/, '');
+    if (key === 10) n.cell = val.readUInt32BE(0) === 0x80858694 ? 'G22RD5' : '';
     if (key === 8) { const size = val.readUInt32LE(0), hash = val.subarray(4).toString('hex'); if (n.fw.hash !== hash) n.fw = { state: 1, size, hash, got: new Map() }; }
     if (key === 9 && n.fw.state === 3 && val.subarray(0, 28).toString('hex') === n.fw.hash) n.installed = n.fw.image;
     ack(key);

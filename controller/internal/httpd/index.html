@@ -95,6 +95,7 @@
       <div class="row"><input id="ns_beacon" type="number" min="0" max="600" placeholder="beacon s (0=auto)" style="width:9em"><button data-ns="beacon">Set beacon</button></div>
       <div class="row"><label><input type="checkbox" id="ns_sleep"> sleep</label><button data-ns="sleep">Set</button></div>
       <div class="row"><input id="ns_cut" type="number" placeholder="cut-off mV (0=off)" style="width:9em"><input id="ns_resume" type="number" placeholder="resume mV (0=auto)" style="width:9em"><button data-ns="lowbatt">Set low-batt</button></div>
+      <div class="row"><input id="ns_loc" placeholder="latitude, longitude (blank removes)" style="width:18em"><button data-ns="location">Set location</button></div>
       <div class="row"><button class="danger" data-ns="reboot">Reboot node</button></div>
       <div class="kv">The node ACKs in the gateway console (<code>cmd=7</code>); a refused value gets no ACK.</div>
     </details>
@@ -211,6 +212,15 @@
     </fieldset>
   </div>
 
+  <div class="cfgcard"><h3>Location</h3>
+    <fieldset id="cfglocfs" disabled>
+      <b id="cfg_loc_val">—</b>
+      <input id="cfg_loc_in" placeholder="latitude, longitude" style="width:14rem">
+      <button id="cfg_loc_set">Set</button><button id="cfg_loc_off">Remove</button>
+      <span class="kv">optional; only the map cell of about 1 km is stored and sent. Everyone in range can read it</span>
+    </fieldset>
+  </div>
+
   <div class="cfgcard"><h3>Console</h3>
     <div class="row"><input id="cfgCmd" placeholder="console command (info, rf show, help…)" style="flex:1" disabled><button id="cfgSend" disabled>Send</button></div>
     <div id="cfgLog" class="termlog"></div>
@@ -288,6 +298,7 @@
 
 <div id="toast"></div>
 <script src="/nrf-dfu.js"></script>
+<script src="/sixcell.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const SNR_LIMIT = {5:-2.5,6:-5,7:-7.5,8:-10,9:-12.5,10:-15,11:-17.5,12:-20};
@@ -348,7 +359,7 @@ function renderNodes(state){
         ${n.blocked?`<button class="danger" data-unblock="${n.id}">Unblock</button>`:`<button class="danger" data-block="${n.id}">Block</button>`}</div>`;
     return `<div class="node ${n.blocked?'blocked':''}">
       <div><span class="id ${isGw?'gw':''}">${nm(n.id)}</span>${vBadge}${isGw?'<span class="pill">gateway</span>':''}${aclPill}${n.role?`<span class="pill">${roleTxt(n)}</span>`:''}${blePill}${n.blocked?'<span class="pill blk">blocked</span>':''}</div>
-      <div class="kv">${n.id} · SF${n.sf||'?'}${typeof pwr==='number'?' · '+pwr+'dBm':''}${n.fw?' · fw '+n.fw:''}${n.batt_pct?' · '+n.batt_pct+'%':''}${h?' · gw hears '+h.rssi+'/'+h.snr+'dB':''}</div>
+      <div class="kv">${n.id} · SF${n.sf||'?'}${typeof pwr==='number'?' · '+pwr+'dBm':''}${n.fw?' · fw '+n.fw:''}${n.batt_pct?' · '+n.batt_pct+'%':''}${n.cell?' · at '+locLink(n.cell):''}${h?' · gw hears '+h.rssi+'/'+h.snr+'dB':''}</div>
       ${margin!=null?`<div class="kv">margin ${margin.toFixed(1)} dB</div><div class="bar"><span style="width:${pct}%"></span></div>`:'<div class="kv">no SNR yet</div>'}
       <div class="row"><input class="alias" placeholder="alias" value="${(aliases[n.id]||'').replace(/"/g,'&quot;')}" data-alias="${n.id}"></div>${ctrls}</div>`;
   }).join('') || '<div class="kv">waiting for the node…</div>';
@@ -362,7 +373,14 @@ function renderNodes(state){
 }
 
 
-// ---------- Node settings: signed CTRL_SET (name / beacon / sleep / low-battery / reboot) ----------
+// A location is one map cell of about 1 km (S2 level 13, sixcell.js): the node gets only the
+// cell, never the position typed here. Returns the cell's text, or null.
+function locCell(s){ const m=s.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/); if(!m) return null;
+  const r=SixCell.encode(+m[1],+m[2],13); return r.err==='OK'?SixCell.toText(r.id).text:null; }
+function locUrl(cell){ const r=SixCell.fromText(cell); if(r.err!=='OK') return null; const p=SixCell.center(r.id).point, a=p.lat.toFixed(3), o=p.lon.toFixed(3);
+  return `https://www.openstreetmap.org/?mlat=${a}&mlon=${o}#map=14/${a}/${o}`; }
+const locLink = c => { const u=c&&locUrl(c); return u?`<a href="${u}" target="_blank" rel="noopener" title="centre of the node's map cell, about 1 km wide">${c}</a>`:''; };
+// ---------- Node settings: signed CTRL_SET (name / beacon / sleep / low-battery / location / reboot) ----------
 // Static card (outside #nodelist, so the 6s re-render never wipes what is being typed). Key
 // rotation is intentionally NOT here — it is HTTP-API-only (confirm_rekey), see settings.go.
 function syncNsNodes(st){ const sel=$('#ns_node'); if(!sel||document.activeElement===sel) return;
@@ -377,6 +395,8 @@ document.querySelectorAll('[data-ns]').forEach(b=>b.onclick=async()=>{
   else if(what==='beacon') p.seconds=+$('#ns_beacon').value||0;
   else if(what==='sleep') p.on=$('#ns_sleep').checked;
   else if(what==='lowbatt'){ p.cut_mv=+$('#ns_cut').value||0; p.resume_mv=+$('#ns_resume').value||0; }
+  else if(what==='location'){ const s=$('#ns_loc').value.trim(); p.cell=s?locCell(s):''; if(p.cell===null){ toast('✗ location: latitude, longitude, as in 37.82, -122.48'); return; }
+    if(!s && !confirm(`Remove the location of ${nm(node)}?`)) return; }
   else if(what==='reboot' && !confirm(`Reboot ${nm(node)}?\n\nIt goes off-air for a few seconds while it restarts.`)) return;
   await api('set',p); tick(); });
 // ---------- Retune tab: network-wide PHY change via signed CTRL_RETUNE (docs/remote-config.md §4) ----------
@@ -561,7 +581,7 @@ function neighbourPanel(id){
   const rows=keys.map(k=>`<tr><td>${nm(k)}</td><td class="sees">${cell(ps[k].in)}</td><td class="heard">${cell(ps[k].out)}</td></tr>`).join('')
     || '<tr><td class="dim" colspan="3">no neighbours observed</td></tr>';
   return `<div class="mapinfo"><span class="x" data-close>✕</span><h3>${nm(id)} — ${keys.length} neighbour(s)${bp?` · <span style="color:${battCol(bp)}">${bp}%</span>`:''}</h3>
-    <div class="dim" style="margin-bottom:6px">${nd&&nd.role?roleTxt(nd):'role not reported yet'}</div>
+    <div class="dim" style="margin-bottom:6px">${nd&&nd.role?roleTxt(nd):'role not reported yet'}${nd&&nd.cell?' · at '+locLink(nd.cell):''}</div>
     <table><tr><td class="dim">peer</td><td class="dim sees" title="this node hears peer">sees ▸</td><td class="dim heard" title="peer hears this node">◂ heard</td></tr>${rows}</table></div>`;
 }
 
@@ -641,7 +661,7 @@ function provSet(cls,text){ const e=$('#prov_status'); e.textContent=text;
   e.style.color = cls==='ok'?'var(--confirm)':cls==='bad'?'var(--revert)':'var(--lower)'; }
 function cfgFeed(t){ cfgRxbuf+=t; let i; while((i=cfgRxbuf.indexOf('\n'))>=0){ cfgLine(cfgRxbuf.slice(0,i).replace(/\r$/,'')); cfgRxbuf=cfgRxbuf.slice(i+1); } }
 async function cfgSend(s){ if(cfgSendRaw) await cfgSendRaw(s+'\n'); else clog('not connected'); }
-function cfgEnable(on){ for(const f of ['#rffs','#battfs','#blefs','#provfs','#cfgnamefs']) $(f).disabled=!on;
+function cfgEnable(on){ for(const f of ['#rffs','#battfs','#blefs','#provfs','#cfgnamefs','#cfglocfs']) $(f).disabled=!on;
   $('#rf_pwr').disabled=!on; $('#cfgCmd').disabled=!on; $('#cfgSend').disabled=!on; }
 function cfgFillRf(r){ $('#rf_freq').value=(r.freq_hz/1e6).toFixed(3).replace(/\.?0+$/,'');
   for(const o of $('#rf_bw').options){ if(Math.round(parseFloat(o.value)*1000)===r.bw_hz){ $('#rf_bw').value=o.value; break; } }
@@ -654,6 +674,8 @@ function cfgLine(line){ clog(line); let m;
   if((m=line.match(/(?:\bid=|node[= ]|registered.* at )([0-9A-Fa-f]{32})/))) $('#cfgNode').textContent=m[1].toUpperCase();
   if((m=line.match(/^name(?: set)?: (.+)$/))) $('#cfg_name_in').value = m[1].startsWith('(none') ? '' : m[1];
   if(/^name cleared/.test(line)) $('#cfg_name_in').value='';
+  if((m=line.match(/^loc (off|[0-9A-HJKMNP-TV-Z]{6})$/))){ if(m[1]==='off') $('#cfg_loc_val').textContent='none set'; else $('#cfg_loc_val').innerHTML=locLink(m[1]); }
+  if(/^unknown cmd: loc\b/.test(line)) $('#cfg_loc_val').textContent='needs newer firmware';
   // provisioning state: node reports `ctrlkey AABB..YYZZ counter=N` | `ctrlkey: none` | set/clear acks
   if((m=line.match(/^ctrlkey ([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})\.\.([0-9A-Fa-f]{2})([0-9A-Fa-f]{2}) counter=(\d+)/))){
     const f4=(m[1]+m[2]).toUpperCase(), l4=(m[3]+m[4]).toUpperCase(), pk=(ctrlPub||'').toUpperCase();
@@ -674,7 +696,7 @@ function cfgLine(line){ clog(line); let m;
 function cfgMarkConnected(kind){ $('#cfgStatus').textContent='connected ('+kind+')'; $('#cfgStatus').className='ok'; cfgEnable(true);
   clog('connected over '+kind+' — reading…');
   setTimeout(()=>cfgSend('ble'),500); setTimeout(()=>cfgSend('rf show'),900);
-  setTimeout(()=>cfgSend('info'),1300); setTimeout(()=>cfgSend('name'),1750);
+  setTimeout(()=>cfgSend('info'),1300); setTimeout(()=>cfgSend('name'),1750); setTimeout(()=>cfgSend('loc'),2100);
   provSet('warn','checking…'); setTimeout(()=>cfgSend('ctrlkey'),1900); }   // query provisioning state
 async function cfgReadLoop(){ cfgReader=cfgPort.readable.getReader();
   try{ for(;;){ const {value,done}=await cfgReader.read(); if(done) break; cfgFeed(new TextDecoder().decode(value)); } }
@@ -724,6 +746,8 @@ $('#batt_cal').onclick=()=>{ let v=+$('#batt_mv').value; if(v>0&&v<10) v=Math.ro
   if(v>=1000&&v<=6000) cfgSend('batt cal '+v); else clog('enter measured battery (volts e.g. 4.02, or mV e.g. 4020)'); };
 $('#cfg_name_set').onclick=()=>{ const v=$('#cfg_name_in').value.trim(); if(v) cfgSend('name '+v); };
 $('#cfg_name_clear').onclick=()=>{ cfgSend('name clear'); $('#cfg_name_in').value=''; };
+$('#cfg_loc_set').onclick=()=>{ const c=locCell($('#cfg_loc_in').value); if(c) cfgSend('loc '+c); else clog('enter latitude, longitude, as in 37.82, -122.48'); };
+$('#cfg_loc_off').onclick=()=>cfgSend('loc off');
 $('#prov_key').onclick=()=>{ if(!ctrlPub){ clog('controller has no key — mint or import one first'); return; }
   provSet('warn','provisioning…'); cfgSend('ctrlkey '+ctrlPub); clog('→ ctrlkey '+ctrlPub.slice(0,12)+'… (provisioning this node)');
   setTimeout(()=>cfgSend('ctrlkey'),700); };   // re-query -> status flips to ✓ provisioned with THIS controller

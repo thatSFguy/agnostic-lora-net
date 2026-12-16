@@ -315,6 +315,8 @@ prov.onLine = t => {
       + (/NOT calibrated/.test(t) ? ' (inactive: calibrate the battery first)' : ''); pwrPill(); }
   else if (/^lowbatt off/.test(t)) { $('lb_val').textContent = 'off'; pwrPill(); }
   roleShow();
+  if ((m=t.match(/^loc (off|[0-9A-HJKMNP-TV-Z]{6})$/))) locShow($('loc_val'), m[1]==='off' ? '' : m[1]);
+  else if (/^unknown cmd: loc\b/.test(t)) $('loc_val').textContent = 'this firmware has no location: update it';
   // battery
   if ((m=t.match(/^batt raw=(\d+) mv=(\d+) pct=(\d+)/))) $('batt_val').textContent=m[2]+' mV — '+m[3]+'%  (raw '+m[1]+')';
   else if ((m=t.match(/^batt raw=(\d+) UNCALIBRATED/))) $('batt_val').textContent='raw '+m[1]+' — UNCALIBRATED';
@@ -368,6 +370,7 @@ async function provConnect(kind) {          // true when the port is open
     setTimeout(()=>prov.send('kiss'), 3200);      // RNode mode
     setTimeout(()=>prov.send('sleep'), 3600);     // repeater power
     setTimeout(()=>prov.send('lowbatt'), 4000);
+    setTimeout(()=>prov.send('loc'), 4400);       // location
     return true;
   } catch(e){
     const why = e.name==='NotFoundError' ? 'no port chosen'
@@ -466,6 +469,18 @@ $('lb_set').onclick=()=>{ if(!needConn())return; const c=+$('lb_cut').value, r=+
   if(!(c>=2800&&c<=4000)){ say('bad','✗ The cut level must be 2800 to 4000 mV'); return; }
   act('Low-battery cut-off','lowbatt '+c+(r>0?' '+r:''),/^lowbatt |^usage: lowbatt/); };
 $('lb_off').onclick=()=>{ if(needConn()) act('Turning the cut-off off','lowbatt off',/^lowbatt off/,()=>'Low-battery cut-off off'); };
+// A location is one map cell of about 1 km (S2 level 13, sixcell.js): the node gets only the
+// cell, never the position typed here. Returns the cell's text, or null.
+function locCell(s){ const m=s.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/); if(!m) return null;
+  const r=SixCell.encode(+m[1],+m[2],13); return r.err==='OK'?SixCell.toText(r.id).text:null; }
+function locUrl(cell){ const r=SixCell.fromText(cell); if(r.err!=='OK') return null; const p=SixCell.center(r.id).point, a=p.lat.toFixed(3), o=p.lon.toFixed(3);
+  return `https://www.openstreetmap.org/?mlat=${a}&mlon=${o}#map=14/${a}/${o}`; }
+function locShow(el, cell){ el.textContent = cell ? '' : 'none set'; const u = cell && locUrl(cell); if (!u) return;
+  const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.textContent = cell; a.title = 'centre of the cell, about 1 km wide'; el.append(a); }
+const LOC_BAD = 'Enter latitude and longitude, as in 37.82, -122.48';
+$('loc_set').onclick=()=>{ if(!needConn())return; const c=locCell($('loc_in').value); if(!c){ say('bad','✗ '+LOC_BAD); return; }
+  act('Saving the location','loc '+c,/^loc [0-9A-Z]{6}$|^unknown cmd: loc/,t=>/^unknown/.test(t)?'This firmware has no location yet: update it':'Location saved: cell '+t.slice(4)); };
+$('loc_off').onclick=()=>{ if(needConn()) act('Removing the location','loc off',/^loc off|^unknown cmd: loc/,()=>'No location set'); };
 $('rebootNode').onclick=()=>{ if(!needConn())return; prov.send('reboot'); pausedNodes.delete(provNodeId); plog('node is restarting; reconnect in a few seconds');
   setTimeout(async()=>{ await provDisconnect(); say('warn','The node is restarting. Connect again in a few seconds.'); }, 800); };
 // console
@@ -475,4 +490,4 @@ $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') $('cmdsend').onclic
 $('verifyProv').onclick=async()=>{ if(!needConn())return; plog('— verifying —');
   await prov.send('ctrlkey'); await prov.send('ble'); await prov.send('rf show');
   await prov.send('name');
-  await prov.send('kiss'); await prov.send('sleep'); await prov.send('lowbatt'); };
+  await prov.send('kiss'); await prov.send('sleep'); await prov.send('lowbatt'); await prov.send('loc'); };
