@@ -63,6 +63,8 @@ Neighbor* NeighborTable::heard(node_id_t id, float q, uint32_t now_ms) {
         n->q_rx        = -1.0f;
         n->q_tx        = -1.0f;
         n->their_alias = ALIAS_NONE;
+        n->told        = 0;
+        n->has_up      = false;
         n->my_alias    = alloc_alias();   // assign our local alias for this neighbour
     }
     n->q_rx = ewma_quality(n->q_rx, q);
@@ -137,6 +139,26 @@ uint8_t NeighborTable::prune(uint32_t now_ms, uint32_t timeout_ms,
         }
     }
     return n_removed;
+}
+
+bool NeighborTable::restarted(node_id_t id, uint16_t up_s, uint32_t now_ms) {
+    Neighbor* n = find(id);
+    if (!n || !n->has_up) return false;
+    // The uptime it should show now, in the same wrapping 16 bits. A beacon can wait a few
+    // seconds for a free channel after its uptime was written, hence the margin.
+    const uint16_t expect = (uint16_t)(n->up_s + (now_ms - n->last_heard_ms) / 1000u);
+    const int16_t  diff   = (int16_t)(uint16_t)(up_s - expect);
+    if (diff >= -8 && diff <= 8) return false;
+    n->their_alias = ALIAS_NONE;
+    n->told        = 0;
+    return true;
+}
+
+uint8_t NeighborTable::told_below(uint8_t times) const {
+    uint8_t c = 0;
+    for (uint8_t i = 0; i < MAX_NEIGHBORS; i++)
+        if (slots_[i].used && slots_[i].told < times && slots_[i].q_rx >= 0.0f) c++;
+    return c;
 }
 
 uint8_t NeighborTable::count() const {

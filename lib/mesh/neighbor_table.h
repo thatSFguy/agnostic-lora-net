@@ -26,6 +26,10 @@ constexpr float ASYM_THRESHOLD = 0.35f;
 constexpr link_addr_t ALIAS_NONE      = 0x00;
 constexpr link_addr_t ALIAS_BROADCAST = 0xFF;
 
+// A new neighbour's report goes ahead of the rotation in this many beacons: the second one
+// covers for the first being lost on the air.
+constexpr uint8_t TOLD_ENOUGH = 2;
+
 struct Neighbor {
     node_id_t id        = {};
     float     q_rx      = -1.0f;  // <0 = unknown
@@ -39,6 +43,9 @@ struct Neighbor {
     link_addr_t their_alias = ALIAS_NONE;
     uint32_t  last_heard_ms = 0;
     uint16_t  caps      = 0;      // capability bits from this neighbour's last announce (Task 2)
+    uint8_t   told      = 0;      // beacons of ours that reported it since we met or it restarted (stops at TOLD_ENOUGH)
+    uint16_t  up_s      = 0;      // uptime in its last beacon (16 bits, wraps after 18 h) ...
+    bool      has_up    = false;  // ... if that beacon carried one
     bool      used      = false;
 
     bool asymmetric() const {
@@ -104,6 +111,19 @@ public:
     uint8_t prune(uint32_t now_ms, uint32_t timeout_ms, node_id_t* removed, uint8_t cap);
 
     uint8_t count() const;
+    // Neighbours no beacon of ours has reported yet: they have no alias to address us by.
+    uint8_t untold() const { return told_below(1); }
+    // Neighbours reported in fewer than `times` beacons.
+    uint8_t told_below(uint8_t times) const;
+    void set_told(node_id_t id) { Neighbor* n = find(id); if (n && n->told < TOLD_ENOUGH) n->told++; }
+
+    // `id` sends a beacon stating it has been up for `up_s`. Does that fit its previous
+    // beacon, or has it restarted in between? A restart empties its tables, so the alias it
+    // gave us is void and it has to be told ours again; both are reset here.
+    bool restarted(node_id_t id, uint16_t up_s, uint32_t now_ms);
+    void set_uptime(node_id_t id, uint16_t up_s) {
+        Neighbor* n = find(id); if (n) { n->up_s = up_s; n->has_up = true; }
+    }
     const Neighbor* at(uint8_t i) const { return &slots_[i]; }  // iterate 0..MAX_NEIGHBORS, check .used
 
 private:

@@ -254,6 +254,8 @@ void test_announce_rotates_reports() {
     Announce empty; empty.n_reports = 0; empty.n_routes = 0; empty.caps = 0;
     for (uint8_t i = 0; i < 6; i++) R.on_beacon(nid_from_u32(0x200 + i), 1.0f, empty, 1000);
 
+    Announce told; R.build_announce(told);
+    for (uint8_t i = 0; i < TOLD_ENOUGH; i++) R.announced(told, told.n_reports);
     bool seen[6] = {};
     for (uint16_t rot = 0; rot < 3; rot++) {
         Announce a; R.build_announce(a, rot, 2, 2);
@@ -267,13 +269,63 @@ void test_announce_rotates_reports() {
     TEST_ASSERT_EQUAL_UINT8(6, all.n_reports);
 
     // A neighbour just met goes first whatever the rotation, and is not listed twice.
-    const node_id_t pref = nid_from_u32(0x205);
+    const node_id_t met = nid_from_u32(0x300);
+    TEST_ASSERT_TRUE(R.on_beacon(met, 1.0f, empty, 2000));
     for (uint16_t rot = 0; rot < 3; rot++) {
-        Announce a; R.build_announce(a, rot, 2, 2, &pref);
+        Announce a; R.build_announce(a, rot, 2, 2);
         TEST_ASSERT_EQUAL_UINT8(2, a.n_reports);
-        TEST_ASSERT_TRUE(a.reports[0].id == pref);
-        TEST_ASSERT_FALSE(a.reports[1].id == pref);
+        TEST_ASSERT_TRUE(a.reports[0].id == met);
+        TEST_ASSERT_FALSE(a.reports[1].id == met);
     }
+}
+
+// After our own restart every neighbour waits for its first report: the first beacon gives
+// them all the room there is, and the routes get theirs back once everybody has been told.
+void test_first_beacon_reports_everybody() {
+    const uint16_t ROOM = 111;                           // a signed beacon: 6 reports, or 2 + 2 routes
+    Router R(NA);
+    Announce empty; empty.n_reports = 0; empty.n_routes = 0; empty.caps = 0;
+    TEST_ASSERT_EQUAL_UINT8(2, R.reports_for(ROOM));
+    for (uint8_t i = 0; i < 8; i++) R.on_beacon(nid_from_u32(0x200 + i), 1.0f, empty, 1000);
+    TEST_ASSERT_EQUAL_UINT8(8, R.neighbors().untold());
+
+    bool seen[8] = {};
+    // 6 of 8; the other 2 and 4 for the second time; the last 4 for the second time; as usual
+    const uint8_t want[4] = {6, 6, 4, 2}, left[4] = {2, 0, 0, 0};
+    for (uint16_t rot = 0; rot < 4; rot++) {
+        Announce a; R.build_announce(a, rot, R.reports_for(ROOM), 2);
+        TEST_ASSERT_EQUAL_UINT8(want[rot], a.n_reports);
+        if (rot < 2) for (uint8_t s = 0; s < a.n_reports; s++)
+            for (uint8_t i = 0; i < 8; i++) if (a.reports[s].id == nid_from_u32(0x200 + i)) seen[i] = true;
+        R.announced(a, a.n_reports);
+        TEST_ASSERT_EQUAL_UINT8(left[rot], R.neighbors().untold());
+    }
+    for (uint8_t i = 0; i < 8; i++) TEST_ASSERT_TRUE(seen[i]);
+}
+
+// A neighbour's restart shows in the uptime its beacons carry, also when its first beacon
+// was lost, and the 18-hour wrap of that counter is not a restart.
+void test_neighbour_restart_seen_from_uptime() {
+    Router R(NA);
+    Announce a; a.origin = NB; a.n_routes = 0; a.caps = 0;
+    a.n_reports = 1; a.reports[0].id = NA; a.reports[0].q = 1.0f; a.reports[0].alias = 7;
+    Announce empty; empty.origin = NB; empty.n_reports = 0; empty.n_routes = 0; empty.caps = 0;
+    Announce out;
+
+    TEST_ASSERT_TRUE(R.on_beacon(NB, 1.0f, a, 1000, 65500));             // met
+    R.build_announce(out); R.announced(out, out.n_reports);
+    TEST_ASSERT_FALSE(R.on_beacon(NB, 1.0f, empty, 41000, 4));           // 40 s on: wrapped
+    TEST_ASSERT_EQUAL_UINT8(7, R.link_addr_for(NB));
+    TEST_ASSERT_FALSE(R.on_beacon(NB, 1.0f, empty, 81000, 40));          // sent 4 s late
+    TEST_ASSERT_EQUAL_UINT8(0, R.neighbors().untold());
+
+    TEST_ASSERT_TRUE(R.on_beacon(NB, 1.0f, empty, 141000, 30));          // up 30 s, not 100
+    TEST_ASSERT_EQUAL_UINT8(ALIAS_NONE, R.link_addr_for(NB));            // its old alias is void
+    TEST_ASSERT_EQUAL_UINT8(1, R.neighbors().untold());
+    TEST_ASSERT_FALSE(R.on_beacon(NB, 1.0f, a, 151000, 40));             // noticed once only
+    TEST_ASSERT_EQUAL_UINT8(7, R.link_addr_for(NB));
+    TEST_ASSERT_TRUE(R.on_beacon(NB, 1.0f, a, 171000, 5));               // its report is kept
+    TEST_ASSERT_EQUAL_UINT8(7, R.link_addr_for(NB));
 }
 
 // The beacon itself is the route to its sender: no self-route needs to be in the announce.
@@ -299,6 +351,8 @@ int main(int, char**) {
     RUN_TEST(test_legacy_neighbor_supports_nothing);
     RUN_TEST(test_announce_rotates_routes);
     RUN_TEST(test_announce_rotates_reports);
+    RUN_TEST(test_first_beacon_reports_everybody);
+    RUN_TEST(test_neighbour_restart_seen_from_uptime);
     RUN_TEST(test_beacon_gives_direct_route);
     return UNITY_END();
 }

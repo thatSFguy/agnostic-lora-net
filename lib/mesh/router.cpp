@@ -1,5 +1,6 @@
 #include "router.h"
 #include "capabilities.h"   // NODE_CAPS
+#include "announce_codec.h" // entry sizes
 
 namespace mesh {
 
@@ -34,13 +35,17 @@ bool Router::is_blocked(node_id_t id) const {
     return false;
 }
 
-void Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, uint32_t now_ms) {
-    if (from == my_id_) return;       // never route off our own echo
-    if (is_blocked(from)) return;     // administratively blocked link — treat as down
+bool Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, uint32_t now_ms,
+                       int32_t uptime_s) {
+    if (from == my_id_) return false;       // never route off our own echo
+    if (is_blocked(from)) return false;     // administratively blocked link — treat as down
 
     // 1) Learn the link. q_rx from the frame we just received; q_tx from the
     //    sender's report of how well it hears us.
-    neighbors_.heard(from, instant_q_rx, now_ms);
+    bool waiting = neighbors_.find(from) == nullptr;
+    if (uptime_s >= 0 && neighbors_.restarted(from, (uint16_t)uptime_s, now_ms)) waiting = true;
+    if (!neighbors_.heard(from, instant_q_rx, now_ms)) waiting = false;   // table full
+    if (uptime_s >= 0) neighbors_.set_uptime(from, (uint16_t)uptime_s);
     neighbors_.set_caps(from, a.caps);   // learn the sender's advertised capabilities (Task 2)
     for (uint8_t i = 0; i < a.n_reports; i++) {
         if (a.reports[i].id == my_id_) {
@@ -69,10 +74,20 @@ void Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, ui
         uint8_t cand_hops = (uint8_t)(adv.hops + 1);
         routes_.offer(adv.dst, from, cand_cost, cand_hops, now_ms);
     }
+    return waiting;
+}
+
+uint8_t Router::reports_for(uint16_t room) const {
+    const uint16_t two_routes = 2 * ANNOUNCE_ROUTE_BYTES;
+    uint16_t n = room > two_routes ? (uint16_t)((room - two_routes) / ANNOUNCE_REPORT_BYTES) : 0;
+    if (n < 1) n = 1;
+    const uint16_t most = room / ANNOUNCE_REPORT_BYTES, wait = neighbors_.told_below(TOLD_ENOUGH);
+    if (wait > n) n = wait < most ? wait : most;
+    return (uint8_t)(n > MAX_NEIGHBORS ? MAX_NEIGHBORS : n);
 }
 
 void Router::build_announce(Announce& out, uint16_t rotate, uint8_t max_reports,
-                            uint8_t routes_fit, const node_id_t* prefer) const {
+                            uint8_t routes_fit) const {
     out.origin    = my_id_;
     out.n_reports = 0;
     out.n_routes  = 0;
@@ -93,11 +108,18 @@ void Router::build_announce(Announce& out, uint16_t rotate, uint8_t max_reports,
     }
     if (max_reports > MAX_NEIGHBORS) max_reports = MAX_NEIGHBORS;
     uint8_t skip = (n_nb > max_reports) ? (uint8_t)(((uint32_t)rotate * max_reports) % n_nb) : 0;
-    const Neighbor* first = prefer ? neighbors_.find(*prefer) : nullptr;
-    if (first && first->q_rx >= 0.0f && max_reports > 0) {
-        out.reports[0].id = first->id; out.reports[0].q = first->q_rx; out.reports[0].alias = first->my_alias;
-        out.n_reports = 1;
-    } else first = nullptr;
+    auto report = [&out](const Neighbor* n) {
+        out.reports[out.n_reports].id    = n->id;
+        out.reports[out.n_reports].q     = n->q_rx;
+        out.reports[out.n_reports].alias = n->my_alias;       // the alias to use for me
+        out.n_reports++;
+    };
+    for (uint8_t told = 0; told < TOLD_ENOUGH; told++) {
+        for (uint8_t i = 0; i < MAX_NEIGHBORS && out.n_reports < max_reports; i++) {
+            const Neighbor* n = neighbors_.at(i);
+            if (n->used && n->q_rx >= 0.0f && n->told == told) report(n);
+        }
+    }
     for (uint8_t pass = 0; pass < 2; pass++) {          // from `skip` to the end, then the start
         uint8_t k = 0;
         for (uint8_t i = 0; i < MAX_NEIGHBORS && out.n_reports < max_reports; i++) {
@@ -105,11 +127,7 @@ void Router::build_announce(Announce& out, uint16_t rotate, uint8_t max_reports,
             if (!n->used || n->q_rx < 0.0f) continue;
             bool take = (pass == 0) ? (k >= skip) : (k < skip);
             k++;
-            if (!take || n == first) continue;
-            out.reports[out.n_reports].id    = n->id;
-            out.reports[out.n_reports].q     = n->q_rx;
-            out.reports[out.n_reports].alias = n->my_alias;   // tell them the alias to use for me
-            out.n_reports++;
+            if (take && n->told >= TOLD_ENOUGH) report(n);
         }
     }
 

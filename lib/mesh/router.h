@@ -54,7 +54,10 @@ public:
 
     // Process a received beacon: update the sender's link quality (both
     // directions), then relax routes from its advertised table.
-    void on_beacon(node_id_t from, float instant_q_rx, const Announce& a, uint32_t now_ms);
+    // `uptime_s` is the uptime stated in the beacon (-1 = none). True if the sender is new
+    // to us or has restarted since its last beacon: it is waiting for our report.
+    bool on_beacon(node_id_t from, float instant_q_rx, const Announce& a, uint32_t now_ms,
+                   int32_t uptime_s = -1);
 
     // Produce this node's outgoing announce.
     // A beacon has room for only a few reports and routes, so both lists rotate. `rotate`
@@ -62,16 +65,21 @@ public:
     // routes start `rotate * routes_fit` places into the table (`routes_fit` = how many
     // the caller's frame has room for; 0 = no rotation). The defaults give everything in
     // table order, for callers with no size limit.
-    // `prefer`, if it names a neighbour, gets the first report slot whatever the rotation:
-    // a neighbour just met needs its report (the alias to address us by) without waiting
-    // its turn.
+    // Neighbours not yet told (see announced()) come first whatever the rotation:
+    // until it has its report, a neighbour has no alias to address us by and drops what we
+    // address to it.
     void build_announce(Announce& out, uint16_t rotate = 0, uint8_t max_reports = MAX_NEIGHBORS,
-                        uint8_t routes_fit = 0, const node_id_t* prefer = nullptr) const;
+                        uint8_t routes_fit = 0) const;
 
-    // A neighbour has restarted: the alias it gave us died with its tables. Forget it, so
-    // frames to it fall back to link broadcast until its next report, instead of going
-    // out under an alias it no longer recognises.
-    void neighbor_restarted(node_id_t id) { neighbors_.set_their_alias(id, ALIAS_NONE); }
+    // How many reports to put in a beacon with `room` bytes for reports and routes. Normally
+    // two routes keep their space; while neighbours wait for their first report (after our
+    // own restart, all of them do) reports may take all of it.
+    uint8_t reports_for(uint16_t room) const;
+
+    // The first `n` reports of `a` went out in a beacon: those neighbours have been told once more.
+    void announced(const Announce& a, uint8_t n) {
+        for (uint8_t i = 0; i < n && i < a.n_reports; i++) neighbors_.set_told(a.reports[i].id);
+    }
 
     // Age out dead neighbours and the routes that depended on them.
     void tick(uint32_t now_ms,

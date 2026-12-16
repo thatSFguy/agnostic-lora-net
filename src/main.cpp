@@ -1102,17 +1102,15 @@ static node_id_t node_key_init() {
 static mesh::NodeTable id_table;
 
 static uint32_t last_beacon_ms = 0;
-static node_id_t beacon_prefer = {};    // a neighbour just met: its report goes in the next beacon
 static uint32_t schedule_next_beacon() {
     return millis() + beacon_period_ms() + (uint32_t)random(0, beacon_jitter_ms());
 }
-// Meeting a new neighbour brings our next beacon forward. Two nodes need a beacon each way
-// before either can address the other (link aliases, and the report that gives a link its
+// Meeting a new neighbour, or one that restarted, brings our next beacon forward. Two
+// nodes need a beacon each way before either can address the other (link aliases, and the report that gives a link its
 // cost); on the plain schedule that took one to two periods, 40 to 90 s at 62.5 kHz/SF7.
 // The early beacon goes 1-4 s from now, never within a quarter period of our previous
 // one, so a node that keeps appearing and vanishing cannot make us talk more than that.
-static void beacon_soon(node_id_t who) {
-    beacon_prefer = who;
+static void beacon_soon() {
     uint32_t at = millis() + 1000 + (uint32_t)random(0, 3000);
     uint32_t floor_ms = last_beacon_ms + beacon_period_ms() / 4;
     if (last_beacon_ms && (int32_t)(at - floor_ms) < 0) at = floor_ms + (uint32_t)random(0, 1000);
@@ -1389,24 +1387,19 @@ static void send_beacon() {
     // Piggyback this node's announce so distance-vector + reverse-link quality
     // propagate.
     uint16_t ann_len = 0;
+    mesh::Announce ann;
     // Reserve room for the identity tail when we can sign, so the announce never
     // crowds it out (graceful: fewer routes per beacon, never an overflow).
     const uint16_t ann_cap = (uint16_t)(sizeof(frame) - base
                                         - (node_have_key ? mesh::ANNOUNCE_SIG_TAIL : 0));
     if (router) {
-        mesh::Announce ann;
-        // Split the room between reports and routes: always space for two routes, the
-        // rest for reports (at least one). Both lists rotate from beacon to beacon.
+        // Split the room between reports and routes (Router::reports_for). Both lists
+        // rotate from beacon to beacon.
         const uint16_t room = (uint16_t)(ann_cap - mesh::ANNOUNCE_HDR_BYTES - mesh::ANNOUNCE_CAPS_BYTES);
-        uint16_t mr = room > 2 * mesh::ANNOUNCE_ROUTE_BYTES
-                    ? (uint16_t)((room - 2 * mesh::ANNOUNCE_ROUTE_BYTES) / mesh::ANNOUNCE_REPORT_BYTES) : 0;
-        if (mr < 1) mr = 1;
-        if (mr > mesh::MAX_NEIGHBORS) mr = mesh::MAX_NEIGHBORS;
+        const uint16_t mr = router->reports_for(room);
         uint16_t nb = router->neighbors().count(); if (nb > mr) nb = mr;
         uint8_t  rf = (uint8_t)((room - nb * mesh::ANNOUNCE_REPORT_BYTES) / mesh::ANNOUNCE_ROUTE_BYTES);
-        router->build_announce(ann, beacon_seq, (uint8_t)mr, rf,
-                               beacon_prefer.is_zero() ? nullptr : &beacon_prefer);
-        beacon_prefer = node_id_t{};
+        router->build_announce(ann, beacon_seq, (uint8_t)mr, rf);
         ann_len = mesh::announce_serialize(ann, frame + base, ann_cap);
     }
     uint16_t frame_len = base + ann_len;
@@ -1426,6 +1419,7 @@ static void send_beacon() {
         }
         beacon_seq++;
         last_beacon_ms = millis() | 1;
+        if (router) router->announced(ann, ann.n_reports);
     } else {
         Serial.println("[TX] queue full, beacon dropped");
     }
@@ -2262,14 +2256,9 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
             // `ann` empty if the bytes are malformed.
             ann_ok = mesh::announce_deserialize(buf + base, (uint16_t)(len - base), ann);
         }
-        bool met = router->neighbors().find(net.src) == nullptr;
-        // A beacon sent within 20 s of boot is the sender's hello after a restart. We may
-        // still list it as a neighbour, with an alias from before it restarted.
-        BeaconPayload bp; memcpy(&bp, buf + HEADER_BYTES, sizeof(bp));
-        bool hello = !met && bp.uptime_s < 20;
-        if (hello) router->neighbor_restarted(net.src);
-        router->on_beacon(net.src, q, ann, millis());
-        if ((met || hello) && router->neighbors().find(net.src) != nullptr) beacon_soon(net.src);
+        int32_t up = -1;
+        if (len >= base) { BeaconPayload bp; memcpy(&bp, buf + HEADER_BYTES, sizeof(bp)); up = bp.uptime_s; }
+        if (router->on_beacon(net.src, q, ann, millis(), up)) beacon_soon();
 
         // Verify the sender's self-certifying identity ONCE (verify-once): the announce
         // body is followed by [pubkey][sig]. Confirm id == blake2b(pubkey) and the sig,
@@ -4401,6 +4390,8 @@ static void agn_loop_once() {
         } else {
             send_beacon();
             next_beacon_ms = schedule_next_beacon();
+            // More neighbours waiting for their first report than one beacon holds.
+            if (router && router->neighbors().untold()) beacon_soon();
         }
     }
 

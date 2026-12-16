@@ -297,6 +297,14 @@ one it already lists) answers within a few seconds, at most once per quarter per
 the new neighbour's report goes first in that beacon. A rebooted bench node had both
 neighbours and all routes 20 s after boot.
 
+With five or six neighbours that was not enough: two reports fit beside two routes, so the
+last neighbours waited three beacons (114 and 152 s measured with five) and dropped what
+the node addressed to them until then. Neighbours still waiting for their first report
+now get all the room a beacon has, six reports, ahead of the routes; a second beacon
+repeats it in case the first was lost. On the bench every neighbour the node had heard by
+then was told 16 s after the restart. A neighbour's restart is now read from the uptime in
+its beacons, so it is noticed also when its hello was lost.
+
 Per fragment through one relay the cost is now about 2.2 s, close to the stop-and-wait
 floor of two frames and two ACKs. The bench cannot show the hidden-node case, where the
 two ends cannot hear each other at all: there the overheard-frame rules do not apply
