@@ -150,6 +150,7 @@
 #  define AGN_USB_UART                  // no native USB: a closed port cannot be noticed
 #  define AGN_SCREEN_SDA 21
 #  define AGN_SCREEN_SCL 22
+#  define AGN_SCREEN_BUTTON 12           // lights the screen. A start-up pin: do not hold it while powering on
 #endif
 
 // ---------------------------------------------------------------------------

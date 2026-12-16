@@ -4276,10 +4276,14 @@ static void lowbatt_cutoff() {
 }
 
 #ifdef AGN_SCREEN_SDA
-// Once a second; off while the node is set to sleep (a repeater nobody looks at).
+// Once a second while lit: a minute after a start (not on a node set to sleep) or a button press.
 static void screen_tick() {
     static uint32_t next_ms = 3000;                  // the start-up message stays a moment
-    screen.on(!pwr_sleep);
+    static mesh::ScreenTimer timer; static uint32_t btn_ms = 0; static bool btn = false;
+    if (millis() - btn_ms >= 20) { btn_ms = millis(); btn = screen_button(); }
+    const bool was = screen.is_on();
+    screen.on(timer.tick(btn, !pwr_sleep, millis()));
+    if (!was && screen.is_on()) next_ms = millis();  // lit again: show the state of now
     screen.tick();
     if (!screen.is_on() || (int32_t)(millis() - next_ms) < 0) return;
     next_ms = millis() + 1000;

@@ -13,6 +13,19 @@
 #define AGN_WIRE_H <Wire.h>
 #include AGN_WIRE_H
 #include "status_lines.h"
+#include "screen_timer.h"
+
+// Whether the button connects its pin to ground or to the supply does not matter: at rest the pin
+// follows the chip's own pull resistor, pressed it does not.
+inline bool screen_button() {
+#if defined(AGN_SCREEN_BUTTON)
+    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLUP);   delayMicroseconds(20); const int up   = digitalRead(AGN_SCREEN_BUTTON);
+    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLDOWN); delayMicroseconds(20); const int down = digitalRead(AGN_SCREEN_BUTTON);
+    return up == down;
+#else
+    return false;
+#endif
+}
 
 class Screen {
 public:

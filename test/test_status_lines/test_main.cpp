@@ -1,6 +1,7 @@
 // Host unit tests for the screen text (lib/mesh/status_lines.h).   pio test -e native
 #include <unity.h>
 #include "status_lines.h"
+#include "screen_timer.h"
 using namespace mesh;
 void setUp() {}
 void tearDown() {}
@@ -36,4 +37,12 @@ void test_the_longest_values_fit() {
     TEST_ASSERT_EQUAL_STRING("Bat 4.20V 100% 99d23h", l.line[4]);
     s.sent = s.heard = 99999; l.format(s); TEST_ASSERT_EQUAL_STRING("Tx 99999  Rx 99999", l.line[2]);
 }
-int main() { UNITY_BEGIN(); RUN_TEST(test_usual); RUN_TEST(test_pin_only_while_someone_could_pair); RUN_TEST(test_alone_and_unknown_battery); RUN_TEST(test_the_longest_values_fit); return UNITY_END(); }
+void test_screen_goes_off_after_a_minute_and_the_button_lights_it() {
+    ScreenTimer s; uint32_t t = 0xFFFFF000u;                               // across the millis() wrap
+    TEST_ASSERT_TRUE(s.tick(false, true, t)); TEST_ASSERT_TRUE(s.tick(false, true, t += 59999));
+    TEST_ASSERT_FALSE(s.tick(false, true, t += 1)); TEST_ASSERT_FALSE(s.tick(false, true, t += 3000000000u));
+    TEST_ASSERT_TRUE(s.tick(true, true, t)); TEST_ASSERT_TRUE(s.tick(true, true, t += 30000));   // pressed again: a full minute more
+    TEST_ASSERT_TRUE(s.tick(false, true, t += 59999)); TEST_ASSERT_FALSE(s.tick(false, true, t += 1));
+    ScreenTimer r; TEST_ASSERT_FALSE(r.tick(false, false, 5)); TEST_ASSERT_TRUE(r.tick(true, false, 10));   // a sleeping repeater
+}
+int main() { UNITY_BEGIN(); RUN_TEST(test_usual); RUN_TEST(test_pin_only_while_someone_could_pair); RUN_TEST(test_alone_and_unknown_battery); RUN_TEST(test_the_longest_values_fit); RUN_TEST(test_screen_goes_off_after_a_minute_and_the_button_lights_it); return UNITY_END(); }

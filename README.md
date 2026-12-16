@@ -273,7 +273,8 @@ The **LilyGo T-LoRa V2.1-1.6** is the weakest board here and an exception to the
 radio runs on a plain crystal that can be 10 to 20 ppm off, so the node measures the offset on the
 frames it hears, corrects its carrier and remembers the value (`trim=` in `info`). The
 screen shows the node's name, how many nodes it reaches, signal, traffic, the Bluetooth PIN
-while a phone can pair, battery and uptime. It is off while the node is set to sleep.
+while a phone can pair, battery and uptime. It goes off after a
+minute; the button on GPIO 12 lights it again. On a node set to sleep it only comes on by the button.
 
 **Flashing and bring-up: [`docs/hardware-bringup.md`](docs/hardware-bringup.md).**
 
