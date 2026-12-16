@@ -30,8 +30,6 @@ func (c cmdReq) setValue() (uint8, [sign.SetValBytes]byte, error) {
 			return 0, zero, wrap(err, "beacon seconds must be 0 (auto) or 5..600")
 		}
 		return sign.SetBeacon, v, nil
-	case "mobile":
-		return sign.SetMobile, sign.SetBoolValue(c.On), nil
 	case "sleep":
 		return sign.SetSleep, sign.SetBoolValue(c.On), nil
 	case "lowbatt":
@@ -56,5 +54,5 @@ func (c cmdReq) setValue() (uint8, [sign.SetValBytes]byte, error) {
 		}
 		return sign.SetCtrlKey, v, nil
 	}
-	return 0, zero, fmt.Errorf("unknown setting %q (reboot|name|beacon|mobile|sleep|lowbatt|ctrlkey)", c.Setting)
+	return 0, zero, fmt.Errorf("unknown setting %q (reboot|name|beacon|sleep|lowbatt|ctrlkey)", c.Setting)
 }

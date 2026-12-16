@@ -289,7 +289,6 @@ func TestSetAPI(t *testing.T) {
 	ok(pre+`"setting":"reboot"}`, sign.SetReboot, 0, 0)
 	ok(pre+`"setting":"name","name":"Ridge"}`, sign.SetName, 'R', 'i')
 	ok(pre+`"setting":"beacon","seconds":300}`, sign.SetBeacon, 0x2C, 0x01)
-	ok(pre+`"setting":"mobile","on":true}`, sign.SetMobile, 1, 0)
 	ok(pre+`"setting":"sleep","on":false}`, sign.SetSleep, 0, 0)
 	ok(pre+`"setting":"lowbatt","cut_mv":3300,"resume_mv":3700}`, sign.SetLowBatt, 0xE4, 0x0C)
 	if c := last(); c.Val[2] != 0x74 || c.Val[3] != 0x0E {

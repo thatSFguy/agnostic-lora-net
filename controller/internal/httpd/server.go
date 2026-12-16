@@ -270,8 +270,8 @@ type cmdReq struct {
 	Preamble int    `json:"preamble"`
 	Line     string `json:"line"`  // raw console line
 	Force    bool   `json:"force"` // gwretune: proceed even though some nodes haven't ACKed
-	// set: which setting (reboot|name|beacon|mobile|sleep|lowbatt|ctrlkey) and its argument
-	// (name -> Name, beacon -> Seconds, mobile/sleep -> On, lowbatt -> CutMV/ResumeMV,
+	// set: which setting (reboot|name|beacon|sleep|lowbatt|ctrlkey) and its argument
+	// (name -> Name, beacon -> Seconds, sleep -> On, lowbatt -> CutMV/ResumeMV,
 	// ctrlkey -> NewKey + ConfirmRekey).
 	Setting      string `json:"setting"`
 	Name         string `json:"name"`

@@ -39,7 +39,7 @@ enum CtrlSetKey : uint8_t {
     CTRL_SET_REBOOT  = 1,   // value ignored: reboot after the ACK has gone out
     CTRL_SET_NAME    = 2,   // UTF-8 name, NUL-padded (all zero = clear)
     CTRL_SET_BEACON  = 3,   // u16 seconds, 5..600; 0 = automatic
-    CTRL_SET_MOBILE  = 4,   // u8 0/1
+    // 4 was a "mobile" flag: retired, refused like any unknown key. Do not reuse.
     CTRL_SET_SLEEP   = 5,   // u8 0/1: MCU sleeps between radio events
     CTRL_SET_LOWBATT = 6,   // u16 cut-off mV | u16 resume mV; cut-off 0 = disabled
     CTRL_SET_CTRLKEY = 7,   // 32-byte Ed25519 public key that replaces the controller key

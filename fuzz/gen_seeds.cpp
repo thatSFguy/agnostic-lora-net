@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
     dump("telemetry", "query", buf, n);
     TelemNbr nbrs[2] = {{nid_from_u32(0xAAAAAAAAu), 90, 85, 7, -88},
                         {nid_from_u32(0xBBBBBBBBu), 40, 55, -3, -110}};
-    n = telem_build_reply(3650, 76, 1234, 14, 11, TELEM_FLAG_MOBILE,
+    n = telem_build_reply(3650, 76, 1234, 14, 11, TELEM_FLAG_COMPANION,
                           "0.15.0", "bench-node", nbrs, 2, buf, sizeof(buf));
     dump("telemetry", "reply", buf, n);
 

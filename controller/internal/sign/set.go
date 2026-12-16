@@ -34,7 +34,7 @@ func SetBeaconValue(seconds int) ([SetValBytes]byte, error) {
 	return v, nil
 }
 
-// SetBoolValue encodes a 0/1 flag (MOBILE, SLEEP).
+// SetBoolValue encodes a 0/1 flag (SLEEP).
 func SetBoolValue(on bool) [SetValBytes]byte {
 	var v [SetValBytes]byte
 	if on {

@@ -58,7 +58,6 @@ type pollCfg struct {
 	base      time.Duration // interval right after a change (and the natural cadence)
 	max       time.Duration // ceiling a stable fixed node backs off to
 	factor    float64       // interval multiplier per unchanged poll
-	mobileMax time.Duration // a mobile node never backs off past this (it moves)
 	busyQuiet time.Duration // suppress telemetry until messaging is this quiet
 	hold      func() bool   // optional: true while remote radio queries must stay off the air (firmware transfer)
 }
@@ -66,7 +65,7 @@ type pollCfg struct {
 func defaultPollCfg() pollCfg {
 	return pollCfg{
 		base: 15 * time.Second, max: 5 * time.Minute, factor: 1.6,
-		mobileMax: 30 * time.Second, busyQuiet: 8 * time.Second,
+		busyQuiet: 8 * time.Second,
 	}
 }
 
@@ -120,27 +119,15 @@ func nodeSig(s topo.Snapshot, id string) string {
 		links = append(links, fmt.Sprintf("%s:%d", sh8(l.To), b))
 	}
 	sort.Strings(links)
-	return fmt.Sprintf("p%d m%t|%v", n.Power, n.Mobile, links)
-}
-
-func nodeMobile(s topo.Snapshot, id string) bool {
-	for i := range s.Nodes {
-		if s.Nodes[i].ID == id {
-			return s.Nodes[i].Mobile
-		}
-	}
-	return false
+	return fmt.Sprintf("p%d|%v", n.Power, links)
 }
 
 // nextInterval is the pure backoff rule: base on the first poll or any change, else grow by
-// factor up to max; a mobile node is always capped at mobileMax.
-func nextInterval(cur time.Duration, firstPoll, changed, mobile bool, cfg pollCfg) time.Duration {
+// factor up to max.
+func nextInterval(cur time.Duration, firstPoll, changed bool, cfg pollCfg) time.Duration {
 	iv := cfg.base
 	if !firstPoll && !changed {
 		iv = minDur(time.Duration(float64(cur)*cfg.factor), cfg.max)
-	}
-	if mobile {
-		iv = minDur(iv, cfg.mobileMax)
 	}
 	return iv
 }
@@ -219,7 +206,7 @@ func pollLoop(ctx context.Context, src ingest.Source, graph *topo.Graph, act *ac
 			}
 			st := state[pick]
 			cur := nodeSig(snap, pick)
-			st.interval = nextInterval(st.interval, !st.started, st.started && cur != st.sig, nodeMobile(snap, pick), cfg)
+			st.interval = nextInterval(st.interval, !st.started, st.started && cur != st.sig, cfg)
 			st.sig = cur
 			st.started = true
 			st.next = now.Add(st.interval)

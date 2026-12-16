@@ -34,10 +34,10 @@ const (
 	CmdSet     = 7 // CTRL_SET — key(1) + 32-byte value: one persisted node setting
 
 	// CTRL_SET keys (value is always SetValBytes, zero-padded, integers little-endian).
-	SetReboot  = 1 // value ignored
-	SetName    = 2 // UTF-8, <= SetNameMax bytes, NUL-padded; all zero clears
-	SetBeacon  = 3 // u16 seconds: 0 = automatic, else 5..600
-	SetMobile  = 4 // u8 0/1
+	SetReboot = 1 // value ignored
+	SetName   = 2 // UTF-8, <= SetNameMax bytes, NUL-padded; all zero clears
+	SetBeacon = 3 // u16 seconds: 0 = automatic, else 5..600
+	// 4 was a "mobile" flag: retired, refused by the firmware
 	SetSleep   = 5 // u8 0/1
 	SetLowBatt = 6 // u16 cut-off mV | u16 resume mV
 	SetCtrlKey = 7 // 32-byte Ed25519 pubkey replacing the controller key (DANGEROUS)

@@ -17,7 +17,7 @@ export class Mesh {
   constructor(out) {
     this.out = out;                 // (text) => bytes from the node to the page
     this.kiss = this.kissSaved = true;   // RNode mode: console text is ignored until KISS command 0xFF
-    this.sleep = this.mobile = false; this.ble = false; this.hasBle = true;   // ESP32-S3 boards have no `ble` commands
+    this.sleep = false; this.ble = false; this.hasBle = true;   // ESP32-S3 boards have no `ble` commands
     this.silent = false;            // an open port with nothing answering
     this.name = 'Bench Node'; this.buf = Buffer.alloc(0); this.lines = [];
     const node = o => ({ name: '', key: null, counter: 0, applied: [], rejected: 0, dropStatus: 0, dropChunks: new Set(),
@@ -35,7 +35,7 @@ export class Mesh {
   command(l) {
     this.lines.push(l);
     const [c, a, b, d] = l.split(' '), n = this.nodes[a];
-    if (c === 'info') this.say('fw 0.18.0-60-gtest  built today', `node ${GW}  neighbors=1 routes=3 blocked=0  mobile=off  name=${this.name}`,
+    if (c === 'info') this.say('fw 0.18.0-60-gtest  built today', `node ${GW}  neighbors=1 routes=3 blocked=0  role=companion  name=${this.name}`,
       `  nbr ${SOLAR}  q_rx=100 q_tx=100 (x100)  myAlias=245 theirAlias=220 rssi=-71 snr=12`,
       `  route dst=${GW} via=${GW} cost=0 hops=0`, `  route dst=${SOLAR} via=${SOLAR} cost=16 hops=1`, `  route dst=${FAR} via=${SOLAR} cost=32 hops=2`);
     else if (c === 'name') { if (a === 'clear') { this.name = ''; this.say('name cleared — advertising ALN-<id>'); }
@@ -43,7 +43,6 @@ export class Mesh {
     else if (c === 'rf') this.say('[rf] freq_hz=906625024 bw_hz=62500 sf=7 cr=5 power_dbm=22 sync=0x4D preamble=16 (active)');
     else if (/^ble/.test(c) && !this.hasBle) this.say('unknown cmd: ' + c);
     else if (c === 'ble') { if (a) this.ble = a === 'on'; this.say(`BLE name=ALN-${this.name} id=${GW} advertising=${+this.ble} connected=0 PIN=374097`); }
-    else if (c === 'mobile') { if (a) this.mobile = a === 'on'; this.say(this.mobile ? 'mobile on (reported in telemetry)' : 'mobile off'); }
     else if (c === 'sleep') { if (a) this.sleep = a === 'on'; this.say(this.sleep ? 'sleep on (MCU sleeps between radio events)' : 'sleep off'); }
     else if (c === 'lowbatt') this.say(a && a !== 'off' && (+a < 2800 || +a > 4000) ? 'usage: lowbatt <2800..4000 mV> [<resume mV>] | lowbatt off' : 'lowbatt off  (battery now 0 mV)');
     else if (c === 'kiss') { if (a === 'auto') { this.kiss = this.kissSaved = true;      // from here on USB text is ignored
@@ -54,7 +53,7 @@ export class Mesh {
     else if (c === 'nbrdump') this.say(`[nbrs] ${SOLAR} age=6s rssi=-71 snr=11 batt=90%`, `  nbr ${GW} q_rx=100 alias=13`);
     else if (c === 'status') { this.say('status query sent'); if (!n) return; if (n.dropStatus > 0) { n.dropStatus--; return; }
       // the nbr line is what the far node hears: it must not be taken for our own measurement
-      this.say(`[status] ${a} fw=0.18.0-56-gabc up=450min sf=7 pwr=22 batt=4061mV/90% mob=0 ble=0 name=${n.name}`, `  nbr ${SOLAR} q_rx=100 q_tx=100 rssi=-13 snr=12`); }
+      this.say(`[status] ${a} fw=0.18.0-56-gabc up=450min sf=7 pwr=22 batt=4061mV/90% role=repeater ble=0 name=${n.name}`, `  nbr ${SOLAR} q_rx=100 q_tx=100 rssi=-13 snr=12`); }
     else if (c === 'ctrlsend') this.signed(Buffer.from(a, 'hex'));
     else if (c === 'fwquery') { if (!n) return; const f = n.fw, total = Math.ceil(f.size / 192), miss = [];
       if (f.state === 1) f.state = 2;                       // erased by the next question

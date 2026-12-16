@@ -61,7 +61,6 @@ Decide what the node is:
 | Reticulum (RNode mode) | **on** | off |
 | Bluetooth | on for a phone, with its pairing PIN | off |
 | Sleep | off | **on** |
-| Mobile flag (shown in the controller) | mobile | fixed |
 | Low-battery cut-off | not needed | set, after calibrating the battery |
 | Controller key | optional | **set it**, or you cannot change the node later without a cable |
 
@@ -339,7 +338,7 @@ A repeater has no host and is meant to be left alone on a mast.
   the resume level it restarts. It needs `batt cal` first, and stays inactive without it.
 - **Watchdog.** A hardware watchdog restarts a node whose main loop hangs for 60 s.
 - **Remote settings.** With a controller key on the node, signed `SET` commands change
-  its name, beacon period, mobile flag, sleep, cut-off and controller key over LoRa, and
+  its name, beacon period, sleep, cut-off and controller key over LoRa, and
   can restart it. See [`docs/remote-config.md`](docs/remote-config.md).
 - **Flash wear.** Settings are written only when they change. The one routine write is
   the replay counter, once for each signed command the node accepts.

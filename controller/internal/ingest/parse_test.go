@@ -39,7 +39,7 @@ func TestParseLine(t *testing.T) {
 		{line: "[status] 1FAE0DBD fw=0.8.2 up=42min sf=9 pwr=14 batt=?", wantOK: true, want: KindStatus,
 			id: "1FAE0DBD", checkN: map[string]int{"sf": 9, "power": 14}},
 		{line: "[status] 1FAE0DBD fw=0.9.0 up=42min sf=9 pwr=14 batt=3850mV/60% mob=0 ble=1", wantOK: true, want: KindStatus,
-			id: "1FAE0DBD", checkN: map[string]int{"sf": 9, "power": 14, "mv": 3850, "pct": 60, "mob": 0, "ble": 1}},
+			id: "1FAE0DBD", checkN: map[string]int{"sf": 9, "power": 14, "mv": 3850, "pct": 60, "ble": 1}},
 		{line: "[TX] beacon seq=5 from 1A2B3C4D  +announce 24B", wantOK: true, want: KindBeaconTX,
 			id: "1A2B3C4D", checkN: map[string]int{"seq": 5, "ann": 24}},
 		{line: "[RX] beacon  src=8EA09546 seq=3 up=120s  rssi=-42.0 snr=9.0", wantOK: true, want: KindBeaconRX,
@@ -108,7 +108,7 @@ func TestParseWideStatus(t *testing.T) {
 	if !ok || e.Kind != KindStatus || e.ID != up(id) {
 		t.Fatalf("wide status: ok=%v kind=%v id=%q", ok, e.Kind, e.ID)
 	}
-	for k, want := range map[string]int{"sf": 9, "power": 14, "mv": 3850, "pct": 60, "mob": 0, "ble": 1} {
+	for k, want := range map[string]int{"sf": 9, "power": 14, "mv": 3850, "pct": 60, "ble": 1} {
 		if got, present := e.Num[k]; !present || got != want {
 			t.Fatalf("wide status Num[%q]=%d present=%v want %d", k, got, present, want)
 		}
@@ -124,5 +124,22 @@ func TestBlockedList(t *testing.T) {
 	}
 	if e.Blocked[0] != "8EA09546" || e.Blocked[2] != "0BADC0DE" {
 		t.Fatalf("blocked ids wrong: %v", e.Blocked)
+	}
+}
+
+// The role comes from role=, or on older firmware from mob= and ble=.
+func TestStatusRole(t *testing.T) {
+	const pre = "[status] 1FAE0DBD fw=0.9.0 up=42min sf=9 pwr=14 batt=?"
+	for tail, want := range map[string]string{
+		" role=companion ble=0 name=A B": "companion", " role=repeater ble=0 name=": "repeater",
+		" mob=0 ble=1 name=x": "companion", " mob=1 ble=0": "companion", " mob=0 ble=0 name=x": "repeater", "": "",
+	} {
+		if e, ok := ParseLine(pre + tail); !ok || e.Kind != KindStatus || e.Str["role"] != want {
+			t.Errorf("%q: ok=%v kind=%v role=%q, want %q", tail, ok, e.Kind, e.Str["role"], want)
+		}
+	}
+	e, _ := ParseLine("node 1FAE0DBD  neighbors=5 routes=6 blocked=0  role=companion  name=Ridge Top")
+	if e.Str["role"] != "companion" || e.Str["name"] != "Ridge Top" {
+		t.Errorf("info line: %+v", e.Str)
 	}
 }

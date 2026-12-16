@@ -163,8 +163,8 @@ func main() {
 		}
 		pcfg.base, pcfg.max, pcfg.busyQuiet = *pollBase, *pollMax, *pollBusy
 		go pollLoop(ctx, src, graph, act, pcfg)
-		fmt.Fprintf(os.Stderr, "telemetry poll: adaptive %s→%s (×%.1f, mobile≤%s), pause while messaging until %s quiet\n",
-			pcfg.base, pcfg.max, pcfg.factor, pcfg.mobileMax, pcfg.busyQuiet)
+		fmt.Fprintf(os.Stderr, "telemetry poll: adaptive %s→%s (×%.1f), pause while messaging until %s quiet\n",
+			pcfg.base, pcfg.max, pcfg.factor, pcfg.busyQuiet)
 	}
 	if serial && ks != nil {
 		go commandREPL(ctx, src, ks, graph)
@@ -288,7 +288,7 @@ func openSource(port, file string, baud int) (ingest.Source, bool, error) {
 // commandREPL reads controller commands from stdin and pushes signed control messages to
 // the tethered node. Acks come back through the normal console stream (KindCtrlAck).
 func commandREPL(ctx context.Context, src ingest.Source, ks *keystore.Store, graph *topo.Graph) {
-	fmt.Fprintln(os.Stderr, "commands: power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | set <id> reboot|name <text>|beacon <s>|mobile <0|1>|sleep <0|1>|lowbatt <cutMV> [resumeMV] | acl list|pending|approve <pub>|revoke <pub> | pub | help")
+	fmt.Fprintln(os.Stderr, "commands: power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | set <id> reboot|name <text>|beacon <s>|sleep <0|1>|lowbatt <cutMV> [resumeMV] | acl list|pending|approve <pub>|revoke <pub> | pub | help")
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
 		if ctx.Err() != nil {
@@ -337,7 +337,7 @@ func handleCommand(line string, src ingest.Source, ks *keystore.Store, graph *to
 	case "pub":
 		fmt.Fprintf(os.Stderr, "  controller pub = %s\n", ks.PubHex())
 	case "help":
-		fmt.Fprintln(os.Stderr, "  power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | set <id> reboot|name <text>|beacon <s>|mobile <0|1>|sleep <0|1>|lowbatt <cutMV> [resumeMV] | acl list|pending|approve <pub>|revoke <pub> | pub")
+		fmt.Fprintln(os.Stderr, "  power <id> <dbm> | confirm <id> <dbm> | block <recip> <victim> [ttlMin] | unblock <recip> <victim> | retune <id> <freqHz> <bwHz> <sf> <cr> <syncHex> <preamble> | set <id> reboot|name <text>|beacon <s>|sleep <0|1>|lowbatt <cutMV> [resumeMV] | acl list|pending|approve <pub>|revoke <pub> | pub")
 	case "acl":
 		handleACL(f, ks, graph, warn)
 	case "retune":
@@ -372,7 +372,7 @@ func handleCommand(line string, src ingest.Source, ks *keystore.Store, graph *to
 		// set <id> <setting> [arg...] — signed CTRL_SET. Key rotation is deliberately not
 		// offered here (use the HTTP API with its explicit confirmation).
 		if len(f) < 3 {
-			warn("usage: set <id> reboot | name <text> | beacon <s> | mobile <0|1> | sleep <0|1> | lowbatt <cutMV> [resumeMV]")
+			warn("usage: set <id> reboot | name <text> | beacon <s> | sleep <0|1> | lowbatt <cutMV> [resumeMV]")
 			return
 		}
 		id, e1 := parseID(f[1])
@@ -405,11 +405,8 @@ func handleCommand(line string, src ingest.Source, ks *keystore.Store, graph *to
 			if n := atoi(3); verr == nil {
 				val, verr = sign.SetBeaconValue(n)
 			}
-		case "mobile", "sleep":
-			key = sign.SetMobile
-			if f[2] == "sleep" {
-				key = sign.SetSleep
-			}
+		case "sleep":
+			key = sign.SetSleep
 			if n := atoi(3); verr == nil {
 				val = sign.SetBoolValue(n != 0)
 			}

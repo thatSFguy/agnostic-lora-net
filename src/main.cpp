@@ -414,10 +414,6 @@ static void kiss_cfg_save() {
     store_save(KISS_PATH, &want, sizeof(want));
 }
 
-// Node mobility flag (operator metadata): is this node one that moves around? Reported in
-// telemetry so the Tier-1 controller keeps its TX-power headroom (never trims a mobile node).
-// Lives on the node — any controller learns it — and is set with `mobile on|off`.
-static bool node_mobile = false;
 // Operator-set "friendly" name (e.g. "Rob's Gateway"). Empty => fall back to ALN-<id>.
 // It IS the BLE advertised name, and is reported in telemetry/info so the controller and
 // web apps show it as the node's alias instead of the raw hex id. Set with `name <text>`.
@@ -425,19 +421,18 @@ static const uint8_t  AGN_NAME_MAX = 20;
 static char node_name[AGN_NAME_MAX + 1] = {0};
 static const char     NODE_PATH[]  = "/agn_node.cfg";
 static const uint32_t NODE_MAGIC   = 0x324E4741;   // "AGN2" (bumped from "AGND" for the name field)
-struct __attribute__((packed)) NodeStore { uint32_t magic; uint8_t mobile; char name[AGN_NAME_MAX + 1]; };
+struct __attribute__((packed)) NodeStore { uint32_t magic; uint8_t unused; char name[AGN_NAME_MAX + 1]; };
 static void node_cfg_load() {
     InternalFS.begin();
     NodeStore rec; File f(InternalFS);
     if (!f.open(NODE_PATH, FILE_O_READ)) return;
     int n = f.read((void*)&rec, sizeof(rec)); f.close();
     if (n == (int)sizeof(rec) && rec.magic == NODE_MAGIC) {
-        node_mobile = rec.mobile != 0;
         rec.name[AGN_NAME_MAX] = 0; strncpy(node_name, rec.name, AGN_NAME_MAX); node_name[AGN_NAME_MAX] = 0;
     }
 }
 static void node_cfg_save() {
-    NodeStore want = {}; want.magic = NODE_MAGIC; want.mobile = node_mobile ? 1 : 0;
+    NodeStore want = {}; want.magic = NODE_MAGIC;
     strncpy(want.name, node_name, AGN_NAME_MAX); want.name[AGN_NAME_MAX] = 0;
     store_save(NODE_PATH, &want, sizeof(want));
 }
@@ -1823,9 +1818,6 @@ static void ctrl_apply_verified(const mesh::CtrlMsg& m, node_id_t reply_to) {
             if (u0 != 0 && (u0 < 5 || u0 > 600)) { ok = false; break; }
             net_beacon_cfg = (uint32_t)u0 * 1000; net_cfg_save();
             break;
-        case mesh::CTRL_SET_MOBILE:
-            node_mobile = v[0] != 0; node_cfg_save();
-            break;
         case mesh::CTRL_SET_SLEEP:
             pwr_sleep = v[0] != 0; pwr_cfg_save();
             break;
@@ -2036,18 +2028,27 @@ static void telem_flood_batt() {
     telem_cache.upsert(my_id, batt_last_mv, (uint8_t)(batt_pct(batt_last_mv) + 1), millis());
 }
 
+// What this node is: a companion if a phone or computer can attach to it (RNode mode or
+// Bluetooth is on), otherwise a repeater. Nothing to set: it follows from those two.
+static bool node_companion() {
+#ifdef AGN_BLE
+    if (ble_advertising) return true;
+#endif
+    return kiss_mode || kiss_pause.active();
+}
+
 static void telem_print_status(node_id_t origin, const mesh::TelemMsg& m) {
     char line[160]; char orighx[33]; nid_hex(origin, orighx);
-    unsigned mob = (m.flags & mesh::TELEM_FLAG_MOBILE) ? 1u : 0u;
+    const char* role = (m.flags & (mesh::TELEM_FLAG_COMPANION | mesh::TELEM_FLAG_BLE)) ? "companion" : "repeater";
     unsigned ble = (m.flags & mesh::TELEM_FLAG_BLE) ? 1u : 0u;
     // `name=` is LAST because a friendly name may contain spaces (controller captures to EOL).
     if (m.pct_plus1)
-        snprintf(line, sizeof(line), "[status] %s fw=%s up=%umin sf=%u pwr=%d batt=%umV/%u%% mob=%u ble=%u name=%s",
+        snprintf(line, sizeof(line), "[status] %s fw=%s up=%umin sf=%u pwr=%d batt=%umV/%u%% role=%s ble=%u name=%s",
                  orighx, m.fw, (unsigned)m.uptime_min, (unsigned)m.sf,
-                 (int)m.power_dbm, (unsigned)m.mv, (unsigned)(m.pct_plus1 - 1), mob, ble, m.name);
+                 (int)m.power_dbm, (unsigned)m.mv, (unsigned)(m.pct_plus1 - 1), role, ble, m.name);
     else
-        snprintf(line, sizeof(line), "[status] %s fw=%s up=%umin sf=%u pwr=%d batt=? mob=%u ble=%u name=%s",
-                 orighx, m.fw, (unsigned)m.uptime_min, (unsigned)m.sf, (int)m.power_dbm, mob, ble, m.name);
+        snprintf(line, sizeof(line), "[status] %s fw=%s up=%umin sf=%u pwr=%d batt=? role=%s ble=%u name=%s",
+                 orighx, m.fw, (unsigned)m.uptime_min, (unsigned)m.sf, (int)m.power_dbm, role, ble, m.name);
 #ifdef AGN_BLE
     if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
@@ -2117,7 +2118,7 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
                 }
                 uint8_t r[10 + mesh::TELEM_FW_MAX + 1 + mesh::TELEM_NAME_MAX + 1 + mesh::TELEM_NBR_MAX * 21];  // nbr entry is 21 B (16-byte id)
                 uint8_t pp1 = (batt_scale > 0.0f) ? (uint8_t)(batt_pct(batt_last_mv) + 1) : 0;
-                uint8_t flags = node_mobile ? mesh::TELEM_FLAG_MOBILE : 0;
+                uint8_t flags = node_companion() ? mesh::TELEM_FLAG_COMPANION : 0;
 #ifdef AGN_BLE
                 if (ble_advertising) flags |= mesh::TELEM_FLAG_BLE;   // proof-of-config: report advertising state
 #endif
@@ -3045,10 +3046,10 @@ static void print_info() {
     snprintf(l, sizeof(l), "fw %s  built %s", AGN_FW_VERSION, FW_BUILD);
     Serial.println(l);
     char myidhx[33]; nid_hex(my_id, myidhx);
-    snprintf(l, sizeof(l), "node %s  neighbors=%u routes=%u blocked=%u  mobile=%s  name=%s",
+    snprintf(l, sizeof(l), "node %s  neighbors=%u routes=%u blocked=%u  role=%s  name=%s",
              myidhx, (unsigned)router->neighbors().count(),
              (unsigned)router->routes().count(), (unsigned)router->blocked_count(),
-             node_mobile ? "on" : "off", node_name);
+             node_companion() ? "companion" : "repeater", node_name);
     Serial.println(l);
     // Protocol-version drops: only printed once a foreign-version frame has been
     // heard, so a healthy same-version mesh keeps the line clean. The controller
@@ -3361,12 +3362,6 @@ static void handle_command(char* line) {
 #endif
     } else if (!strcmp(cmd, "reboot")) {
         Serial.println("rebooting"); reboot_at = millis() + 500;
-    } else if (!strcmp(cmd, "mobile")) {       // mobile [on|off] — flag a moving node (controller keeps TX-power headroom)
-        char* a = strtok(nullptr, " ");
-        if (a && !strcmp(a, "on"))  { node_mobile = true;  node_cfg_save(); }
-        if (a && !strcmp(a, "off")) { node_mobile = false; node_cfg_save(); }
-        Serial.println(node_mobile ? "mobile on (reported in telemetry)"
-                                   : "mobile off");
     } else if (!strcmp(cmd, "name")) {         // name | name <friendly text> | name clear
         char* rest = strtok(nullptr, "");      // rest of line (the name may contain spaces)
         while (rest && *rest == ' ') rest++;   // trim leading space
@@ -3690,7 +3685,7 @@ static void handle_command(char* line) {
         Serial.println("send <id> <msg> | block/unblock <id> | info | sbegin <len> <crc> | sdata <hex> | xfer <id> | dump | tunnel");
         Serial.println("rf [show] | rf <freq|bw|sf|cr|power|sync|preamble> <val> | rf apply | rf revert | rf default");
         Serial.println("cad [on|off]   (CSMA listen-before-talk; counters in `info`)");
-        Serial.println("register <idhex> | resolve <idhex> | dirdump | nbrdump | batt [cal <mV>] | net [beacon <s>|auto] | trace [on|off] | mobile [on|off] | status <id> | battdump | kiss [<id>|off] | pub | anndump | ctrlkey [<64hex>|clear] | ctrlsend <hex>");
+        Serial.println("register <idhex> | resolve <idhex> | dirdump | nbrdump | batt [cal <mV>] | net [beacon <s>|auto] | trace [on|off] | status <id> | battdump | kiss [<id>|off] | pub | anndump | ctrlkey [<64hex>|clear] | ctrlsend <hex>");
 #ifdef AGN_BLE
         Serial.println("ble [on|off|unbond] | blepin [random|<6 digits>] | bletest <size> [count]");
 #endif
@@ -4154,7 +4149,7 @@ void setup() {
 #endif
     net_cfg_load();    // restore the beacon-period setting (0 = auto-by-SF)
     kiss_cfg_load();   // restore KISS TNC mode (the node can boot as a TNC appliance)
-    node_cfg_load();   // restore the mobile flag
+    node_cfg_load();   // restore the node's name
     ctrl_cfg_load();   // restore the controller pubkey + replay counter
 
 #ifdef AGN_BLE

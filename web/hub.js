@@ -455,8 +455,8 @@ async function role(steps, what){ if(!needConn() || roleBusy) return;
     prov.send('lowbatt');
   }));
   roleBusy = false; $('role_companion').disabled = $('role_repeater').disabled = false; }
-$('role_companion').onclick=()=>role([['sleep off',/^sleep off/],['ble on',BLE_RE],['mobile on',/^mobile on/],['kiss auto',kissRe()]],'companion');
-$('role_repeater').onclick=()=>role([['kiss off',/^KISS off/],['ble off',BLE_RE],['mobile off',/^mobile off/],['sleep on',/^sleep on/]],'repeater');
+$('role_companion').onclick=()=>role([['sleep off',/^sleep off/],['ble on',BLE_RE],['kiss auto',kissRe()]],'companion');
+$('role_repeater').onclick=()=>role([['kiss off',/^KISS off/],['ble off',BLE_RE],['sleep on',/^sleep on/]],'repeater');
 // Reticulum (RNode mode) and repeater power
 $('kiss_on').onclick=()=>{ if(needConn()) kissOn(); };
 $('kiss_off').onclick=()=>{ if(needConn()) act('Turning Reticulum mode off','kiss off',/^KISS off/,()=>'Reticulum mode off'); };

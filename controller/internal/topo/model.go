@@ -17,7 +17,7 @@ import (
 // Node is one mesh node as the controller currently understands it.
 type Node struct {
 	ID        string    `json:"id"`
-	Name      string    `json:"name,omitempty"`    // operator-set friendly name (telemetry/info name=); the display alias
+	Name      string    `json:"name,omitempty"` // operator-set friendly name (telemetry/info name=); the display alias
 	FW        string    `json:"fw,omitempty"`
 	SF        int       `json:"sf,omitempty"`
 	Power     int       `json:"power_dbm,omitempty"`
@@ -25,7 +25,7 @@ type Node struct {
 	BattPct   int       `json:"batt_pct,omitempty"`
 	IsGateway bool      `json:"is_gateway,omitempty"`
 	Blocked   bool      `json:"blocked,omitempty"` // blocked by the gateway/controller
-	Mobile    bool      `json:"mobile,omitempty"`  // node self-reports it moves (telemetry mob=1)
+	Role      string    `json:"role,omitempty"`    // "companion" | "repeater", as the node reports ("" = not heard yet)
 	BLE       *bool     `json:"ble,omitempty"`     // node-reported BLE/BT advertising state (nil = unknown until firmware reports ble=)
 	Pub       string    `json:"pub,omitempty"`     // verified node pubkey hex (upper), from a gateway-verified announce
 	Verified  bool      `json:"verified"`          // gateway reported sig=ok for this node's announce
@@ -162,6 +162,9 @@ func (g *Graph) Apply(e ingest.Event, at time.Time) {
 		if nm, ok := e.Str["name"]; ok {
 			n.Name = nm
 		}
+		if v, ok := e.Str["role"]; ok {
+			n.Role = v
+		}
 		g.reportOwner = e.ID // the gateway's own `nbr …` lines follow this header
 
 	case ingest.KindBlocked:
@@ -233,8 +236,8 @@ func (g *Graph) Apply(e ingest.Event, at time.Time) {
 		if v, ok := e.Num["power"]; ok {
 			n.Power = v
 		}
-		if v, ok := e.Num["mob"]; ok {
-			n.Mobile = v != 0
+		if v, ok := e.Str["role"]; ok {
+			n.Role = v
 		}
 		if v, ok := e.Num["ble"]; ok {
 			b := v != 0

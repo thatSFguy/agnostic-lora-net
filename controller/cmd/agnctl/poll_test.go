@@ -31,32 +31,32 @@ func TestActivityBusyOnlyForMessaging(t *testing.T) {
 	}
 }
 
-func snapFor(power int, mobile bool, snr int) topo.Snapshot {
+func snapFor(power, snr int) topo.Snapshot {
 	return topo.Snapshot{
-		Nodes: []topo.Node{{ID: "NODE0001", Power: power, Mobile: mobile}},
+		Nodes: []topo.Node{{ID: "NODE0001", Power: power}},
 		Links: []topo.Link{{From: "NODE0001", To: "PEER0002", RSSI: -90, SNR: snr}},
 	}
 }
 
 func TestNodeSigDetectsRealChangesNotJitter(t *testing.T) {
-	base := nodeSig(snapFor(14, false, 6), "NODE0001")
+	base := nodeSig(snapFor(14, 6), "NODE0001")
 	// Same state -> same signature.
-	if nodeSig(snapFor(14, false, 6), "NODE0001") != base {
+	if nodeSig(snapFor(14, 6), "NODE0001") != base {
 		t.Fatal("identical state must yield identical signature")
 	}
 	// SNR jitter within a 3 dB bucket (6 -> 7) -> still the same.
-	if nodeSig(snapFor(14, false, 7), "NODE0001") != base {
+	if nodeSig(snapFor(14, 7), "NODE0001") != base {
 		t.Fatal("sub-bucket SNR jitter must not look like a change")
 	}
 	// Real shifts must change the signature.
-	if nodeSig(snapFor(11, false, 6), "NODE0001") == base {
+	if nodeSig(snapFor(11, 6), "NODE0001") == base {
 		t.Fatal("power change must change the signature")
 	}
-	if nodeSig(snapFor(14, false, 12), "NODE0001") == base {
+	if nodeSig(snapFor(14, 12), "NODE0001") == base {
 		t.Fatal("a multi-bucket SNR shift must change the signature")
 	}
 	// Neighbour set change must change the signature.
-	s := snapFor(14, false, 6)
+	s := snapFor(14, 6)
 	s.Links = append(s.Links, topo.Link{From: "NODE0001", To: "PEER0003", RSSI: -100, SNR: 2})
 	if nodeSig(s, "NODE0001") == base {
 		t.Fatal("gaining a neighbour must change the signature")
@@ -64,29 +64,25 @@ func TestNodeSigDetectsRealChangesNotJitter(t *testing.T) {
 }
 
 func TestNextIntervalBackoff(t *testing.T) {
-	cfg := defaultPollCfg() // base 15s, max 5m, factor 1.6, mobileMax 30s
+	cfg := defaultPollCfg() // base 15s, max 5m, factor 1.6
 	// First poll -> base.
-	if got := nextInterval(0, true, false, false, cfg); got != cfg.base {
+	if got := nextInterval(0, true, false, cfg); got != cfg.base {
 		t.Fatalf("first poll: got %s want %s", got, cfg.base)
 	}
 	// Unchanged -> grows by factor.
-	iv := nextInterval(cfg.base, false, false, false, cfg)
+	iv := nextInterval(cfg.base, false, false, cfg)
 	if iv != time.Duration(float64(cfg.base)*cfg.factor) {
 		t.Fatalf("unchanged: got %s want %s", iv, time.Duration(float64(cfg.base)*cfg.factor))
 	}
 	// Keeps growing but never past max.
 	for i := 0; i < 50; i++ {
-		iv = nextInterval(iv, false, false, false, cfg)
+		iv = nextInterval(iv, false, false, cfg)
 	}
 	if iv != cfg.max {
 		t.Fatalf("backoff should saturate at max: got %s want %s", iv, cfg.max)
 	}
 	// A change snaps it back to base.
-	if got := nextInterval(cfg.max, false, true, false, cfg); got != cfg.base {
+	if got := nextInterval(cfg.max, false, true, cfg); got != cfg.base {
 		t.Fatalf("changed: got %s want %s", got, cfg.base)
-	}
-	// A mobile node is capped at mobileMax even when "unchanged".
-	if got := nextInterval(cfg.max, false, false, true, cfg); got != cfg.mobileMax {
-		t.Fatalf("mobile cap: got %s want %s", got, cfg.mobileMax)
 	}
 }

@@ -103,7 +103,7 @@ the node and not acknowledged.
 | 1 | reboot | ignored | `reboot` |
 | 2 | name | UTF-8, up to 20 bytes; all zero clears | `name <text>` |
 | 3 | beacon period | u16 seconds, 5..600; 0 = automatic. **Network-coordinated** | `net beacon <s>` |
-| 4 | mobile | u8 0/1 | `mobile on\|off` |
+| 4 | retired (was a "mobile" flag) | refused | |
 | 5 | idle sleep | u8 0/1 (see `docs/idle-power.md`) | `sleep on\|off` |
 | 6 | low-battery cut-off | u16 cut-off mV, u16 resume mV; cut-off 0 = off | `lowbatt <cut> [<resume>]` |
 | 7 | controller key | the 32-byte public key that replaces the current one | `ctrlkey <hex>` |

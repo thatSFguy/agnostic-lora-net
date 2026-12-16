@@ -9,7 +9,7 @@
 'use strict';
 const CTRL_DOMAIN = new TextEncoder().encode('AGN-CTRL-1');
 const FWX_CHUNK = 192, FWX_STATE = ['idle','erasing','receiving','staged','bad hash'];
-const SET_NAMES = {1:'restart',2:'name',3:'beacon interval',4:'mobile',5:'sleep',6:'low-battery cut-off',7:'controller key',8:'firmware manifest',9:'firmware install'};
+const SET_NAMES = {1:'restart',2:'name',3:'beacon interval',5:'sleep',6:'low-battery cut-off',7:'controller key',8:'firmware manifest',9:'firmware install'};
 const hexOf = b => [...b].map(x=>x.toString(16).padStart(2,'0')).join('');
 
 function rlog(m){ const el=$('remLog'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-300).join('\n'); el.scrollTop=el.scrollHeight; }
@@ -56,7 +56,7 @@ function remWait(re, ms) {
     setTimeout(() => { const i = remWaiters.indexOf(w); if (i >= 0) { remWaiters.splice(i, 1); res(null); } }, ms); });
 }
 const remPending = new Map();      // target -> power asked for, awaiting its provisional ack
-const remNodes = new Map();        // id -> { hops, rssi, and from a status reply: fw, up, sf, pwr, batt, mobile, ble, read }
+const remNodes = new Map();        // id -> { hops, rssi, and from a status reply: fw, up, sf, pwr, batt, role, ble, read }
 // Names are kept in this browser, so a node is recognised before it has been asked again.
 let remNames = {}; try { remNames = JSON.parse(localStorage.getItem('agn-node-names') || '{}') || {}; } catch (e) {}
 const remNaming = new Map();       // target -> name sent, awaiting its ack
@@ -85,7 +85,8 @@ function remoteLine(t) {
     n = remNode(m[1]); const s = m[2], g = re => (s.match(re) || [])[1];
     n.fw = g(/\bfw=(\S+)/); n.up = +g(/\bup=(\d+)min/); n.sf = g(/\bsf=(\d+)/); n.pwr = g(/\bpwr=(-?\d+)/);
     const b = s.match(/\bbatt=(\d+)mV\/(\d+)%/); n.batt = b && +b[1] ? b[1] + ' mV (' + b[2] + '%)' : '';
-    n.mobile = g(/\bmob=(\d)/) === '1'; n.ble = g(/\bble=(\d)/) === '1'; n.read = Date.now();
+    n.ble = g(/\bble=(\d)/) === '1';
+    n.role = n.ble || g(/\brole=(\w+)/) === 'companion' ? 'companion' : 'repeater'; n.read = Date.now();
     remNameSet(m[1], (g(/\bname=(.*)$/) || '').trim());
     remDraw();
   }
@@ -115,7 +116,7 @@ function remInfo() {
   box.classList.toggle('hide', !(n && n.read)); if (!n || !n.read) return;
   const up = n.up < 60 ? n.up + ' min' : n.up < 2880 ? Math.floor(n.up / 60) + ' h ' + n.up % 60 + ' min' : Math.floor(n.up / 1440) + ' days';
   const rows = [['Name', remNames[id] || '(none set)'], ['Node id', id], ['Firmware', n.fw], ['Battery', n.batt || 'not measured'], ['Running for', up],
-    ['TX power', n.pwr + ' dBm'], ['Spreading factor', 'SF' + n.sf], ['Bluetooth', n.ble ? 'on' : 'off'], ['Mobile node', n.mobile ? 'yes' : 'no'],
+    ['TX power', n.pwr + ' dBm'], ['Spreading factor', 'SF' + n.sf], ['Bluetooth', n.ble ? 'on' : 'off'], ['Role', n.role],
     ['Distance', n.hops > 1 ? n.hops + ' hops' : !n.hops ? 'unknown' : 'direct' + (n.rssi !== undefined ? ', heard at ' + n.rssi + ' dBm' : '')],
     ['Read at', new Date(n.read).toLocaleTimeString()]];
   box.replaceChildren(...rows.flatMap(([k, v], i) => { const a = document.createElement('span'), b = document.createElement('div');

@@ -93,8 +93,7 @@
       <div class="row"><select id="ns_node"></select></div>
       <div class="row"><input id="ns_name" maxlength="20" placeholder="name (blank clears)"><button data-ns="name">Set name</button></div>
       <div class="row"><input id="ns_beacon" type="number" min="0" max="600" placeholder="beacon s (0=auto)" style="width:9em"><button data-ns="beacon">Set beacon</button></div>
-      <div class="row"><label><input type="checkbox" id="ns_mobile"> mobile</label><button data-ns="mobile">Set</button>
-        <label><input type="checkbox" id="ns_sleep"> sleep</label><button data-ns="sleep">Set</button></div>
+      <div class="row"><label><input type="checkbox" id="ns_sleep"> sleep</label><button data-ns="sleep">Set</button></div>
       <div class="row"><input id="ns_cut" type="number" placeholder="cut-off mV (0=off)" style="width:9em"><input id="ns_resume" type="number" placeholder="resume mV (0=auto)" style="width:9em"><button data-ns="lowbatt">Set low-batt</button></div>
       <div class="row"><button class="danger" data-ns="reboot">Reboot node</button></div>
       <div class="kv">The node ACKs in the gateway console (<code>cmd=7</code>); a refused value gets no ACK.</div>
@@ -212,14 +211,6 @@
     </fieldset>
   </div>
 
-  <div class="cfgcard"><h3>Mobility</h3>
-    <div class="kv" style="margin:.3rem 0">this node is: <b id="mob_val">—</b></div>
-    <fieldset id="mobfs" disabled>
-      <button id="mob_fixed">📍 Fixed</button><button id="mob_mobile">🚗 Mobile</button>
-      <span class="kv">reported to the controller and shown on the dashboard/map; does not change any power</span>
-    </fieldset>
-  </div>
-
   <div class="cfgcard"><h3>Console</h3>
     <div class="row"><input id="cfgCmd" placeholder="console command (info, rf show, help…)" style="flex:1" disabled><button id="cfgSend" disabled>Send</button></div>
     <div id="cfgLog" class="termlog"></div>
@@ -308,6 +299,7 @@ const clamp01 = v => Math.max(0, Math.min(1, v));
 const ASYM = 0.35;                                  // mirrors lib/mesh ASYM_THRESHOLD
 const qcol = q => q>=0.9?'#3fb950':q>=0.6?'#d29922':'#f85149';   // green / amber / red
 const esc = s => String(s).replace(/[<&>]/g,c=>({'<':'&lt;','&':'&amp;','>':'&gt;'}[c]));
+const roleTxt=n=>n.role==='companion'?'📱 companion':'📡 repeater';   // reported by the node: companion = RNode mode or Bluetooth on
 function snrMarginTxt(snr,sf){ const lim=SNR_LIMIT[sf||9]??-12.5, m=snr-lim; return `${m>=0?'+':''}${m.toFixed(1)} dB margin (SF${sf||'?'})`; }
 
 function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2200); }
@@ -334,7 +326,6 @@ function renderNodes(state){
     const pwr=n.power_dbm??'';
     const margin=h?(h.snr-(SNR_LIMIT[n.sf||9]??-12.5)):null;
     const pct=margin==null?0:Math.max(0,Math.min(100,margin/24*100));
-    const mob=!!n.mobile;   // node self-reports mobility (set on the node with `mobile on`)
     // BLE/BT advertising state: true=on, false=off, undefined=unknown (firmware not yet
     // reporting ble=). Click toggles via /api/cmd action "ble" — gateway driven directly,
     // remote nodes via signed CTRL_BLE (needs the firmware handler to take effect).
@@ -356,7 +347,7 @@ function renderNodes(state){
         <button data-pwset="${n.id}" title="Send POWER. A decrease is provisional on the node and reverts after 60 s unless you press Confirm.">Set</button><button data-pwkeep="${n.id}" title="Send CONFIRM for this power (makes a provisional decrease permanent)">Confirm</button>
         ${n.blocked?`<button class="danger" data-unblock="${n.id}">Unblock</button>`:`<button class="danger" data-block="${n.id}">Block</button>`}</div>`;
     return `<div class="node ${n.blocked?'blocked':''}">
-      <div><span class="id ${isGw?'gw':''}">${nm(n.id)}</span>${vBadge}${isGw?'<span class="pill">gateway</span>':''}${aclPill}${mob?'<span class="pill">🚗 mobile</span>':''}${blePill}${n.blocked?'<span class="pill blk">blocked</span>':''}</div>
+      <div><span class="id ${isGw?'gw':''}">${nm(n.id)}</span>${vBadge}${isGw?'<span class="pill">gateway</span>':''}${aclPill}${n.role?`<span class="pill">${roleTxt(n)}</span>`:''}${blePill}${n.blocked?'<span class="pill blk">blocked</span>':''}</div>
       <div class="kv">${n.id} · SF${n.sf||'?'}${typeof pwr==='number'?' · '+pwr+'dBm':''}${n.fw?' · fw '+n.fw:''}${n.batt_pct?' · '+n.batt_pct+'%':''}${h?' · gw hears '+h.rssi+'/'+h.snr+'dB':''}</div>
       ${margin!=null?`<div class="kv">margin ${margin.toFixed(1)} dB</div><div class="bar"><span style="width:${pct}%"></span></div>`:'<div class="kv">no SNR yet</div>'}
       <div class="row"><input class="alias" placeholder="alias" value="${(aliases[n.id]||'').replace(/"/g,'&quot;')}" data-alias="${n.id}"></div>${ctrls}</div>`;
@@ -371,7 +362,7 @@ function renderNodes(state){
 }
 
 
-// ---------- Node settings: signed CTRL_SET (name / beacon / mobile / sleep / low-battery / reboot) ----------
+// ---------- Node settings: signed CTRL_SET (name / beacon / sleep / low-battery / reboot) ----------
 // Static card (outside #nodelist, so the 6s re-render never wipes what is being typed). Key
 // rotation is intentionally NOT here — it is HTTP-API-only (confirm_rekey), see settings.go.
 function syncNsNodes(st){ const sel=$('#ns_node'); if(!sel||document.activeElement===sel) return;
@@ -384,7 +375,6 @@ document.querySelectorAll('[data-ns]').forEach(b=>b.onclick=async()=>{
   const p={node,setting:what};
   if(what==='name') p.name=$('#ns_name').value;
   else if(what==='beacon') p.seconds=+$('#ns_beacon').value||0;
-  else if(what==='mobile') p.on=$('#ns_mobile').checked;
   else if(what==='sleep') p.on=$('#ns_sleep').checked;
   else if(what==='lowbatt'){ p.cut_mv=+$('#ns_cut').value||0; p.resume_mv=+$('#ns_resume').value||0; }
   else if(what==='reboot' && !confirm(`Reboot ${nm(node)}?\n\nIt goes off-air for a few seconds while it restarts.`)) return;
@@ -535,15 +525,15 @@ function renderMap(state){
     const fade=selected&&selected!==n.id&&!(mapPeers[selected]||{})[n.id];   // dim unrelated nodes
     // battery chip above the name (colour-coded); only when the node has reported a %
     const bp=n.batt_pct; const batt = bp ? `<text class="batt" y="${-r-19}" text-anchor="middle" fill="${battCol(bp)}">${bp}%</text>` : '';
-    const mob=!!n.mobile;   // dashed ring = node self-reported mobile 
+    const comp=n.role==='companion';   // dashed ring = companion
     s+=`<g class="mnode" data-id="${n.id}" transform="translate(${x},${y})" style="cursor:grab;opacity:${fade?0.3:1}">
-      <circle r="${r}" fill="${fill}" stroke="${sel}" stroke-width="${selected===n.id?3:2}"${mob?' stroke-dasharray="3 2"':''}/>
-      <text class="mob" y="${-r-(bp?32:18)}" text-anchor="middle">${mob?'🚗':'📍'}</text>
+      <circle r="${r}" fill="${fill}" stroke="${sel}" stroke-width="${selected===n.id?3:2}"${comp?' stroke-dasharray="3 2"':''}/>
+      <text class="mob" y="${-r-(bp?32:18)}" text-anchor="middle">${n.role?roleTxt(n).split(' ')[0]:''}</text>
       ${k?`<text class="deg" text-anchor="middle" dominant-baseline="central"><title>${k} neighbour(s)</title>${k}</text>`:''}
       ${batt}<text y="${-r-5}" text-anchor="middle">${nm(n.id)}</text></g>`; });
   s+=`</svg>`;
   if(selected) s+=neighbourPanel(selected);
-  s+=`<div class="maphint">above node = battery % (green &gt;50 · amber &gt;20 · red) · numbers on links = SNR or q×100 · node number/size = neighbours · 🚗+dashed ring = mobile · 📍 fixed · <b>click a node</b> to focus + see its neighbours · ➤ direction · dashed line=one-way · ⚠️ asymmetric</div>`;
+  s+=`<div class="maphint">above node = battery % (green &gt;50 · amber &gt;20 · red) · numbers on links = SNR or q×100 · node number/size = neighbours · 📱+dashed ring = companion · 📡 repeater · <b>click a node</b> to focus + see its neighbours · ➤ direction · dashed line=one-way · ⚠️ asymmetric</div>`;
   $('#mapview').innerHTML=s;
   const svg=$('#svg');
   svg.addEventListener('mousedown',ev=>{ if(ev.target===svg){ selected=null; renderMap(state); } });
@@ -570,9 +560,8 @@ function neighbourPanel(id){
   keys.sort((a,b)=>((ps[b].out?.q||ps[b].in?.q||0)-(ps[a].out?.q||ps[a].in?.q||0)));
   const rows=keys.map(k=>`<tr><td>${nm(k)}</td><td class="sees">${cell(ps[k].in)}</td><td class="heard">${cell(ps[k].out)}</td></tr>`).join('')
     || '<tr><td class="dim" colspan="3">no neighbours observed</td></tr>';
-  const mob=!!(nd&&nd.mobile);
   return `<div class="mapinfo"><span class="x" data-close>✕</span><h3>${nm(id)} — ${keys.length} neighbour(s)${bp?` · <span style="color:${battCol(bp)}">${bp}%</span>`:''}</h3>
-    <div class="dim" style="margin-bottom:6px">${mob?'🚗 mobile (set on the node)':'📍 fixed'}</div>
+    <div class="dim" style="margin-bottom:6px">${nd&&nd.role?roleTxt(nd):'role not reported yet'}</div>
     <table><tr><td class="dim">peer</td><td class="dim sees" title="this node hears peer">sees ▸</td><td class="dim heard" title="peer hears this node">◂ heard</td></tr>${rows}</table></div>`;
 }
 
@@ -652,7 +641,7 @@ function provSet(cls,text){ const e=$('#prov_status'); e.textContent=text;
   e.style.color = cls==='ok'?'var(--confirm)':cls==='bad'?'var(--revert)':'var(--lower)'; }
 function cfgFeed(t){ cfgRxbuf+=t; let i; while((i=cfgRxbuf.indexOf('\n'))>=0){ cfgLine(cfgRxbuf.slice(0,i).replace(/\r$/,'')); cfgRxbuf=cfgRxbuf.slice(i+1); } }
 async function cfgSend(s){ if(cfgSendRaw) await cfgSendRaw(s+'\n'); else clog('not connected'); }
-function cfgEnable(on){ for(const f of ['#rffs','#battfs','#blefs','#mobfs','#provfs','#cfgnamefs']) $(f).disabled=!on;
+function cfgEnable(on){ for(const f of ['#rffs','#battfs','#blefs','#provfs','#cfgnamefs']) $(f).disabled=!on;
   $('#rf_pwr').disabled=!on; $('#cfgCmd').disabled=!on; $('#cfgSend').disabled=!on; }
 function cfgFillRf(r){ $('#rf_freq').value=(r.freq_hz/1e6).toFixed(3).replace(/\.?0+$/,'');
   for(const o of $('#rf_bw').options){ if(Math.round(parseFloat(o.value)*1000)===r.bw_hz){ $('#rf_bw').value=o.value; break; } }
@@ -665,8 +654,6 @@ function cfgLine(line){ clog(line); let m;
   if((m=line.match(/(?:\bid=|node[= ]|registered.* at )([0-9A-Fa-f]{32})/))) $('#cfgNode').textContent=m[1].toUpperCase();
   if((m=line.match(/^name(?: set)?: (.+)$/))) $('#cfg_name_in').value = m[1].startsWith('(none') ? '' : m[1];
   if(/^name cleared/.test(line)) $('#cfg_name_in').value='';
-  if((m=line.match(/^mobile (on|off)/))||(m=line.match(/mobile=(on|off)/)))
-    $('#mob_val').textContent = m[1]==='on'?'🚗 mobile':'📍 fixed';
   // provisioning state: node reports `ctrlkey AABB..YYZZ counter=N` | `ctrlkey: none` | set/clear acks
   if((m=line.match(/^ctrlkey ([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})\.\.([0-9A-Fa-f]{2})([0-9A-Fa-f]{2}) counter=(\d+)/))){
     const f4=(m[1]+m[2]).toUpperCase(), l4=(m[3]+m[4]).toUpperCase(), pk=(ctrlPub||'').toUpperCase();
@@ -687,7 +674,7 @@ function cfgLine(line){ clog(line); let m;
 function cfgMarkConnected(kind){ $('#cfgStatus').textContent='connected ('+kind+')'; $('#cfgStatus').className='ok'; cfgEnable(true);
   clog('connected over '+kind+' — reading…');
   setTimeout(()=>cfgSend('ble'),500); setTimeout(()=>cfgSend('rf show'),900);
-  setTimeout(()=>cfgSend('info'),1300); setTimeout(()=>cfgSend('mobile'),1600); setTimeout(()=>cfgSend('name'),1750);
+  setTimeout(()=>cfgSend('info'),1300); setTimeout(()=>cfgSend('name'),1750);
   provSet('warn','checking…'); setTimeout(()=>cfgSend('ctrlkey'),1900); }   // query provisioning state
 async function cfgReadLoop(){ cfgReader=cfgPort.readable.getReader();
   try{ for(;;){ const {value,done}=await cfgReader.read(); if(done) break; cfgFeed(new TextDecoder().decode(value)); } }
@@ -735,7 +722,6 @@ $('#rf_apply').onclick=cfgApplyRf; $('#rf_reload').onclick=()=>cfgSend('rf show'
 $('#batt_read').onclick=()=>cfgSend('batt');
 $('#batt_cal').onclick=()=>{ let v=+$('#batt_mv').value; if(v>0&&v<10) v=Math.round(v*1000);
   if(v>=1000&&v<=6000) cfgSend('batt cal '+v); else clog('enter measured battery (volts e.g. 4.02, or mV e.g. 4020)'); };
-$('#mob_fixed').onclick=()=>cfgSend('mobile off'); $('#mob_mobile').onclick=()=>cfgSend('mobile on');
 $('#cfg_name_set').onclick=()=>{ const v=$('#cfg_name_in').value.trim(); if(v) cfgSend('name '+v); };
 $('#cfg_name_clear').onclick=()=>{ cfgSend('name clear'); $('#cfg_name_in').value=''; };
 $('#prov_key').onclick=()=>{ if(!ctrlPub){ clog('controller has no key — mint or import one first'); return; }
