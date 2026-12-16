@@ -151,6 +151,7 @@
         <option value="promicro">Pro Micro nRF52840 (“faketec”)</option>
         <option value="xiao-s3">Seeed XIAO ESP32-S3 kit (with Wio-SX1262)</option>
         <option value="heltec-v4">Heltec WiFi LoRa 32 V4 (ESP32-S3)</option>
+        <option value="tlora-v21">LilyGo T-LoRa V2.1-1.6 (ESP32, with screen)</option>
       </select>
       <label class="row" style="margin:0"><input type="checkbox" id="isBoot"> already in bootloader</label>
     </div>
@@ -201,9 +202,9 @@
         </div>
       </div>
     </div>
-    <!-- ESP32-S3: in-browser flashing via ESP Web Tools (Web Serial) -->
+    <!-- ESP32: in-browser flashing via ESP Web Tools (Web Serial) -->
     <div id="espFlash" class="hide">
-      <p class="hint">ESP32-S3 boards flash over USB serial with <b>ESP Web Tools</b>. Plug the board
+      <p class="hint">ESP32 boards flash over USB serial with <b>ESP Web Tools</b>. Plug the board
         in, click below, choose its serial port, and confirm. (If it isn’t detected, hold its
         <b>BOOT</b> button while plugging in; on the Seeed XIAO kit it is under the radio board, so take
         that off first.) When it is done, put the radio board back on if you removed it, then

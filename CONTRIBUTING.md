@@ -30,7 +30,8 @@ hardware is equal or better on each of these:
 | LoRa radio | SX1262 class, hardware channel activity detection, TCXO |
 | Host links | native USB and Bluetooth LE |
 
-So no nRF52832, classic ESP32 with an SX1276, or similar.
+So no nRF52832, classic ESP32 with an SX1276, or similar. There is one exception, made by the
+maintainer: the LilyGo T-LoRa V2.1-1.6 (`tlora_v21`). It is not a precedent.
 
 ## New-board PRs: you must have tested it on the real board
 

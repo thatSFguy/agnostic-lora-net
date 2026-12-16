@@ -23,6 +23,7 @@ numbers here (+10%) to arm the check for that board.
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
 | `heltec_v4` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
 | `xiao_esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
+| `tlora_v21` | 912384 | 115712 | 829169 | 105008 | v0.18.0-73 |
 
 Baselines were captured from the `main` CI build of v0.15.0
 (commit `0fa0a37`, run 28237078384, 2026-06-26).
@@ -51,6 +52,9 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
+- 2026-12: `tlora_v21` added (LilyGo T-LoRa V2.1-1.6, classic ESP32). It carries the Bluetooth
+  stack and the screen library (U8g2 2.36.18, with a 1 kB picture buffer). The chip has 4 MB of
+  flash, of which one program slot is 1.25 MB: 63% used.
 - 2026-12: ESP32-S3 budgets raised for Bluetooth, at the operator's request: flash to 720896
   and RAM to 104448 on both boards. The BLE stack (NimBLE-Arduino 2.6.0, peripheral role
   only) adds about 230 kB of flash and 15 kB of RAM; the boards are at 10% and 20% of chip

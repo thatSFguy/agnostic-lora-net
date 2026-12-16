@@ -4,7 +4,7 @@
 # Run from the repo root:  bash scripts/refresh_web_fw.sh
 set -e
 PIO=~/.platformio/penv/bin/pio
-$PIO run -e wiscore_rak4631 -e xiao_nrf52 -e promicro -e tracker_t1000_e -e heltec_v4 -e xiao_esp32s3
+$PIO run -e wiscore_rak4631 -e xiao_nrf52 -e promicro -e tracker_t1000_e -e heltec_v4 -e xiao_esp32s3 -e tlora_v21
 UF2CONV=$(find ~/.platformio/packages -name uf2conv.py | head -1)
 mkdir -p web/fw
 
@@ -16,7 +16,7 @@ for b in wiscore_rak4631:agn-rak xiao_nrf52:agn-xiao promicro:agn-promicro track
   cp .pio/build/$env/app.bin web/fw/$name.app.bin      # application alone: sent over LoRa
 done
 
-# ESP32-S3 boards (XIAO ESP32-S3, Heltec V4): in-browser flashing via ESP Web Tools.
+# ESP32 boards (XIAO ESP32-S3, Heltec V4, T-LoRa V2.1): in-browser flashing via ESP Web Tools.
 # Same packaging the CI uses (parts at the standard offsets + manifest).
 bash scripts/pkg_esp32_webtools.sh web/fw
 
@@ -26,4 +26,4 @@ printf '%s' "$V" > web/fw/version.txt
 echo "web/fw/version.txt = $V"
 
 echo "web/fw/ refreshed — open http://localhost:8000/web/ and set firmware source to ./fw/"
-echo "note: ESP32-S3 boards now flash in-browser via ESP Web Tools; T1000-E flashes via 'pio run -e tracker_t1000_e -t upload'."
+echo "note: ESP32 boards flash in-browser via ESP Web Tools; T1000-E flashes via 'pio run -e tracker_t1000_e -t upload'."

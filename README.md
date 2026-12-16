@@ -41,14 +41,14 @@ and Web Bluetooth need a Chromium browser).
 
 **1. Get boards.** Two or more of: RAK4631 · Seeed XIAO nRF52840 + Wio-SX1262 ·
 Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · XIAO ESP32-S3 + Wio-SX1262 ·
-Heltec V4. The RAK, the XIAO nRF52 and the Pro Micro have the most bench time. The
-T1000-E and the ESP32-S3 boards build clean but have had little hardware time, and the
+Heltec V4 · LilyGo T-LoRa V2.1-1.6. The RAK, the XIAO nRF52 and the Pro Micro have the most
+bench time. The T1000-E and the ESP32 boards build clean but have had little hardware time, and the
 Heltec V4 has not been run with Bluetooth.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page
 reboots the board into its bootloader), ② pick the bootloader port that appears
-and flash. ESP32-S3 boards flash on the same page via ESP Web Tools. (UF2
+and flash. ESP32 boards flash on the same page via ESP Web Tools. (UF2
 drag-and-drop is the fallback for nRF52.) Flash **every node with the same
 version**: the wire format is still alpha and changes between releases.
 
@@ -221,7 +221,7 @@ sleeping repeater, a per-host airtime budget, firmware update over more than one
 ## Layout
 
 ```
-platformio.ini            envs: wiscore_rak4631 · xiao_nrf52 · promicro · tracker_t1000_e · heltec_v4 · xiao_esp32s3 · native
+platformio.ini            envs: wiscore_rak4631 · xiao_nrf52 · promicro · tracker_t1000_e · heltec_v4 · xiao_esp32s3 · tlora_v21 · native
 boards/ · variants/       board definitions and vendored pin maps
 include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
@@ -255,6 +255,7 @@ pio run  -e promicro             # Pro Micro nRF52840 + SX1262
 pio run  -e tracker_t1000_e      # Seeed SenseCAP T1000-E (nRF52840 + Semtech LR1110)
 pio run  -e xiao_esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
 pio run  -e heltec_v4            # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
+pio run  -e tlora_v21            # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
 ```
 
 Most boards carry an SX1262, so one firmware covers them. The **T1000-E** carries a
@@ -266,6 +267,13 @@ The **ESP32-S3 targets** (Heltec V4, XIAO ESP32-S3) have Bluetooth through NimBL
 (`include/ble_compat.h`, the same PIN pairing as the nRF52 boards), and keep their settings on the ESP32 LittleFS. The Heltec's SX1262 sits
 behind a front-end module whose control lines differ between board revisions: **check it
 on first flash** (see the note in `include/board_config.h`).
+
+The **LilyGo T-LoRa V2.1-1.6** is the weakest board here and an exception to the baseline in
+[CONTRIBUTING.md](CONTRIBUTING.md). Its SX1276 sends at 2 to 17 or 20 dBm (default 17). Its
+radio runs on a plain crystal that can be 10 to 20 ppm off, so the node measures the offset on the
+frames it hears, corrects its carrier and remembers the value (`trim=` in `info`). The
+screen shows the node's name, how many nodes it reaches, signal, traffic, the Bluetooth PIN
+while a phone can pair, battery and uptime. It is off while the node is set to sleep.
 
 **Flashing and bring-up: [`docs/hardware-bringup.md`](docs/hardware-bringup.md).**
 
@@ -288,7 +296,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | six, listed above; no display support |
+| Boards | many, including displays and ESP32 Bluetooth | seven, listed above; a status screen on the T-LoRa only |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured
@@ -337,7 +345,7 @@ A repeater has no host and is meant to be left alone on a mast.
 **Firmware update over LoRa** exists for the nRF52 boards (Pro Micro, RAK4631, XIAO nRF52,
 T1000-E), which are built with the update loader. Only the Pro Micro has been tried on
 hardware. A node flashed before the loader layout needs one cable flash first. The
-ESP32-S3 boards cannot receive an update, but relay one and can send one. A node on USB sends the image
+ESP32 boards cannot receive an update, but relay one and can send one. A node on USB sends the image
 through the mesh: from the web page (*Remote nodes*), or unattended with `agnctl fwsend`
 or the `agnctl` dashboard:
 
@@ -404,7 +412,7 @@ python3 -m http.server 8000        # then open http://localhost:8000/web/
 One page, `web/index.html` with `hub.js`:
 
 - **Flash** a board: nRF52 by in-browser serial DFU (`nrf-dfu.js`) with a UF2 fallback,
-  ESP32-S3 by ESP Web Tools.
+  ESP32 by ESP Web Tools.
 - **Set up** the node over USB: one button for a companion or a repeater, then name,
   Bluetooth PIN, Reticulum mode, radio, battery calibration, sleep and low-battery
   cut-off, controller key, and a raw console.

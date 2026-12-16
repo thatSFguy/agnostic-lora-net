@@ -9,8 +9,9 @@ static const uint16_t RADIO_MAX_FRAME = 255;
 // The SX1262 sits on the default global `SPI`, whose pins are remapped to the LoRa
 // pins in begin() (the MeshCore approach — reuse SPI, don't spin up a second SPIM
 // instance, which hangs on nRF52).
+static Module* lora_mod = nullptr;
 static Module* make_lora_module() {
-    return new Module(LORA_SPI_NSS, LORA_DIO1, LORA_NRST, LORA_BUSY);
+    return lora_mod = new Module(LORA_SPI_NSS, LORA_DIO1, LORA_NRST, LORA_BUSY);
 }
 
 // ---- Board power rails: VEXT + front-end module (Heltec V4) -----------------
@@ -52,10 +53,21 @@ RadioCfg radio_default_config() {
     c.bw_hz      = (uint32_t)lroundf(PHY_BW_KHZ * 1000.0f);
     c.sf         = PHY_SF;
     c.cr         = PHY_CODING_RATE;
-    c.power_dbm  = PHY_TX_POWER_DBM;
+    c.power_dbm  = LORA_DEFAULT_TX_POWER_DBM;
     c.sync       = PHY_SYNC_WORD;
     c.preamble   = PHY_PREAMBLE_SYMS;
     return c;
+}
+
+int8_t radio_real_power(int8_t p) {
+    if (p > LORA_MAX_TX_POWER_DBM) p = LORA_MAX_TX_POWER_DBM;
+#if defined(AGN_RADIO_SX1276)
+    // The antenna is on PA_BOOST, which does 2..17 and 20 dBm. Below 2 RadioLib would switch to
+    // the other output, which is not connected.
+    if (p < 2) p = 2;
+    if (p == 18 || p == 19) p = 17;
+#endif
+    return p;
 }
 
 // Static members.
@@ -122,15 +134,18 @@ int16_t RadioHal::begin(RadioRxCallback on_rx, const RadioCfg& cfg) {
 
 // Everything the chip forgets when it resets. Called at boot and again if it stops answering.
 int16_t RadioHal::configure() {
-    // Range-check the configured TX power against the hardware ceiling.
-    int8_t power = cfg_.power_dbm;
-    if (power > LORA_MAX_TX_POWER_DBM) power = LORA_MAX_TX_POWER_DBM;
+    const int8_t power = cfg_.power_dbm = radio_real_power(cfg_.power_dbm);
 
-    const float freq_mhz = (float)cfg_.freq_hz / 1.0e6f;
+    const float freq_mhz = carrier_mhz(cfg_.freq_hz);
     const float bw_khz   = (float)cfg_.bw_hz / 1000.0f;
 
     // Apply the full network-wide PHY in one shot. All nodes share
     // these exact values or they can't hear each other.
+#if defined(AGN_RADIO_SX1276)
+    tcxo_ = false;
+    int16_t st = radio_.begin(freq_mhz, bw_khz, cfg_.sf, cfg_.cr, cfg_.sync, power, cfg_.preamble, 0 /* auto gain */);
+    if (st == RADIOLIB_ERR_NONE) st = radio_.setCurrentLimit(140);   // begin() leaves 60 mA, too little above ~13 dBm
+#else
     int16_t st = radio_.begin(
         freq_mhz,              // carrier (default 904.375 MHz)
         bw_khz,                // bandwidth (default 250 kHz)
@@ -149,6 +164,7 @@ int16_t RadioHal::configure() {
         st = radio_.begin(freq_mhz, bw_khz, cfg_.sf, cfg_.cr,
                           cfg_.sync, power, cfg_.preamble, 0.0f);
     }
+#endif
     if (st != RADIOLIB_ERR_NONE) return st;
 
     // CRC on, explicit header (RadioLib default) — matches the LongFast preset (§3).
@@ -169,7 +185,7 @@ int16_t RadioHal::configure() {
         { LR11x0::MODE_WIFI,  {} }, END_OF_MODE_TABLE };
     radio_.setRfSwitchTable(rfsw_pins, rfsw_table);
     (void)radio_.setRxBoostedGainMode(true);
-#else
+#elif !defined(AGN_RADIO_SX1276)      // the SX1276 board switches its antenna by itself
     // SX1262 boards route the antenna switch through DIO2.
     st = radio_.setDio2AsRfSwitch(true);
     if (st != RADIOLIB_ERR_NONE) return st;
@@ -187,6 +203,8 @@ int16_t RadioHal::configure() {
     // raises it on DIO1; the LR1110 names the same hook setIrqAction.)
 #if defined(AGN_RADIO_LR1110)
     radio_.setIrqAction(RadioHal::isr);
+#elif defined(AGN_RADIO_SX1276)
+    radio_.setDio0Action(RadioHal::isr, RISING);
 #else
     radio_.setDio1Action(RadioHal::isr);
 #endif
@@ -218,11 +236,10 @@ void RadioHal::recover() {
 // any peer still on the old PHY — a network-wide change must be coordinated (a
 // "retune"; see docs/remote-config.md).
 int16_t RadioHal::apply_config(const RadioCfg& c) {
-    int8_t power = c.power_dbm;
-    if (power > LORA_MAX_TX_POWER_DBM) power = LORA_MAX_TX_POWER_DBM;
+    const int8_t power = radio_real_power(c.power_dbm);
 
     int16_t st;
-    if ((st = radio_.setFrequency((float)c.freq_hz / 1.0e6f))      != RADIOLIB_ERR_NONE) return st;
+    if ((st = radio_.setFrequency(carrier_mhz(c.freq_hz)))      != RADIOLIB_ERR_NONE) return st;
     if ((st = radio_.setBandwidth((float)c.bw_hz / 1000.0f))       != RADIOLIB_ERR_NONE) return st;
     if ((st = radio_.setSpreadingFactor(c.sf))                     != RADIOLIB_ERR_NONE) return st;
     if ((st = radio_.setCodingRate(c.cr))                          != RADIOLIB_ERR_NONE) return st;
@@ -230,7 +247,7 @@ int16_t RadioHal::apply_config(const RadioCfg& c) {
     if ((st = radio_.setOutputPower(power))                        != RADIOLIB_ERR_NONE) return st;
     if ((st = radio_.setPreambleLength(c.preamble))               != RADIOLIB_ERR_NONE) return st;
 
-    cfg_ = c;
+    cfg_ = c; cfg_.power_dbm = power;
     arm_rx();   // re-enter RX with the new PHY in force
     return RADIOLIB_ERR_NONE;
 }
@@ -239,7 +256,7 @@ void RadioHal::arm_rx() {
     state_ = RX;
     fem_set_tx(false);   // FEM to RX/bypass (no-op without a FEM)
     rx_defer_ = false;
-#if defined(AGN_RADIO_LR1110)
+#if defined(AGN_RADIO_LR1110) || defined(AGN_RADIO_SX1276)
     if (radio_.startReceive() != RADIOLIB_ERR_NONE) refused_ = true;
 #else
     // Also latch "preamble detected" in the IRQ status (not on DIO1) so start_cad()
@@ -281,9 +298,16 @@ bool RadioHal::receiving() {
     return false;
 #else
     if (state_ != RX) return false;
+#  if defined(AGN_RADIO_SX1276)
+    // Live modem status instead of interrupt flags: bit 3 header valid, bit 1 synchronised.
+    const uint8_t f = lora_mod->SPIreadRegister(RADIOLIB_SX127X_REG_MODEM_STAT);
+    bool hdr = (f & 0x08) != 0;
+    bool pre = (f & 0x02) != 0;
+#  else
     uint32_t f = radio_.getIrqFlags();
     bool hdr = (f & (1UL << RADIOLIB_IRQ_HEADER_VALID)) != 0;
     bool pre = (f & (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED)) != 0;
+#  endif
     if (!hdr && !pre) { rx_defer_ = false; return false; }
     uint32_t now = millis();
     if (!rx_defer_) { rx_defer_ = true; rx_defer_t0_ = now; }
@@ -354,6 +378,11 @@ bool RadioHal::poll() {
         (int32_t)(millis() - next_cad_ms_) >= 0)
         start_cad();
 
+    if (!tcxo_ && state_ == RX && pend_len_ == 0 && !dio1_flag_ && millis() - good_rx_ms_ > 600000) {
+        good_rx_ms_ = millis();
+        if (trim_.silent()) { if (radio_.setFrequency(carrier_mhz(cfg_.freq_hz)) != RADIOLIB_ERR_NONE) refused_ = true; arm_rx(); }
+    }
+
     if (!dio1_flag_) return false;
     dio1_flag_ = false;
 
@@ -368,6 +397,7 @@ bool RadioHal::poll() {
     if (state_ == CAD) {
         // Scan verdict for the parked frame.
         int16_t res = radio_.getChannelScanResult();
+        if (res == RADIOLIB_PREAMBLE_DETECTED) res = RADIOLIB_LORA_DETECTED;   // the SX1276's word for it
         if (res == RADIOLIB_LORA_DETECTED && cad_tries_ + 1 < CAD_MAX_TRIES) {
             // Channel busy: hold off and listen. Randomized exponential backoff
             // (~20-100 ms doubling per round) so two waiting senders don't fire
@@ -399,6 +429,11 @@ bool RadioHal::poll() {
         if (!ferr_seen_ || ferr_last_ < ferr_min_) ferr_min_ = ferr_last_;
         if (!ferr_seen_ || ferr_last_ > ferr_max_) ferr_max_ = ferr_last_;
         ferr_seen_ = true;
+        // arm_rx() below puts the radio back into receive on the corrected carrier.
+        // Both chip families report how far this radio is above the sender, hence the minus.
+        good_rx_ms_ = millis();
+        if (!tcxo_ && trim_.heard(-ferr_last_) &&
+            radio_.setFrequency(carrier_mhz(cfg_.freq_hz)) != RADIOLIB_ERR_NONE) refused_ = true;
         rx_count_++;
         if (on_rx_) on_rx_(buf, len, last_rssi_, last_snr_);
     } else {

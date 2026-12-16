@@ -77,11 +77,22 @@ void test_rnode_mode_resumes_when_the_port_closes() {
     p.begin(); p.cancel(); TEST_ASSERT_FALSE(p.resume(false, t)); TEST_ASSERT_FALSE(p.resume(false, t += 5000));  // `kiss off`
 }
 
+// The next RNode program must not have to wait for the pause to run out.
+void test_rnode_mode_resumes_on_a_detection_request() {
+    mesh::KissPause p; const uint8_t det[] = {0xC0, 0xC0, 0x08, 0x73}, page[] = {0xC0, 0xFF, 0xC0, 0x0A, 'i', 'n', 'f', 'o', 0x0A};
+    for (uint8_t c : det) TEST_ASSERT_FALSE(p.detect(c));             // not paused
+    p.begin();
+    for (uint8_t c : page) TEST_ASSERT_FALSE(p.detect(c));            // the set-up page wakes the console
+    for (int i = 0; i < 3; i++) TEST_ASSERT_FALSE(p.detect(det[i]));
+    TEST_ASSERT_TRUE(p.detect(det[3])); TEST_ASSERT_FALSE(p.active());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_every_number_space_is_random);
     RUN_TEST(test_replies_after_restart_are_delivered);
     RUN_TEST(test_ble_name);
     RUN_TEST(test_rnode_mode_resumes_when_the_port_closes);
+    RUN_TEST(test_rnode_mode_resumes_on_a_detection_request);
     return UNITY_END();
 }

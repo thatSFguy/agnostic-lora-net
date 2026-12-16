@@ -16,7 +16,8 @@
 
 #if !defined(AGN_BOARD_RAK4631) && !defined(AGN_BOARD_XIAO) && \
     !defined(AGN_BOARD_PROMICRO) && !defined(AGN_BOARD_T1000) && \
-    !defined(AGN_BOARD_HELTEC_V4) && !defined(AGN_BOARD_XIAO_S3)
+    !defined(AGN_BOARD_HELTEC_V4) && !defined(AGN_BOARD_XIAO_S3) && \
+    !defined(AGN_BOARD_TLORA_V21)
 #  define AGN_BOARD_RAK4631   // default (also used by the host compile-check env)
 #endif
 
@@ -128,6 +129,27 @@
 #  define LORA_SPI_MOSI  9
 #  define LORA_RXEN      38
 #  define LORA_TCXO_VOLTAGE 1.8f
+
+#elif defined(AGN_BOARD_TLORA_V21)
+// LilyGo T-LoRa V2.1-1.6 (T3 V1.6.1): classic ESP32 (PICO-D4, 4 MB) + SX1276, 0.96" screen,
+// USB through a CH9102 serial chip. An exception to the board baseline in CONTRIBUTING.md.
+// The SX1276 has no BUSY line and signals on DIO0 (receive, transmit and scan done), which is
+// what LORA_DIO1 means to the HAL; its own DIO1 reports a detected scan.
+// GPIO16/17 belong to the PICO-D4's flash: the "OLED reset 16" of other pin lists must stay unused.
+#  define AGN_RADIO_SX1276
+#  define LORA_SPI_NSS   18
+#  define LORA_DIO1      26   // the chip's DIO0
+#  define LORA_NRST      23
+#  define LORA_BUSY      33   // the chip's DIO1
+#  define LORA_SPI_SCK   5
+#  define LORA_SPI_MISO  19
+#  define LORA_SPI_MOSI  27
+#  define LORA_TCXO_VOLTAGE 0.0f      // crystal; nothing to configure on this chip
+#  define LORA_MAX_TX_POWER_DBM     20
+#  define LORA_DEFAULT_TX_POWER_DBM 17  // 20 dBm is rated for 1 % duty only (SX1276 datasheet)
+#  define AGN_USB_UART                  // no native USB: a closed port cannot be noticed
+#  define AGN_SCREEN_SDA 21
+#  define AGN_SCREEN_SCL 22
 #endif
 
 // ---------------------------------------------------------------------------
@@ -148,4 +170,9 @@
 #define PHY_TX_POWER_DBM  22        // SX1262 max (Meshtastic parity); FCC 915 ISM allows it
 
 // SX1262 hardware ceiling (used to range-check PHY_TX_POWER_DBM at init).
-#define LORA_MAX_TX_POWER_DBM 22
+#ifndef LORA_MAX_TX_POWER_DBM
+#  define LORA_MAX_TX_POWER_DBM 22
+#endif
+#ifndef LORA_DEFAULT_TX_POWER_DBM
+#  define LORA_DEFAULT_TX_POWER_DBM PHY_TX_POWER_DBM
+#endif

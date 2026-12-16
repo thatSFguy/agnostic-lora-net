@@ -170,8 +170,21 @@ public:
             return a->isAdvertising() || a->start();
         }
         void stop() { ble_compat::st.adv_wanted = false; if (NimBLEDevice::isInitialized()) NimBLEDevice::getAdvertising()->stop(); }
+        // From the loop. A peer that goes away while it is still connecting (a phone with an old
+        // pairing does) stops the advertising without a disconnect event: the node became
+        // invisible until its next restart. True when it had to be started again.
+        bool tick(uint32_t now) {
+            using namespace ble_compat;
+            if (!st.adv_wanted || now - tick_ms_ < 2000) return false;
+            tick_ms_ = now;
+            if (NimBLEDevice::getServer()->getConnectedCount() || NimBLEDevice::getAdvertising()->isAdvertising()) { off_ = 0; return false; }
+            if (++off_ < 2) return false;                   // between two events: look again
+            off_ = 0;
+            return NimBLEDevice::getAdvertising()->start();
+        }
         char name[32] = "ALN";
     private:
+        uint32_t tick_ms_ = 0; uint8_t off_ = 0;
         bool restart_ = true; uint16_t fast_ = 32, slow_ = 244;
     } Advertising;
     struct Scan { void clearData() {} void addName() {} } ScanResponse;                 // the name, in start()

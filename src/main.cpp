@@ -25,6 +25,7 @@
 #include "telemetry.h"
 #include "kiss.h"
 #include "kiss_pause.h"
+#include "screen.h"
 #include "rnode.h"
 #include "rns_edge.h"
 #include "rns_fanout.h"
@@ -69,7 +70,13 @@ static const char FW_BUILD[] = __DATE__ " " __TIME__;
 // the #define below so its internals reach the real CDC object.
 class NonBlockingUSB : public Stream {
 public:
+#if defined(AGN_USB_UART)
+    // A real serial line at a fixed speed: buffers large enough for a Reticulum frame while the
+    // loop is busy, and for a few console lines without waiting.
+    void begin(uint32_t baud)        { Serial.setRxBufferSize(2048); Serial.setTxBufferSize(2048); Serial.begin(baud); }
+#else
     void begin(uint32_t baud)        { Serial.begin(baud); }
+#endif
     int  available()        override { return Serial.available(); }
     int  read()             override { return Serial.read(); }
     int  peek()             override { return Serial.peek(); }
@@ -136,6 +143,10 @@ static uint32_t        led_off_ms     = 0;   // heartbeat-wink off deadline
 #ifdef LED_BUILTIN
 static inline void led_on()  { digitalWrite(LED_BUILTIN, LED_STATE_ON); }
 static inline void led_off() { digitalWrite(LED_BUILTIN, !LED_STATE_ON); }
+#endif
+
+#ifdef AGN_SCREEN_SDA
+static Screen screen;
 #endif
 
 // --- SAR file transfer state (the "app" riding on the backbone) ---
@@ -278,6 +289,27 @@ static bool rf_read(RadioCfg& out) {
     return true;
 }
 
+// The carrier correction of a radio on a plain crystal. Written when it moved, at most hourly.
+static const char     TRIM_PATH[] = "/agn_trim.cfg";
+static const uint32_t TRIM_MAGIC  = 0x54464741;   // "AGFT"
+struct __attribute__((packed)) TrimStore { uint32_t magic; int32_t hz; };
+static void trim_load() {
+    TrimStore rec;
+    File f(InternalFS);
+    if (!f.open(TRIM_PATH, FILE_O_READ)) return;
+    int n = f.read((void*)&rec, sizeof(rec));
+    f.close();
+    if (n == (int)sizeof(rec) && rec.magic == TRIM_MAGIC) radio.set_trim_hz(rec.hz);
+}
+static void trim_tick() {
+    static int32_t saved = radio.trim_known_hz(); static uint32_t next_ms = 0;
+    if (radio.trim_known_hz() == saved || (int32_t)(millis() - next_ms) < 0) return;
+    next_ms = millis() + 3600000; saved = radio.trim_known_hz();
+    TrimStore want; want.magic = TRIM_MAGIC; want.hz = saved;
+    store_save(TRIM_PATH, &want, sizeof(want));
+    char l[64]; snprintf(l, sizeof(l), "[rf] crystal correction %ld Hz", (long)saved); Serial.println(l);
+}
+
 static void rf_save(const RadioCfg& c) {
     RfStore want; want.magic = RF_MAGIC; want.cfg = c;
     store_save(RF_PATH, &want, sizeof(want));
@@ -295,13 +327,19 @@ static void rf_save(const RadioCfg& c) {
   #define AGN_VBAT_PIN PIN_A0             // WisBlock base routes VBAT/divider to A0
 #elif defined(AGN_BOARD_PROMICRO)
   #define AGN_VBAT_PIN BATTERY_PIN        // faketec variant names it BATTERY_PIN (17)
+#elif defined(AGN_BOARD_TLORA_V21)
+  #define AGN_VBAT_PIN 35                 // half the battery voltage
+  #define AGN_VBAT_MV_SCALE 2.0f          // read in calibrated mV, so usable without `batt cal`
 #elif defined(PIN_VBAT)
   #define AGN_VBAT_PIN PIN_VBAT
 #endif
 static const char     BATT_PATH[]  = "/agn_batt.cfg";
 static const uint32_t BATT_MAGIC   = 0x54424741;   // "AGBT"
 struct __attribute__((packed)) BattStore { uint32_t magic; float scale; };
-static float    batt_scale   = 0.0f;    // mV per ADC count; 0 = uncalibrated
+#ifndef AGN_VBAT_MV_SCALE
+  #define AGN_VBAT_MV_SCALE 0.0f
+#endif
+static float    batt_scale   = AGN_VBAT_MV_SCALE;    // mV per ADC count; 0 = uncalibrated
 static uint16_t batt_last_mv = 0;       // refreshed ~60 s; heartbeat prints this
 
 static uint16_t batt_raw() {
@@ -310,10 +348,14 @@ static uint16_t batt_raw() {
     pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, LOW);
     delayMicroseconds(200);              // divider settle
   #endif
+    uint32_t acc = 0;
+  #if defined(ESP32)
+    for (uint8_t i = 0; i < 8; i++) acc += analogReadMilliVolts(AGN_VBAT_PIN);
+  #else
     analogReference(AR_INTERNAL);        // 0.6 V ref x6 = 3.6 V range
     analogReadResolution(12);
-    uint32_t acc = 0;
     for (uint8_t i = 0; i < 8; i++) acc += analogRead(AGN_VBAT_PIN);
+  #endif
   #ifdef AGN_VBAT_EN
     pinMode(AGN_VBAT_EN, INPUT);         // disconnect divider — it drains the cell
   #endif
@@ -810,6 +852,9 @@ static void ble_kiss_frame(const uint8_t* fr, uint16_t n) {
 }
 
 static void ble_poll() {
+#if defined(ESP32)
+    if (Bluefruit.Advertising.tick(millis())) Serial.println("[ble] advertising had stopped: started again");
+#endif
     if (!ble_inited) return;   // stack not up (BLE never enabled) — nothing to service
     ble_evt_drain();           // print latched BLE events from loop context (never in callbacks)
     ble_conn_param_tick();     // keep the notify hop's connection interval fast (BR-11)
@@ -3057,14 +3102,14 @@ static void print_info() {
     Serial.println(l);
 #endif
     char dl[220];
-    snprintf(dl, sizeof(dl), "diag resend=%lu linkdup=%lu rxerr=%lu crc=%lu hdr=%lu  cad=%lu inframe=%lu inpre=%lu waitout=%lu  ferr=%ldHz (%ld..%ld) osc=%s",
+    snprintf(dl, sizeof(dl), "diag resend=%lu linkdup=%lu rxerr=%lu crc=%lu hdr=%lu  cad=%lu inframe=%lu inpre=%lu waitout=%lu  ferr=%ldHz (%ld..%ld) osc=%s trim=%ld",
              (unsigned long)diag_resends, (unsigned long)diag_link_dups,
              (unsigned long)radio.rx_err_count(), (unsigned long)radio.rx_crc_err_count(),
              (unsigned long)radio.rx_hdr_err_count(), (unsigned long)radio.cad_count(),
              (unsigned long)radio.cad_in_frame_count(), (unsigned long)radio.cad_in_pre_count(),
              (unsigned long)radio.cad_defer_forced_count(),
              (long)radio.last_ferr_hz(), (long)radio.min_ferr_hz(), (long)radio.max_ferr_hz(),
-             radio.tcxo() ? "tcxo" : "xtal");
+             radio.tcxo() ? "tcxo" : "xtal", (long)radio.trim_hz());
     Serial.println(dl);
     snprintf(dl, sizeof(dl), "radio restarts=%lu lateirq=%lu", (unsigned long)radio.recover_count(), (unsigned long)radio.late_irq_count());
     Serial.println(dl);
@@ -3121,7 +3166,9 @@ static void print_info() {
 // Bench-verify on first use per board (RTC reg name on S3 / serial-DFU magic on each bootloader).
 static void enter_bootloader() {
 #if defined(ESP32)
+#  if defined(RTC_CNTL_FORCE_DOWNLOAD_BOOT)      // not on the classic ESP32: its serial chip does it
     REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+#  endif
     esp_restart();
 #else
     const uint32_t SERIAL_DFU_MAGIC = 0x4E;   // DFU_MAGIC_SERIAL_ONLY_RESET (Adafruit nRF52 boot)
@@ -3898,8 +3945,13 @@ static void console_exec(char* line, Print* out) {
 // report that (DTR): it only knows whether a cable with a host is there. But a port nobody has
 // open is not read either, so what the console printed last stays in the output FIFO.
 // Meaningful only while the console prints, i.e. not in RNode mode.
+// With a separate serial chip there is nothing to see at all: the port counts as open for 30 s
+// after the host last sent something. agnctl asks every 3 s; the set-up page wakes the node again.
+static uint32_t usb_rx_ms = 0;
 static bool usb_port_open() {
-#if defined(ESP32) && ARDUINO_USB_MODE
+#if defined(AGN_USB_UART)
+    return millis() - usb_rx_ms < 30000;
+#elif defined(ESP32) && ARDUINO_USB_MODE
     static uint32_t read_ms = 0;
     if ((bool)usb_serial && usb_serial_jtag_ll_txfifo_writable()) read_ms = millis();
     return millis() - read_ms < 1000;
@@ -3925,6 +3977,7 @@ static void poll_console() {
 
     while (Serial.available()) {
         uint8_t c = (uint8_t)Serial.read();
+        usb_rx_ms = millis();
 
         if (kiss_mode) {
             // USB is a KISS TNC: data frames go to the pinned destination; the
@@ -3958,6 +4011,12 @@ static void poll_console() {
                     }
                 }   // other commands (TXDELAY etc.) accepted and ignored, per KISS
             }
+            continue;
+        }
+
+        if (kiss_pause.detect(c)) {
+            kiss_mode = true; usb_serial.quiet = true; len = 0;
+            kiss_rx.feed(0xC0); kiss_rx.feed(0x08); kiss_rx.feed(0x73);
             continue;
         }
 
@@ -4118,9 +4177,16 @@ void setup() {
                            ble_pin, (int)ble_advertising, ble_inited ? "up" : "lazy"); Serial.println(m); }
 #endif
 
+#ifdef AGN_SCREEN_SDA
+    screen.begin();
+    Serial.println(screen.present() ? "screen: found" : "screen: none");
+    screen.message("agnostic LoRa net", AGN_FW_VERSION);
+#endif
     Serial.println("initializing radio...");
     Serial.flush();
     RadioCfg rfcfg = rf_load();   // persisted PHY, or compile-time defaults on first boot
+    rfcfg.power_dbm = radio_real_power(rfcfg.power_dbm);
+    trim_load();
     rf_work = rfcfg;              // staging copy starts from what's actually applied
     rf_print(rfcfg, "active");
     int16_t st = radio.begin(on_rx, rfcfg);
@@ -4141,6 +4207,9 @@ void setup() {
                 lastp = millis();
                 char m[64];
                 snprintf(m, sizeof(m), "RADIO INIT FAILED: %d", (int)st);
+#ifdef AGN_SCREEN_SDA
+                screen.message("RADIO FAILED", m + 19);
+#endif
                 Serial.println(m);
             }
         }
@@ -4192,6 +4261,9 @@ static void lowbatt_cutoff() {
     }
 #endif
     radio.sleep();
+#ifdef AGN_SCREEN_SDA
+    screen.on(false);
+#endif
     for (;;) {
         for (uint8_t i = 0; i < 60; i++) {
             wdt_feed();
@@ -4202,6 +4274,37 @@ static void lowbatt_cutoff() {
         if (batt_last_mv >= pwr_resume_mv || batt_last_mv < PWR_PLAUSIBLE_MV) node_reboot();
     }
 }
+
+#ifdef AGN_SCREEN_SDA
+// Once a second; off while the node is set to sleep (a repeater nobody looks at).
+static void screen_tick() {
+    static uint32_t next_ms = 3000;                  // the start-up message stays a moment
+    screen.on(!pwr_sleep);
+    screen.tick();
+    if (!screen.is_on() || (int32_t)(millis() - next_ms) < 0) return;
+    next_ms = millis() + 1000;
+    mesh::NodeStatus s;
+    char id[33], nm[16]; nid_hex(my_id, id); snprintf(nm, sizeof(nm), "ALN-%.8s", id);
+    s.title = node_name[0] ? node_name : nm;
+    s.nodes = router->routes().count() ? router->routes().count() - 1u : 0;
+    for (uint8_t i = 0; i < mesh::MAX_NEIGHBORS; i++) {
+        const mesh::Neighbor* n = router->neighbors().at(i);
+        if (!n->used) continue;
+        s.direct++;
+        const AnnCache* c = ann_cache_find(n->id);
+        if (!c) continue;
+        const int r = (int)c->rssi;
+        if (!s.rssi_best || r > s.rssi_best)   s.rssi_best = r;
+        if (!s.rssi_worst || r < s.rssi_worst) s.rssi_worst = r;
+    }
+    s.sent = radio.tx_count(); s.heard = radio.rx_count();
+    s.ble_on = ble_advertising; s.ble_connected = ble_connected; s.pin = ble_pin;
+    s.batt_mv = batt_last_mv; s.batt_pct = batt_last_mv ? batt_pct(batt_last_mv) : 0;
+    s.up_s = (millis() - boot_ms) / 1000u;
+    static mesh::StatusLines l; l.format(s);
+    screen.show(l, millis());
+}
+#endif
 
 static void agn_loop_once() {
     static bool wdt_armed = false;
@@ -4268,6 +4371,7 @@ static void agn_loop_once() {
     // 1) Service the radio (TX-done / RX-done). Cheap when nothing is pending; this
     //    is the only place SPI work happens, keeping the radio core non-blocking.
     radio.poll();
+    trim_tick();
     { static uint32_t seen = 0;
       if (radio.recover_count() != seen) {
           seen = radio.recover_count();
@@ -4355,6 +4459,10 @@ static void agn_loop_once() {
 #ifdef AGN_FW_LOADER
     fw_tick();
     fwx_tick();
+#endif
+
+#ifdef AGN_SCREEN_SDA
+    screen_tick();
 #endif
 
 #ifdef AGN_BLE

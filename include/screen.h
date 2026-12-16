@@ -1,0 +1,55 @@
+// screen.h: the small status screen (SSD1306, 128x64, I2C) of boards that define AGN_SCREEN_SDA.
+//
+// Shows the lines of lib/mesh/status_lines.h. Drawing goes to a buffer; the buffer goes out one
+// eighth at a time, one per loop pass (about 3 ms each), so the radio is never kept waiting. The
+// picture moves by a pixel or two every minute against burn-in.
+#pragma once
+#include <Arduino.h>
+#include "board_config.h"
+#if defined(AGN_SCREEN_SDA)
+#include <U8g2lib.h>
+// Through a macro: PlatformIO scans includes without looking at #if, and would build the I2C
+// library for every board. It does not build for all of them.
+#define AGN_WIRE_H <Wire.h>
+#include AGN_WIRE_H
+#include "status_lines.h"
+
+class Screen {
+public:
+    void begin() {
+        Wire.begin(AGN_SCREEN_SDA, AGN_SCREEN_SCL);
+        Wire.beginTransmission(0x3C);
+        present_ = Wire.endTransmission() == 0;
+        if (!present_) return;
+        g_.setBusClock(400000);
+        g_.begin();
+        g_.setContrast(60);
+    }
+    bool present() const { return present_; }
+    // Two lines at once, e.g. at start-up or when the radio fails.
+    void message(const char* a, const char* b) {
+        if (!present_) return;
+        g_.clearBuffer();
+        g_.setFont(u8g2_font_7x13B_tr); g_.drawStr(0, 24, a);
+        g_.setFont(u8g2_font_6x10_tr);  g_.drawStr(0, 44, b);
+        g_.sendBuffer(); row_ = 8;
+    }
+    void on(bool yes) { if (present_ && yes != on_) { on_ = yes; g_.setPowerSave(yes ? 0 : 1); } }
+    bool is_on() const { return present_ && on_; }
+    // Draw; sent by the following tick()s.
+    void show(const mesh::StatusLines& l, uint32_t now) {
+        if (!is_on()) return;
+        const uint8_t dx = (uint8_t)(now / 60000 % 3), dy = (uint8_t)(now / 180000 % 2);
+        g_.clearBuffer();
+        g_.setFont(u8g2_font_7x13B_tr); g_.drawStr(dx, 10 + dy, l.title);
+        g_.setFont(u8g2_font_6x10_tr);
+        for (uint8_t i = 0; i < mesh::StatusLines::LINES; i++) g_.drawStr(dx, 22 + dy + 10 * i, l.line[i]);
+        row_ = 0;
+    }
+    void tick() { if (is_on() && row_ < 8) g_.updateDisplayArea(0, row_++, 16, 1); }
+private:
+    U8G2_SSD1306_128X64_NONAME_F_HW_I2C g_{U8G2_R0, U8X8_PIN_NONE, AGN_SCREEN_SCL, AGN_SCREEN_SDA};
+    bool present_ = false, on_ = true;
+    uint8_t row_ = 8;
+};
+#endif

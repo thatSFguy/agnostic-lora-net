@@ -110,6 +110,7 @@ const tests = {
   async 'an ESP32-S3 board with firmware without Bluetooth can be set up in both roles'() {
     await fresh(); mesh.hasBle = false; mesh.kiss = mesh.kissSaved = false; await click('mode-flash');
     await ev(`board.value = 'xiao-s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-xiao-s3\.manifest\.json$/);
+    await ev(`board.value = 'tlora-v21'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-tlora-v21\.manifest\.json$/);
     await ev('setStep(3)'); await click('provConnectUsb'); await until(`advstate.textContent.includes('No Bluetooth')`, 8000);
     assert.deepEqual(await ev(`['enable', 'disable', 'newpin', 'setbtn'].map(i => document.getElementById(i).disabled)`), [true, true, true, true]);
     await click('role_companion'); await until(`provMsg.className === 'ok' && provMsg.textContent.includes('Set up as a companion') && provMsg.textContent.includes('over USB')`, 9000);

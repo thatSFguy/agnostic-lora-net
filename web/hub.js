@@ -11,7 +11,7 @@ const RELEASE_BASE = 'https://github.com/thatSFguy/agnostic-lora-net/releases/la
 const BOARD_FILE = { rak:'agn-rak', xiao:'agn-xiao', promicro:'agn-promicro' };
 // ESP32-S3 boards don't use the nRF52 serial-DFU path — they flash via ESP Web Tools
 // (Web Serial). Map board -> the ESP Web Tools manifest basename under ./fw/.
-const ESP32_MANIFEST = { 'xiao-s3':'agn-xiao-s3', 'heltec-v4':'agn-heltec-v4' };
+const ESP32_MANIFEST = { 'xiao-s3':'agn-xiao-s3', 'heltec-v4':'agn-heltec-v4', 'tlora-v21':'agn-tlora-v21' };
 const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e', NUS_RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e', NUS_TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
 function log(m) { const el=$('log'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }

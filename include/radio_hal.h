@@ -19,6 +19,7 @@
 #include <RadioLib.h>
 #include "packet.h"
 #include "radio_watch.h"
+#include "freq_trim.h"
 #include "board_config.h"
 
 // The radio chip is selected per-board in board_config.h. RadioLib's LR1110 and
@@ -26,6 +27,8 @@
 // `AgnRadio` type and branches only for chip-specific RF-switch setup (radio_hal.cpp).
 #if defined(AGN_RADIO_LR1110)
 typedef LR1110 AgnRadio;
+#elif defined(AGN_RADIO_SX1276)
+typedef SX1276 AgnRadio;   // T-LoRa V2.1-1.6
 #else
 typedef SX1262 AgnRadio;   // default: RAK4631 / XIAO / Pro Micro / Heltec V4
 #endif
@@ -61,6 +64,10 @@ struct RadioCfg {
 // The compile-time network defaults (board_config.h PHY_*). Used when no config has
 // been persisted yet, and as the target of a `rf default` reset.
 RadioCfg radio_default_config();
+
+// The nearest power this board's radio can really send at. Applied to every configuration, so
+// config(), telemetry and the controller see the real value.
+int8_t radio_real_power(int8_t dbm);
 
 class RadioHal {
 public:
@@ -143,6 +150,11 @@ public:
     int32_t  min_ferr_hz()  const { return ferr_min_; }
     int32_t  max_ferr_hz()  const { return ferr_max_; }
     bool     tcxo() const         { return tcxo_; }
+    // Carrier correction of a radio on a plain crystal (freq_trim.h); 0 with a TCXO. The node
+    // remembers it: set it before begin().
+    int32_t  trim_hz() const      { return trim_.hz(); }
+    int32_t  trim_known_hz() const { return trim_.known(); }
+    void     set_trim_hz(int32_t hz) { trim_.set(hz); }
     uint32_t cad_count() const        { return cad_count_; }
     uint32_t cad_in_frame_count() const { return cad_in_frame_; }
     uint32_t cad_in_pre_count() const   { return cad_in_pre_; }
@@ -183,6 +195,9 @@ private:
     int32_t  ferr_last_ = 0, ferr_min_ = 0, ferr_max_ = 0;
     bool     ferr_seen_ = false;
     bool     tcxo_ = true;
+    mesh::FreqTrim trim_;
+    uint32_t good_rx_ms_ = 0;        // last good frame, or last change of the correction for want of one
+    float    carrier_mhz(uint32_t hz) const { return (float)((double)((int64_t)hz + trim_.hz()) / 1.0e6); }
     uint32_t cad_count_ = 0, cad_in_frame_ = 0, cad_in_pre_ = 0, cad_defer_forced_ = 0;
     uint32_t tx_start_ms_ = 0, tx_starts_ = 0;
     uint32_t op_start_ms_ = 0, op_limit_ms_ = 0;   // the running transmission or scan (radio_watch.h)

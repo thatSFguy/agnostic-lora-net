@@ -48,10 +48,10 @@ jobs:
           set -o pipefail
           pio run -e wiscore_rak4631 -e xiao_nrf52 -e promicro -e tracker_t1000_e 2>&1 | tee build_nrf52.log
 
-      - name: Build ESP32 firmware (XIAO ESP32-S3 + Heltec V4)
+      - name: Build ESP32 firmware (XIAO ESP32-S3 + Heltec V4 + T-LoRa V2.1)
         run: |
           set -o pipefail
-          pio run -e xiao_esp32s3 -e heltec_v4 2>&1 | tee build_esp32.log
+          pio run -e xiao_esp32s3 -e heltec_v4 -e tlora_v21 2>&1 | tee build_esp32.log
 
       # Size budget gate (docs/size-budget.md): emits a per-board flash/RAM
       # table into the job summary and fails the build if any board exceeds
@@ -115,6 +115,11 @@ jobs:
             agn-heltec-v4-partitions.bin
             agn-heltec-v4-bootapp0.bin
             agn-heltec-v4.bin
+            agn-tlora-v21.manifest.json
+            agn-tlora-v21-bootloader.bin
+            agn-tlora-v21-partitions.bin
+            agn-tlora-v21-bootapp0.bin
+            agn-tlora-v21.bin
 
       - name: Release (tag builds only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -142,6 +147,11 @@ jobs:
             agn-heltec-v4-partitions.bin
             agn-heltec-v4-bootapp0.bin
             agn-heltec-v4.bin
+            agn-tlora-v21.manifest.json
+            agn-tlora-v21-bootloader.bin
+            agn-tlora-v21-partitions.bin
+            agn-tlora-v21-bootapp0.bin
+            agn-tlora-v21.bin
           generate_release_notes: true
 
   # Host-side session library for custom (Path B) apps — pure Python, no

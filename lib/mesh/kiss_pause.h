@@ -10,7 +10,7 @@ namespace mesh {
 class KissPause {
 public:
     static const uint32_t CLOSED_MS = 1500;      // port closed this long: the host is gone, not reopening
-    void begin()        { on_ = true; closed_ = false; }
+    void begin()        { on_ = true; closed_ = false; seen_ = 0; }
     void cancel()       { on_ = false; }         // RNode mode was set or cleared by command
     bool active() const { return on_; }
     // Call regularly; true once, when RNode mode must resume.
@@ -21,7 +21,18 @@ public:
         if ((uint32_t)(now - since_) < CLOSED_MS) return false;
         on_ = false; return true;
     }
+    // A byte that arrived on the paused console. Every RNode program opens with the detection
+    // request FEND 08 73: when it is complete, a new host is there and RNode mode must resume at
+    // once. True then; hand those three bytes to the KISS decoder.
+    bool detect(uint8_t c) {
+        if (!on_) return false;
+        const uint8_t want = seen_ == 0 ? 0xC0 : seen_ == 1 ? 0x08 : 0x73;
+        seen_ = c == want ? (uint8_t)(seen_ + 1) : c == 0xC0 ? 1 : 0;
+        if (seen_ < 3) return false;
+        on_ = false; seen_ = 0; return true;
+    }
 private:
+    uint8_t seen_ = 0;
     bool on_ = false, closed_ = false;
     uint32_t since_ = 0;
 };
