@@ -749,6 +749,9 @@ const FL_ESP_ENV={'heltec-v4':'heltec_v4','xiao-s3':'xiao_esp32s3'};   // pio en
 const FL_RELEASE='/fw/';   // served by agnctl from -fwdir (same-origin); override in the field below
 function flog(m){ const l=$('#fl_log'); l.textContent=(l.textContent+m+'\n').split('\n').slice(-200).join('\n'); l.scrollTop=l.scrollHeight; }
 function flState(t,cls){ const e=$('#fl_state'); e.textContent=t; e.className='pill'+(cls?' '+cls:''); }
+// The saved file's name says which release it is (version.txt next to the firmware).
+async function flUf2(file){ let v=''; try{ const r=await fetch(flBase()+'version.txt',{cache:'no-store'}); if(r.ok) v=(await r.text()).trim(); }catch(e){}
+  const a=document.createElement('a'); a.href=flBase()+file+'.uf2'; a.download=file+(/^[\w.+-]{1,60}$/.test(v)?'-v'+v:'')+'.uf2'; document.body.append(a); a.click(); a.remove(); }
 function flBase(){ return $('#fl_base').value.trim()||FL_RELEASE; }
 let flDfu=null;   // firmware fetched at step ①, used at step ②
 async function flDoFlash(port){   // DFU a freshly-picked port (the bootloader)
@@ -765,7 +768,7 @@ async function flStart(){ const board=$('#fl_board').value; $('#fl_finish').clas
     flog('Flash it with:  pio run -e '+env+' -t upload');
     flog('Tip: send `bootloader` on the node console first to drop straight into USB download mode (no BOOT button).');
     flog('(In-browser ESP32 flashing would need esptool-js / ESP Web Tools — not wired up yet.)'); return; }
-  $('#fl_uf2').classList.remove('hide'); $('#fl_uf2').onclick=()=>window.open(flBase()+FL_BOARD[board]+'.uf2','_blank'); $('#fl_prog').style.width='0';
+  $('#fl_uf2').classList.remove('hide'); $('#fl_uf2').onclick=()=>flUf2(FL_BOARD[board]); $('#fl_prog').style.width='0';
   if(typeof DFU==='undefined'){ flState('DFU module not loaded','bad'); return; }
   if(!navigator.serial){ flState('Web Serial unsupported — use Chrome/Edge','bad'); return; }
   try{ flState('fetching firmware…'); const r=await fetch(flBase()+FL_BOARD[board]+'.dfu.json'); if(!r.ok) throw new Error('HTTP '+r.status); flDfu=await r.json(); flog('firmware: '+flDfu.app_size+' B'); }

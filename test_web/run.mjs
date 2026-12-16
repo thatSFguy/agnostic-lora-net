@@ -107,6 +107,14 @@ const tests = {
     await until('!provConnected'); await click('provConnectUsb'); await until(`kissSaved === true`, 8000); assert.equal(mesh.kiss, false);
     await ev('markReady()'); await until('!provConnected'); assert.equal(mesh.kiss, true, 'Done leaves the node in RNode mode');
   },
+  async 'a downloaded UF2 has the release in its name'() {
+    await fresh();
+    const saved = v => ev(`(async () => { const f = window.fetch, c = HTMLAnchorElement.prototype.click; let n;
+      window.fetch = async () => new Response(${JSON.stringify(v)}, {status: ${v ? 200 : 404}}); HTMLAnchorElement.prototype.click = function(){ n = [this.download, this.getAttribute('href')]; };
+      try { await saveUf2('./fw/', 'agn-rak'); } finally { window.fetch = f; HTMLAnchorElement.prototype.click = c; } return n; })()`);
+    assert.deepEqual(await saved('0.18.0-73-g916cf56\n'), ['agn-rak-v0.18.0-73-g916cf56.uf2', './fw/agn-rak.uf2']);
+    assert.deepEqual(await saved(''), ['agn-rak.uf2', './fw/agn-rak.uf2']);
+  },
   async 'an ESP32-S3 board with firmware without Bluetooth can be set up in both roles'() {
     await fresh(); mesh.hasBle = false; mesh.kiss = mesh.kissSaved = false; await click('mode-flash');
     await ev(`board.value = 'xiao-s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-xiao-s3\.manifest\.json$/);

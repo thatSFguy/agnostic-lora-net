@@ -5,9 +5,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 // Firmware is served same-origin from ./fw/ (the Pages deploy + refresh_web_fw.sh stage it
-// there; the agnctl dashboard serves /fw/ itself). The release URL is an optional fallback
-// (UF2 download works; serial-DFU fetch may be blocked cross-origin).
-const RELEASE_BASE = 'https://github.com/thatSFguy/agnostic-lora-net/releases/latest/download/';
+// there; the agnctl dashboard serves /fw/ itself).
 const BOARD_FILE = { rak:'agn-rak', xiao:'agn-xiao', promicro:'agn-promicro' };
 // ESP32-S3 boards don't use the nRF52 serial-DFU path — they flash via ESP Web Tools
 // (Web Serial). Map board -> the ESP Web Tools manifest basename under ./fw/.
@@ -15,6 +13,16 @@ const ESP32_MANIFEST = { 'xiao-s3':'agn-xiao-s3', 'heltec-v4':'agn-heltec-v4', '
 const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e', NUS_RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e', NUS_TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
 function log(m) { const el=$('log'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
+// Save a UF2 under a name that says which release it is: agn-rak-v0.18.0-74-gabc1234.uf2. The
+// file on the server keeps its fixed name. From another site neither the version nor the name
+// can be had; the browser then saves it as it is called there.
+async function saveUf2(base, file) {
+  let v = '';
+  try { const r = await fetch(base+'version.txt', {cache:'no-store'}); if (r.ok) v = (await r.text()).trim(); } catch(e) {}
+  const a = document.createElement('a');
+  a.href = base+file+'.uf2'; a.download = file+(/^[\w.+-]{1,60}$/.test(v) ? '-v'+v : '')+'.uf2';
+  document.body.append(a); a.click(); a.remove();
+}
 function fwBaseUrl() { return ($('fwBase').value.trim() || './fw/'); }
 
 // ---------- this browser's controller key (kept in localStorage) ----------
@@ -67,7 +75,7 @@ async function doFlash() {
   $('nrfFlash').classList.remove('hide');
   setStep(2); $('uf2Fallback').classList.add('hide'); $('bootPick').classList.add('hide');
   $('prog').style.width='0';
-  $('dlUf2').onclick = () => window.open(fwBaseUrl()+BOARD_FILE[board]+'.uf2', '_blank');
+  $('dlUf2').onclick = () => saveUf2(fwBaseUrl(), BOARD_FILE[board]);
 
   if (!('serial' in navigator)) { flashFail('Web Serial not supported — use Chrome/Edge, or the UF2 fallback.'); return; }
   let dfu;

@@ -121,15 +121,20 @@ jobs:
             agn-tlora-v21-bootapp0.bin
             agn-tlora-v21.bin
 
+      # People keep these files: the name says which release it is.
+      - name: Name the release's UF2s (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: for b in rak xiao promicro; do cp agn-$b.uf2 "agn-$b-${GITHUB_REF_NAME}.uf2"; done
+
       - name: Release (tag builds only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             version.txt
-            agn-rak.uf2
-            agn-xiao.uf2
-            agn-promicro.uf2
+            agn-rak-${{ github.ref_name }}.uf2
+            agn-xiao-${{ github.ref_name }}.uf2
+            agn-promicro-${{ github.ref_name }}.uf2
             agn-rak.dfu.json
             agn-xiao.dfu.json
             agn-promicro.dfu.json
