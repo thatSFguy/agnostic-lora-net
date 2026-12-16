@@ -61,6 +61,7 @@ Decide what the node is:
 | Reticulum (RNode mode) | **on** | off |
 | Bluetooth | on for a phone, with its pairing PIN | off |
 | Sleep | off | **on** |
+| Mobile flag (shown in the controller) | mobile | fixed |
 | Low-battery cut-off | not needed | set, after calibrating the battery |
 | Controller key | optional | **set it**, or you cannot change the node later without a cable |
 

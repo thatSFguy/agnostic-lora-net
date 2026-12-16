@@ -92,14 +92,14 @@ const tests = {
     await fresh(); mesh.kiss = mesh.kissSaved = false; mesh.name = ''; await click('mode-flash'); await ev('setStep(3)');
     await click('provConnectUsb'); await until(`role_txt.textContent.includes('not set up as either')`); await until(`provMsg.textContent.includes('without a name')`);
     await click('role_companion'); await until(`provMsg.className === 'ok' && provMsg.textContent.includes('Set up as a companion')`);
-    assert.deepEqual([mesh.kissSaved, mesh.ble, mesh.sleep], [true, true, false]);
+    assert.deepEqual([mesh.kissSaved, mesh.ble, mesh.sleep, mesh.mobile], [true, true, false, true]);
     const shown = () => ev(`[card_companion, card_repeater].map(e => getComputedStyle(e.querySelector('.pill')).display !== 'none')`);
     assert.deepEqual(await shown(), [true, false]);
     await ev(`name_in.value = 'Ridge North'; name_set.click()`); await until(`provMsg.textContent === '✓ Name saved: Ridge North'`); assert.equal(mesh.name, 'Ridge North');
     await ev('provDisconnect()'); assert.deepEqual(await shown(), [false, false]);           // RNode mode is still paused in the node...
     await click('provConnectUsb'); await until(`role_txt.textContent.includes('set up as a companion')`, 8000);   // ...and must not be shown as off
     await click('role_repeater'); await until(`provMsg.textContent.includes('Set up as a repeater')`);
-    assert.deepEqual([mesh.kissSaved, mesh.ble, mesh.sleep], [false, false, true]); assert.deepEqual(await shown(), [false, true]);
+    assert.deepEqual([mesh.kissSaved, mesh.ble, mesh.sleep, mesh.mobile], [false, false, true, false]); assert.deepEqual(await shown(), [false, true]);
     await click('kiss_on'); await until(`provMsg.textContent.includes('Reticulum mode saved: on')`);
     await ev(`cmd.value = 'kiss auto'; cmdsend.click()`); await sleep(300);                  // typed by hand: the page stays in charge too
     await ev(`name_in.value = 'Two'; name_set.click()`); await until(`provMsg.textContent === '✓ Name saved: Two'`);
