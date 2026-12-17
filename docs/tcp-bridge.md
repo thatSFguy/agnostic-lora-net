@@ -138,6 +138,11 @@ Ahead of each packet the node reports RSSI and SNR, as a stock RNode does. They 
 last radio hop: for a relayed packet that is the relay nearest to you, not the sender. A packet
 that came in several fragments has the values of the last one to arrive.
 
+It also sends one frame of our own, command `0xE1`, with one byte: the number of radio hops the
+packet took, 1 when it was heard from its origin. RNS skips commands it does not know. This is
+not the RNS hop count. RNS sees the mesh as a single link, and a packet whose RNS hop count
+included our relays would be dropped or misdirected.
+
 While KISS mode is on, USB console text is silenced (the host must see only KISS
 frames). To get the USB console back send KISS command `0xFF`; RNode mode resumes when the port is
 closed or the node restarts;

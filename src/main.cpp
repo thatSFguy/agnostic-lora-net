@@ -2271,7 +2271,7 @@ static void on_loc_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, co
 static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
     // Whatever this frame completes for the host carries its signal (see tunnel_emit).
     struct SigScope { ~SigScope() { rx_sig.ok = false; } } sig_scope;
-    rx_sig.rssi = rssi; rx_sig.snr = snr; rx_sig.ok = true;
+    rx_sig.rssi = rssi; rx_sig.snr = snr; rx_sig.ok = true; rx_sig.hops = 0;
     txq_last_busy = millis();            // a frame just ended: the contention window starts here
     if (len < HEADER_BYTES) {
         Serial.println("[RX] runt frame, dropped");
@@ -2287,6 +2287,7 @@ static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
         return;
     }
     if (net.src == my_id) return;                            // ignore our own echo
+    rx_sig.hops = mesh::hops_taken(DEFAULT_TTL, net.ttl);
 
     PacketType type = net_type_of(net.ver_type);
 

@@ -169,7 +169,7 @@ static void test_signal_frames() {
     TEST_ASSERT_EQUAL_INT8(-128, (int8_t)rn_snr_byte(-99.0f)); TEST_ASSERT_EQUAL_INT8(127, (int8_t)rn_snr_byte(99.0f));
     TEST_ASSERT_EQUAL_UINT8(0, rn_rssi_byte(0.0f / 0.0f * 1.0f));
 
-    uint8_t out[RN_SIGNAL_MAX + 16]; RxSignal s;
+    uint8_t out[RN_SIGNAL_MAX + 16]; RxSignal s; s.hops = 3;
     TEST_ASSERT_EQUAL_UINT16(0, rn_signal_frames(s, out, sizeof(out)));          // not off the radio
     s.ok = true; s.rssi = -101.0f;
     TEST_ASSERT_EQUAL_UINT16(0, rn_signal_frames(s, out, RN_SIGNAL_MAX - 1));
@@ -178,19 +178,31 @@ static void test_signal_frames() {
     for (int q = -128; q <= 127; q++) {
         s.snr = q / 4.0f;
         uint16_t n = rn_signal_frames(s, out, RN_SIGNAL_MAX);
-        TEST_ASSERT_TRUE(n >= 8 && n <= RN_SIGNAL_MAX);
+        TEST_ASSERT_TRUE(n >= 12 && n <= RN_SIGNAL_MAX);
         const uint8_t pkt[2] = { 0xC0, 0x55 };
         n = (uint16_t)(n + kiss_encode(0, pkt, 2, out + n, (uint16_t)(sizeof(out) - n)));
         KissDecoder d; int got = 0;
         for (uint16_t i = 0; i < n; i++) if (d.feed(out[i])) {
             if (got == 0) { TEST_ASSERT_EQUAL_HEX8(0x23, d.frame()[0]); TEST_ASSERT_EQUAL(-101, (int)d.frame()[1] - 157); }
             if (got == 1) { TEST_ASSERT_EQUAL_HEX8(0x24, d.frame()[0]); TEST_ASSERT_EQUAL(q, (int)(int8_t)d.frame()[1]); }
-            if (got == 2) { TEST_ASSERT_EQUAL_HEX8(0x00, d.frame()[0]); TEST_ASSERT_EQUAL_UINT16(3, d.len()); }
-            if (got < 2) TEST_ASSERT_EQUAL_UINT16(2, d.len());
+            if (got == 2) { TEST_ASSERT_EQUAL_HEX8(0xE1, d.frame()[0]); TEST_ASSERT_EQUAL_UINT8(3, d.frame()[1]); }
+            if (got == 3) { TEST_ASSERT_EQUAL_HEX8(0x00, d.frame()[0]); TEST_ASSERT_EQUAL_UINT16(3, d.len()); }
+            if (got < 3) TEST_ASSERT_EQUAL_UINT16(2, d.len());
             got++;
         }
-        TEST_ASSERT_EQUAL(3, got);
+        TEST_ASSERT_EQUAL(4, got);
     }
+    s.hops = 0; s.snr = 1.0f;                                                    // not known: no hop frame
+    TEST_ASSERT_EQUAL_UINT16(8, rn_signal_frames(s, out, sizeof(out)));
+    // The command must not read as a KISS data port, nor be one the host acts on.
+    TEST_ASSERT_NOT_EQUAL(0, RN_CMD_MESH_HOPS & 0x0F);
+}
+
+static void test_hops_taken() {
+    TEST_ASSERT_EQUAL_UINT8(1, hops_taken(16, 16));          // heard from the origin
+    TEST_ASSERT_EQUAL_UINT8(3, hops_taken(16, 14));          // two relays
+    TEST_ASSERT_EQUAL_UINT8(16, hops_taken(16, 1));
+    TEST_ASSERT_EQUAL_UINT8(0, hops_taken(16, 0)); TEST_ASSERT_EQUAL_UINT8(0, hops_taken(16, 17));
 }
 
 int main() {
@@ -198,6 +210,6 @@ int main() {
     RUN_TEST(test_detect); RUN_TEST(test_detect_and_leave_reset_radio_state); RUN_TEST(test_fw_platform_mcu); RUN_TEST(test_param_echo);
     RUN_TEST(test_radio_state); RUN_TEST(test_data_passthrough);
     RUN_TEST(test_unknown_and_ignored); RUN_TEST(test_malformed); RUN_TEST(test_rns_startup_stream);
-    RUN_TEST(test_web_client_connect); RUN_TEST(test_signal_frames);
+    RUN_TEST(test_web_client_connect); RUN_TEST(test_signal_frames); RUN_TEST(test_hops_taken);
     return UNITY_END();
 }
