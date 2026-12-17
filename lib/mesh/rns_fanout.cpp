@@ -6,15 +6,17 @@ namespace mesh {
 
 static_assert(sizeof(RnsFanout) < 1100, "RnsFanout must stay small");
 
-void RnsFanout::init(uint32_t now_ms, uint16_t share_permille, uint32_t burst_ms) {
+void RnsFanout::init(uint32_t now_ms, uint16_t share_permille, uint32_t burst_ms, uint32_t start_ms) {
     memset(q_, 0, sizeof(q_));
     memset(seen_, 0, sizeof(seen_));
     seen_used_ = 0;
-    has_key_ = 0;
+    has_key_ = own_ = 0;
+    sending_ = false;
     count_ = 0;
     share_ = share_permille;
     burst_ = burst_ms > 0x7FFFFFFFUL ? 0x7FFFFFFFUL : burst_ms;
-    credit_ = (int32_t)burst_;
+    if (start_ms == 0) start_ms = burst_;
+    credit_ = start_ms > 0x7FFFFFFFUL ? 0x7FFFFFFF : (int32_t)start_ms;
     last_ms_ = now_ms;
     rem_ = 0;
     sent_ = dup_ = replaced_ = lost_ = 0;
@@ -60,40 +62,68 @@ void RnsFanout::mark_seen(const uint8_t* key, uint32_t now_ms) {
     seen_used_ |= (uint16_t)(1u << pick);
 }
 
-void RnsFanout::pop_front() {
-    if (count_ == 0) return;
-    serial_++;
-    for (uint8_t i = 1; i < count_; i++) q_[i - 1] = q_[i];
-    has_key_ = (uint8_t)(has_key_ >> 1);
+// The bits of `m` above position `at` move down one; bit `at` goes.
+static uint8_t bits_remove(uint8_t m, uint8_t at) {
+    uint8_t low = (uint8_t)((1u << at) - 1);
+    return (uint8_t)((m & low) | ((m >> 1) & (uint8_t)~low));
+}
+// The bits of `m` from position `at` up move up one; bit `at` becomes `v`.
+static uint8_t bits_insert(uint8_t m, uint8_t at, bool v) {
+    uint8_t low = (uint8_t)((1u << at) - 1);
+    return (uint8_t)((m & low) | ((m & (uint8_t)~low) << 1) | ((v ? 1u : 0u) << at));
+}
+
+void RnsFanout::remove(uint8_t at) {
+    if (at >= count_) return;
+    if (at == 0) { serial_++; sending_ = false; }
+    for (uint8_t i = (uint8_t)(at + 1); i < count_; i++) q_[i - 1] = q_[i];
+    has_key_ = bits_remove(has_key_, at);
+    own_     = bits_remove(own_, at);
     count_--;
 }
 
 RnsFanoutOffer RnsFanout::offer(const uint8_t* pkt, uint16_t len, const uint8_t* pkt_key,
-                                const uint8_t* slot_key, uint32_t now_ms) {
+                                const uint8_t* slot_key, uint32_t now_ms, bool own) {
     if (len > RNS_FANOUT_PKT_MAX) { lost_++; return RNS_FO_TOO_BIG; }
     if (pkt_key && is_seen(pkt_key, now_ms)) { dup_++; return RNS_FO_DUPLICATE; }
 
+    const uint8_t first = sending_ ? 1 : 0;      // the packet going out is not touched
     RnsFanoutOffer res = RNS_FO_QUEUED;
-    Slot* s = nullptr;
+    uint8_t at = count_;
     if (slot_key) {
-        for (uint8_t i = 0; i < count_; i++) {
-            if ((has_key_ & (1u << i)) && memcmp(q_[i].key, slot_key, RNS_FANOUT_KEY) == 0) {
-                s = &q_[i];
+        for (uint8_t i = first; i < count_; i++) {
+            if ((has_key_ & (1u << i)) && memcmp(q_[i].key, slot_key, RNS_FANOUT_KEY) == 0
+                && own == (bool)(own_ & (1u << i))) {
+                at = i;
                 res = RNS_FO_REPLACED;
                 replaced_++;
                 break;
             }
         }
     }
-    if (!s) {
-        if (count_ >= RNS_FANOUT_SLOTS) { pop_front(); lost_++; res = RNS_FO_FULL; }
-        s = &q_[count_++];
+    if (res != RNS_FO_REPLACED) {
+        if (count_ >= RNS_FANOUT_SLOTS) {        // the oldest that is not an own announce goes
+            uint8_t drop = first;
+            while (drop < count_ && (own_ & (1u << drop))) drop++;
+            if (drop == count_) {
+                if (!own) { lost_++; return RNS_FO_REFUSED; }
+                drop = first;
+            }
+            remove(drop);
+            lost_++;
+            res = RNS_FO_FULL;
+        }
+        at = count_;
+        if (own) { at = first; while (at < count_ && (own_ & (1u << at))) at++; }
+        for (uint8_t i = count_; i > at; i--) q_[i] = q_[i - 1];
+        has_key_ = bits_insert(has_key_, at, slot_key != nullptr);
+        own_     = bits_insert(own_, at, own);
+        count_++;
     }
-    if (len) memcpy(s->data, pkt, len);
-    s->len = len;
-    uint8_t bit = (uint8_t)(1u << (s - q_));
-    if (slot_key) { memcpy(s->key, slot_key, RNS_FANOUT_KEY); has_key_ |= bit; }
-    else has_key_ &= (uint8_t)~bit;
+    Slot& s = q_[at];
+    if (len) memcpy(s.data, pkt, len);
+    s.len = len;
+    if (slot_key) memcpy(s.key, slot_key, RNS_FANOUT_KEY);
 
     if (pkt_key) mark_seen(pkt_key, now_ms);
     return res;
@@ -116,6 +146,7 @@ void RnsFanout::charge(uint32_t airtime_ms, uint32_t now_ms) {
     int64_t c = (int64_t)credit_ - (int64_t)airtime_ms;
     if (c < INT32_MIN) c = INT32_MIN;
     credit_ = (int32_t)c;
+    sending_ = count_ > 0;
 }
 
 void RnsFanout::sent(uint32_t airtime_ms, uint32_t now_ms) {
@@ -135,7 +166,8 @@ void RnsFanout::clear() {
     memset(q_, 0, sizeof(q_));
     memset(seen_, 0, sizeof(seen_));
     seen_used_ = 0;
-    has_key_ = 0;
+    has_key_ = own_ = 0;
+    sending_ = false;
     count_ = 0;
 }
 

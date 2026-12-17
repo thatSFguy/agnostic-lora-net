@@ -130,7 +130,11 @@ into the node, once.
    PLAIN/GROUP) go into a 3-packet queue (`lib/mesh/rns_fanout`) and are released when the
    node is idle and the budget has credit: 2 % of time, up to 5 s saved up, charged with
    the sender's own airtime for every target. A repeat within 10 minutes is dropped and a
-   newer announce for a destination replaces the one still queued. The latest announce
+   newer announce for a destination replaces the one still queued. The host's own
+   announces (hop count 0) go first and only another of them can push one out, because
+   nobody can send to a host whose announce was not heard. A packet whose copies are
+   already going out is left alone. After a start the budget is 20 s instead of 5 s: the
+   first packet goes to every node. The latest announce
    for up to 8 destinations is kept for 30 minutes (`lib/mesh/rns_replay`) and handed to a
    host half a second after it switches the radio on. On two Pro Micros: 30 announces of
    one destination offered in 60 s gave 9 released, 20 replaced and 1 still queued, and

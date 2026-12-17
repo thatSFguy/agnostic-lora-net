@@ -211,6 +211,10 @@ static mesh::RnsReplay rns_replay;
 static uint32_t rns_replay_count = 0;                     // announces replayed to hosts
 static const uint16_t RNS_FANOUT_SHARE_PERMILLE = 20;      // 2 % of airtime
 static const uint32_t RNS_FANOUT_BURST_MS       = 5000;    // most credit that can be saved up
+// Credit after a start: the first packet goes to every node (no host is known yet), about a
+// second each for an announce. With only the burst, that left minutes of debt, and the next
+// announce waited it out while nobody could send to this node's host.
+static const uint32_t RNS_FANOUT_START_MS       = 20000;
 static inline bool kiss_auto() { return kiss_mode && kiss_dst.is_zero(); }
 static const char     KISS_PATH[]  = "/agn_kiss.cfg";
 static const uint32_t KISS_MAGIC   = 0x534B4741;   // "AGKS"
@@ -2730,12 +2734,13 @@ static void rns_host_send(const uint8_t* p, uint16_t n) {
     if (d.action != mesh::RNS_FANOUT) return;               // DROP / NO_ROUTE: nowhere to send
     // Fan-out is queued, not sent: rns_fanout_tick() releases it under the airtime budget.
     // A repeat of a packet already offered is dropped; a newer announce for a destination
-    // replaces the one still waiting.
+    // replaces the one still waiting. The host's own announces (hop count 0: not passed on
+    // for somebody else) go first.
     mesh::RnsPacket rp; uint8_t h[mesh::RNS_HASH_LEN];
     bool ok = mesh::rns_parse(p, n, &rp) == mesh::RNS_PARSE_OK;
     if (ok) mesh::rns_packet_hash(rp, h);
-    rns_fanout.offer(p, n, ok ? h : nullptr,
-                     (ok && rp.packet_type == mesh::RNS_ANNOUNCE) ? rp.dest : nullptr, millis());
+    const bool ann = ok && rp.packet_type == mesh::RNS_ANNOUNCE;
+    rns_fanout.offer(p, n, ok ? h : nullptr, ann ? rp.dest : nullptr, millis(), ann && rp.hops == 0);
 }
 
 // Our own airtime to carry an `n`-byte app packet one hop: a single frame, or its SAR
@@ -2751,7 +2756,7 @@ static uint32_t rns_carry_airtime_ms(uint16_t n) {
     return t;
 }
 
-// Release the oldest queued fan-out packet when the budget has credit: one copy at a time,
+// Release the next queued fan-out packet when the budget has credit: one copy at a time,
 // each when the node is otherwise idle, to the targets lib/mesh/rns_targets.h picks. Every
 // copy is charged. Once begun, the remaining copies do not wait for credit, so the last host
 // is not minutes behind the first; the debt delays the next packet instead. With no route
@@ -4162,7 +4167,7 @@ void setup() {
     static mesh::Router router_inst(my_id);   // static storage, no heap
     router = &router_inst;
     rns_edge.init(my_id);
-    rns_fanout.init(millis(), RNS_FANOUT_SHARE_PERMILLE, RNS_FANOUT_BURST_MS);
+    rns_fanout.init(millis(), RNS_FANOUT_SHARE_PERMILLE, RNS_FANOUT_BURST_MS, RNS_FANOUT_START_MS);
     sar_out.init(TQ_DRAIN_GRACE_MS, TQ_DONE_GAP_MS, 700);   // the gap is re-derived from the PHY in sar_tx_tick
     // Start data packet ids and transfer ids somewhere new on each boot. Peers remember
     // the last 64 (sender, packet id) pairs with no ageing, and finished transfers by

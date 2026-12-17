@@ -73,14 +73,14 @@ void test_hosts_expire_are_replaced_and_must_be_reachable() {
     TEST_ASSERT_EQUAL_UINT8(1, run(t, r, 1, t0 + 60, g));                              // the others have no route
 }
 
-// Copies are charged one by one, and a packet pushed out of the queue half-way is noticed.
+// Copies are charged one by one, and a packet half-way through its copies is not pushed out.
 void test_queue_charge_and_serial() {
     RnsFanout f; f.init(0, 20, 5000); uint8_t k1[8] = {1}, k2[8] = {2}, k3[8] = {3}, k4[8] = {4}, d[4] = {};
     f.offer(d, 4, k1, nullptr, 0); uint32_t s = f.head_serial();
     f.charge(3000, 0); TEST_ASSERT_EQUAL_INT32(2000, f.credit_ms(0)); TEST_ASSERT_EQUAL_UINT8(1, f.queued()); TEST_ASSERT_EQUAL_UINT32(s, f.head_serial());
     f.offer(d, 4, k2, nullptr, 0); f.offer(d, 4, k3, nullptr, 0); TEST_ASSERT_EQUAL_UINT32(s, f.head_serial());
-    f.offer(d, 4, k4, nullptr, 0); TEST_ASSERT_TRUE(s != f.head_serial());             // full: the head was dropped
-    s = f.head_serial(); f.sent(0, 0); TEST_ASSERT_TRUE(s != f.head_serial()); TEST_ASSERT_EQUAL_UINT32(1, f.sent_count());
+    f.offer(d, 4, k4, nullptr, 0); TEST_ASSERT_EQUAL_UINT32(s, f.head_serial());       // full: a waiting one was dropped
+    f.sent(0, 0); TEST_ASSERT_TRUE(s != f.head_serial()); TEST_ASSERT_EQUAL_UINT32(1, f.sent_count());
 }
 
 int main() {

@@ -11,11 +11,11 @@ using namespace mesh;
 
 static void key(uint8_t* k, uint8_t v) { memset(k, v, RNS_FANOUT_KEY); }
 
-static RnsFanoutOffer put(RnsFanout& f, uint8_t id, uint8_t slot, uint32_t now, uint8_t fill = 0) {
+static RnsFanoutOffer put(RnsFanout& f, uint8_t id, uint8_t slot, uint32_t now, uint8_t fill = 0, bool own = false) {
     uint8_t pk[RNS_FANOUT_KEY], sk[RNS_FANOUT_KEY];
     key(pk, id); key(sk, slot);
     uint8_t body[4] = {id, fill, fill, fill};
-    return f.offer(body, sizeof(body), pk, slot ? sk : nullptr, now);
+    return f.offer(body, sizeof(body), pk, slot ? sk : nullptr, now, own);
 }
 static uint8_t head_id(RnsFanout& f) {
     const uint8_t* p; uint16_t l;
@@ -181,6 +181,74 @@ static void test_debt_uncapped() {
     TEST_ASSERT_EQUAL_INT32(-99500, f.credit_ms(0));
 }
 
+// --- the host's own announces ---
+
+static void test_own_goes_ahead_and_is_not_pushed_out() {
+    RnsFanout f; f.init(0, 20, 500);
+    put(f, 1, 0, 0); put(f, 2, 0, 0);                                  // two route requests
+    TEST_ASSERT_EQUAL_INT(RNS_FO_QUEUED, put(f, 3, 30, 0, 0, true));
+    TEST_ASSERT_EQUAL_UINT8(3, head_id(f));                            // announce first
+    for (uint8_t i = 10; i < 20; i++) TEST_ASSERT_EQUAL_INT(RNS_FO_FULL, put(f, i, 0, 0));
+    TEST_ASSERT_EQUAL_UINT8(3, head_id(f)); f.sent(0, 0);
+    TEST_ASSERT_EQUAL_UINT8(18, head_id(f)); f.sent(0, 0);             // the newest two requests
+    TEST_ASSERT_EQUAL_UINT8(19, head_id(f)); f.sent(0, 0);
+    TEST_ASSERT_EQUAL_UINT8(0, f.queued());
+}
+
+static void test_own_keep_their_order_before_relayed() {
+    RnsFanout f; f.init(0, 20, 500);
+    put(f, 1, 10, 0);                                                  // relayed announce
+    put(f, 2, 20, 0, 0, true); put(f, 3, 30, 0, 0, true);
+    TEST_ASSERT_EQUAL_INT(RNS_FO_REPLACED, put(f, 4, 10, 0));          // keys moved with the slots
+    TEST_ASSERT_EQUAL_INT(RNS_FO_REPLACED, put(f, 5, 30, 0, 0, true));
+    TEST_ASSERT_EQUAL_UINT8(2, head_id(f)); f.sent(0, 0);
+    TEST_ASSERT_EQUAL_UINT8(5, head_id(f)); f.sent(0, 0);
+    TEST_ASSERT_EQUAL_UINT8(4, head_id(f));
+}
+
+static void test_full_of_own() {
+    RnsFanout f; f.init(0, 20, 500);
+    put(f, 1, 10, 0, 0, true); put(f, 2, 20, 0, 0, true); put(f, 3, 30, 0, 0, true);
+    TEST_ASSERT_EQUAL_INT(RNS_FO_REFUSED, put(f, 4, 0, 0));
+    TEST_ASSERT_EQUAL_UINT32(1, f.lost_count());
+    TEST_ASSERT_EQUAL_INT(RNS_FO_FULL, put(f, 5, 50, 0, 0, true));     // oldest own gives way
+    TEST_ASSERT_EQUAL_UINT8(2, head_id(f)); f.sent(0, 0);
+    TEST_ASSERT_EQUAL_INT(RNS_FO_QUEUED, put(f, 4, 0, 0));             // refused was not "seen"
+}
+
+static void test_packet_going_out_is_left_alone() {
+    RnsFanout f; f.init(0, 20, 500);
+    put(f, 1, 10, 0, 0, true);
+    uint32_t s = f.head_serial();
+    f.charge(10, 0);                                                   // first copy went out
+    TEST_ASSERT_EQUAL_INT(RNS_FO_QUEUED, put(f, 2, 10, 0, 0, true));   // newer: waits, not swapped in
+    TEST_ASSERT_EQUAL_INT(RNS_FO_REPLACED, put(f, 3, 10, 0, 0, true)); // replaces the waiting one
+    TEST_ASSERT_EQUAL_UINT8(1, head_id(f));
+    TEST_ASSERT_EQUAL_UINT8(2, f.queued());
+    f.sent(10, 0);
+    TEST_ASSERT_TRUE(s != f.head_serial());
+    TEST_ASSERT_EQUAL_UINT8(3, head_id(f)); f.sent(0, 0);
+
+    put(f, 4, 0, 0); s = f.head_serial(); f.charge(10, 0);             // a request going out
+    put(f, 5, 10, 0, 0, true); put(f, 6, 0, 0); put(f, 7, 0, 0); put(f, 8, 20, 0, 0, true);
+    TEST_ASSERT_EQUAL_UINT32(s, f.head_serial());                      // neither overtaken nor dropped
+    TEST_ASSERT_EQUAL_UINT8(4, head_id(f)); f.sent(10, 0);
+    TEST_ASSERT_EQUAL_UINT8(5, head_id(f)); f.sent(10, 0);
+    TEST_ASSERT_EQUAL_UINT8(8, head_id(f));
+}
+
+static void test_start_credit() {
+    RnsFanout f; f.init(0, 20, 5000, 20000);
+    TEST_ASSERT_EQUAL_INT32(20000, f.credit_ms(60000));                // kept, not topped up
+    put(f, 1, 10, 60000, 0, true);
+    for (int i = 0; i < 7; i++) f.charge(1000, 60000);
+    f.sent(1000, 60000);                                               // an announce to 8 nodes
+    put(f, 2, 10, 60000, 0, true);
+    TEST_ASSERT_TRUE(f.ready(60000));                                  // the next one can go at once
+    f.sent(10000, 60000);                                              // credit 2000
+    TEST_ASSERT_EQUAL_INT32(5000, f.credit_ms(60000 + 1000000));       // from then on the normal cap
+}
+
 void setUp() {}
 void tearDown() {}
 
@@ -201,5 +269,10 @@ int main(int, char**) {
     RUN_TEST(test_drop_head_no_charge);
     RUN_TEST(test_clear);
     RUN_TEST(test_debt_uncapped);
+    RUN_TEST(test_own_goes_ahead_and_is_not_pushed_out);
+    RUN_TEST(test_own_keep_their_order_before_relayed);
+    RUN_TEST(test_full_of_own);
+    RUN_TEST(test_packet_going_out_is_left_alone);
+    RUN_TEST(test_start_credit);
     return UNITY_END();
 }
