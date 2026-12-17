@@ -36,6 +36,18 @@ static void test_same_destination_replaces() {
     TEST_ASSERT_FALSE(r.next(&cur, &p, &len, 200));
 }
 
+static void test_signal_is_kept() {
+    RnsReplay r; r.clear();
+    uint8_t d[16], pkt[20] = {1}; RxSignal a, got;
+    a.ok = true; a.rssi = -80.0f; a.snr = 5.5f;
+    dest_of(1, d); r.store(d, pkt, sizeof(pkt), 0, a);
+    uint8_t cur = 0; const uint8_t* p; uint16_t len;
+    TEST_ASSERT_TRUE(r.next(&cur, &p, &len, 0, &got));
+    TEST_ASSERT_TRUE(got.ok); TEST_ASSERT_EQUAL_FLOAT(-80.0f, got.rssi); TEST_ASSERT_EQUAL_FLOAT(5.5f, got.snr);
+    r.store(d, pkt, sizeof(pkt), 1);                         // replaced by one without a signal
+    cur = 0; TEST_ASSERT_TRUE(r.next(&cur, &p, &len, 1, &got)); TEST_ASSERT_FALSE(got.ok);
+}
+
 static void test_expiry() {
     RnsReplay r; r.clear();
     uint8_t d[16], pkt[20] = {1};
@@ -78,7 +90,7 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_store_and_walk);
     RUN_TEST(test_same_destination_replaces);
-    RUN_TEST(test_expiry);
+    RUN_TEST(test_signal_is_kept); RUN_TEST(test_expiry);
     RUN_TEST(test_full_evicts_oldest);
     RUN_TEST(test_too_big_and_wrap);
     return UNITY_END();

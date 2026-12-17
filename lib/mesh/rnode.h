@@ -17,6 +17,10 @@
 //   STAT_BAT []                      battery percent, one byte. RNS never asks; the Reticulum
 //                                    web client does, and gives up connecting without it.
 //
+//   node sends, unasked              before each received packet (DATA frame)
+//   STAT_RSSI [dBm + 157]            signal of the last radio hop: for a relayed packet
+//   STAT_SNR  [dB * 4, signed]       that is the relay, not the packet's origin
+//
 // Radio parameters are SHADOW values only: stored and echoed, never applied —
 // the real PHY is the mesh's. Data (cmd 0x00) is reported to the caller, which
 // forwards it exactly as plain KISS does. Everything else RNS may send (leave,
@@ -25,17 +29,44 @@
 
 #include <stdint.h>
 
+#include "kiss.h"
+
 namespace mesh {
 
 constexpr uint8_t RN_CMD_DATA = 0x00, RN_CMD_FREQUENCY = 0x01, RN_CMD_BANDWIDTH = 0x02,
                   RN_CMD_TXPOWER = 0x03, RN_CMD_SF = 0x04, RN_CMD_CR = 0x05,
                   RN_CMD_RADIO_STATE = 0x06, RN_CMD_DETECT = 0x08,
                   RN_CMD_ST_ALOCK = 0x0B, RN_CMD_LT_ALOCK = 0x0C, RN_CMD_STAT_BAT = 0x27,
+                  RN_CMD_STAT_RSSI = 0x23, RN_CMD_STAT_SNR = 0x24,
                   RN_CMD_PLATFORM = 0x48, RN_CMD_MCU = 0x49, RN_CMD_FW_VERSION = 0x50;
 constexpr uint8_t RN_DETECT_REQ = 0x73, RN_DETECT_RESP = 0x46;
 constexpr uint8_t RN_PLATFORM_ESP32 = 0x80, RN_PLATFORM_NRF52 = 0x70;
 constexpr uint8_t RN_MCU_ESP32 = 0x81, RN_MCU_NRF52 = 0x71;
 constexpr uint8_t RN_FW_MAJ = 1, RN_FW_MIN = 74;     // RNS requires >= 1.52
+
+// Signal of a received packet. ok = false: it did not come off the radio.
+struct RxSignal {
+    float rssi = 0, snr = 0;
+    bool  ok = false;
+};
+
+inline uint8_t rn_clamp_round(float v, int lo, int hi) {
+    if (!(v > (float)lo)) return (uint8_t)lo;                 // NaN lands here too
+    if (v >= (float)hi)   return (uint8_t)hi;
+    return (uint8_t)(int)(v < 0 ? v - 0.5f : v + 0.5f);
+}
+inline uint8_t rn_rssi_byte(float dbm) { return rn_clamp_round(dbm + 157.0f, 0, 255); }
+inline uint8_t rn_snr_byte(float db)   { return rn_clamp_round(db * 4.0f, -128, 127); }   // two's complement
+
+// The two signal frames that go ahead of a packet's DATA frame. Returns bytes written:
+// 0 if there is no signal to report or `cap` is under RN_SIGNAL_MAX.
+constexpr uint16_t RN_SIGNAL_MAX = 10;                        // 2 * (FEND cmd escaped-byte FEND)
+inline uint16_t rn_signal_frames(const RxSignal& s, uint8_t* out, uint16_t cap) {
+    if (!s.ok || cap < RN_SIGNAL_MAX) return 0;
+    const uint8_t r = rn_rssi_byte(s.rssi), q = rn_snr_byte(s.snr);
+    uint16_t n = kiss_encode(RN_CMD_STAT_RSSI, &r, 1, out, cap);
+    return (uint16_t)(n + kiss_encode(RN_CMD_STAT_SNR, &q, 1, out + n, (uint16_t)(cap - n)));
+}
 
 struct RNodeReply {
     uint8_t cmd = 0;

@@ -227,7 +227,8 @@ static const uint8_t TUN_ADDR_IDENTITY = 0x02;   // reserved: resolve-and-forwar
 // delivery at MAX_PAYLOAD(200) TRUNCATED it -> RNS rejected the broken announce.
 static const uint16_t TUN_HOST_MAX     = 768;
 static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen);  // fwd decl
-static void kiss_host_write(const uint8_t* payload, uint16_t plen, bool ble = false);   // fwd decl
+static void kiss_host_write(const uint8_t* payload, uint16_t plen, bool ble, const mesh::RxSignal& sig);   // fwd decl
+static mesh::RxSignal rx_sig;           // signal of the frame on_rx() is handling; ok = false outside it
 static uint32_t tun_dropped = 0;        // host packets refused because the send slots were full or too big
 static void host_write(const uint8_t* d, uint16_t n);                             // fwd decl
 #ifdef AGN_BLE
@@ -2268,6 +2269,9 @@ static void on_loc_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, co
 
 // Called from radio.poll() (task context, not an ISR) for every received frame.
 static void on_rx(const uint8_t* buf, uint16_t len, float rssi, float snr) {
+    // Whatever this frame completes for the host carries its signal (see tunnel_emit).
+    struct SigScope { ~SigScope() { rx_sig.ok = false; } } sig_scope;
+    rx_sig.rssi = rssi; rx_sig.snr = snr; rx_sig.ok = true;
     txq_last_busy = millis();            // a frame just ended: the contention window starts here
     if (len < HEADER_BYTES) {
         Serial.println("[RX] runt frame, dropped");
@@ -2696,7 +2700,7 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
             if (mesh::rns_parse(payload, plen, &rp) == mesh::RNS_PARSE_OK) {
                 rns_targets.heard(src, millis());          // that node has a Reticulum host
                 if (rp.packet_type == mesh::RNS_ANNOUNCE)  // keep the latest per destination for late hosts
-                    rns_replay.store(rp.dest, payload, plen, millis());
+                    rns_replay.store(rp.dest, payload, plen, millis(), rx_sig);
             }
             // An RNode delivers nothing until the host has turned the radio on. Without
             // this a packet handed over before or during RNS's start-up handshake stalls
@@ -2706,7 +2710,7 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
         }
         // KISS has no addressing: the source id is dropped (RNS packets are
         // self-describing; KISS peers are point-to-point by construction).
-        kiss_host_write(payload, plen, ble_rn);
+        kiss_host_write(payload, plen, ble_rn, rx_sig);
         return;
     }
     const uint8_t alen = (uint8_t)sizeof(node_id_t);
@@ -2776,11 +2780,14 @@ static void rns_fanout_tick() {
     else                       rns_fanout.sent(rns_carry_airtime_ms(n), millis());
 }
 
-// Write one app packet to the USB host as a KISS data frame.
-static void kiss_host_write(const uint8_t* payload, uint16_t plen, bool ble) {
-    static uint8_t kf[2 * mesh::KISS_MAX_FRAME + 3];   // worst-case escaping
-    uint16_t kn = mesh::kiss_encode(mesh::KISS_CMD_DATA, payload, plen, kf, sizeof(kf));
+// Write one app packet to the host as a KISS data frame. A host that did the RNode handshake
+// gets the packet's signal first, as from a real RNode; a plain KISS host gets only data.
+static void kiss_host_write(const uint8_t* payload, uint16_t plen, bool ble, const mesh::RxSignal& sig) {
+    static uint8_t kf[mesh::RN_SIGNAL_MAX + 2 * mesh::KISS_MAX_FRAME + 3];   // worst-case escaping
+    uint16_t sn = (ble || rnode.state() == 1) ? mesh::rn_signal_frames(sig, kf, sizeof(kf)) : 0;
+    uint16_t kn = mesh::kiss_encode(mesh::KISS_CMD_DATA, payload, plen, kf + sn, (uint16_t)(sizeof(kf) - sn));
     if (!kn) return;
+    kn = (uint16_t)(kn + sn);
     if (ble) host_write(kf, kn);                       // a connected BLE client takes host_write
     else usb_serial.write_raw(kf, kn);
 }
@@ -2801,8 +2808,9 @@ static void rns_replay_tick() {
     prev_state = st;
     if (!active || (int32_t)(millis() - next_ms) < 0 || (st == 1 && !(bool)usb_serial)) return;
     const uint8_t* p; uint16_t n;
-    if (!rns_replay.next(&cursor, &p, &n, millis())) { active = false; return; }
-    kiss_host_write(p, n, st == 2);
+    mesh::RxSignal sig;
+    if (!rns_replay.next(&cursor, &p, &n, millis(), &sig)) { active = false; return; }
+    kiss_host_write(p, n, st == 2, sig);
     rns_replay_count++;
     next_ms = millis() + 100;
 }

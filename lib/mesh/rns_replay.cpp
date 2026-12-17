@@ -9,7 +9,7 @@ void RnsReplay::clear() {
 }
 
 bool RnsReplay::store(const uint8_t dest[RNS_REPLAY_DEST], const uint8_t* pkt, uint16_t len,
-                      uint32_t now_ms) {
+                      uint32_t now_ms, const RxSignal& sig) {
     if (len == 0 || len > RNS_REPLAY_PKT_MAX) return false;
     Slot* pick = nullptr;
     for (uint8_t i = 0; i < RNS_REPLAY_SLOTS; i++)           // same destination: replace
@@ -26,15 +26,18 @@ bool RnsReplay::store(const uint8_t dest[RNS_REPLAY_DEST], const uint8_t* pkt, u
     memcpy(pick->dest, dest, RNS_REPLAY_DEST);
     pick->t   = now_ms;
     pick->len = len;
+    pick->sig = sig;
     memcpy(pick->data, pkt, len);
     return true;
 }
 
-bool RnsReplay::next(uint8_t* cursor, const uint8_t** pkt, uint16_t* len, uint32_t now_ms) const {
+bool RnsReplay::next(uint8_t* cursor, const uint8_t** pkt, uint16_t* len, uint32_t now_ms,
+                     RxSignal* sig) const {
     while (*cursor < RNS_REPLAY_SLOTS) {
         const Slot& s = slots_[(*cursor)++];
         if (!live(s, now_ms)) continue;
         *pkt = s.data; *len = s.len;
+        if (sig) *sig = s.sig;
         return true;
     }
     return false;

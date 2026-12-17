@@ -11,6 +11,8 @@
 
 #include <stdint.h>
 
+#include "rnode.h"
+
 namespace mesh {
 
 constexpr uint8_t  RNS_REPLAY_SLOTS   = 8;
@@ -24,11 +26,13 @@ public:
 
     // Keep `pkt` as the latest announce for `dest`, replacing an earlier one for the same
     // destination. When every slot is live the oldest is evicted. False if it is too big.
-    bool store(const uint8_t dest[RNS_REPLAY_DEST], const uint8_t* pkt, uint16_t len, uint32_t now_ms);
+    bool store(const uint8_t dest[RNS_REPLAY_DEST], const uint8_t* pkt, uint16_t len, uint32_t now_ms,
+               const RxSignal& sig = RxSignal());
 
     // Walk the live entries. Start with *cursor = 0; each true return yields one announce
-    // and advances the cursor; false means the walk is over.
-    bool next(uint8_t* cursor, const uint8_t** pkt, uint16_t* len, uint32_t now_ms) const;
+    // (with the signal it was heard at) and advances the cursor; false means the walk is over.
+    bool next(uint8_t* cursor, const uint8_t** pkt, uint16_t* len, uint32_t now_ms,
+              RxSignal* sig = nullptr) const;
 
     uint8_t count(uint32_t now_ms) const;                    // live entries
 
@@ -38,6 +42,7 @@ private:
         uint8_t  dest[RNS_REPLAY_DEST];
         uint32_t t = 0;
         uint16_t len = 0;
+        RxSignal sig;
         uint8_t  data[RNS_REPLAY_PKT_MAX];
     };
     bool live(const Slot& s, uint32_t now_ms) const {

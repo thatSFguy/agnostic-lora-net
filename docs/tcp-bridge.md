@@ -134,6 +134,10 @@ and to one other node in turn, under an airtime budget, and
 the latest announces are replayed to a host that connects later. The console command
 `rns` shows what the node has learned. The mesh's own radio settings stay in force.
 
+Ahead of each packet the node reports RSSI and SNR, as a stock RNode does. They are for the
+last radio hop: for a relayed packet that is the relay nearest to you, not the sender. A packet
+that came in several fragments has the values of the last one to arrive.
+
 While KISS mode is on, USB console text is silenced (the host must see only KISS
 frames). To get the USB console back send KISS command `0xFF`; RNode mode resumes when the port is
 closed or the node restarts;
