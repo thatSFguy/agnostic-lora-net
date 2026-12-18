@@ -18,6 +18,7 @@ web/fw/
 # Internal design + planning docs (kept local, not published)
 Agent.md
 todo.md
+desktop-app-brief.md
 
 # Controller key backup (SECRET — the network WRITE credential; never commit)
 agnlora*.json
