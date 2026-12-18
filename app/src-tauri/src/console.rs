@@ -178,6 +178,137 @@ pub fn parse(text: &str) -> Option<NodeInfo> {
     (!n.id.is_empty()).then_some(n)
 }
 
+
+// ---- Streaming: lines a gateway node prints at any time ----
+
+/// A node's status reply, heard through the gateway (`telem_print_status` in `src/main.cpp`):
+/// `[loc] <id> cell=…`, then `[status] <id> fw= up=Nmin sf= pwr= batt=NmV/N%|? role= ble= name=`,
+/// then one `  nbr <id> q_rx= q_tx= [rssi= snr=]` line per neighbour.
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+pub struct RemoteStatus {
+    pub id: String,
+    pub fw: Option<String>,
+    pub up_min: Option<u32>,
+    pub sf: Option<u32>,
+    pub power_dbm: Option<i32>,
+    pub batt_mv: Option<u32>,
+    pub batt_pct: Option<u32>,
+    pub role: Option<String>,
+    pub ble: Option<bool>,
+    pub name: Option<String>,
+    pub cell: Option<String>,
+    pub nbrs: Vec<Neighbor>,
+}
+
+/// One node's cached battery report (`battdump`), from its 6-hourly broadcast.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct BattReport {
+    pub id: String,
+    pub mv: Option<u32>,
+    pub pct: Option<u32>,
+    /// How old the report is, seconds
+    pub age_s: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Status(RemoteStatus),
+    Batt(BattReport),
+}
+
+/// Turns console lines into events. Feed every line; call `flush` when the node has been quiet,
+/// so a status reply whose neighbour lines are complete is not held back.
+#[derive(Default)]
+pub struct Stream {
+    cur: Option<RemoteStatus>,
+    /// `[loc]` comes just before `[status]`
+    loc: Option<(String, Option<String>)>,
+}
+
+impl Stream {
+    pub fn line(&mut self, raw: &str) -> Vec<Event> {
+        let line = raw.trim_end_matches(['\r', '\n']);
+        let t = line.trim_start();
+        let indented = line.len() != t.len();
+        let mut out = Vec::new();
+        if indented && t.starts_with("nbr ") {
+            if let Some(cur) = self.cur.as_mut() {
+                // a status reply's neighbour: q_tx present, no "(x100)" (that is `info`), no alias (`nbrdump`)
+                if !t.contains("(x100)") && !t.contains("alias=") {
+                    let id = t[4..].split_whitespace().next().unwrap_or("");
+                    if let (true, Some(q_rx), Some(q_tx)) = (is_id(id), num::<i32>(t, "q_rx"), num::<i32>(t, "q_tx")) {
+                        cur.nbrs.push(Neighbor {
+                            id: id.to_ascii_uppercase(),
+                            q_rx,
+                            q_tx: (q_tx >= 0).then_some(q_tx),
+                            rssi: num(t, "rssi"),
+                            snr: num(t, "snr"),
+                        });
+                    }
+                    return out;
+                }
+            }
+        }
+        if t.is_empty() {
+            return out;
+        }
+        // any other line ends a status reply's neighbour list
+        out.extend(self.flush());
+        if let Some(rest) = t.strip_prefix("[loc] ") {
+            let id = rest.split_whitespace().next().unwrap_or("");
+            if is_id(id) {
+                self.loc = Some((id.to_ascii_uppercase(), kv(t, "cell").filter(|c| *c != "none").map(str::to_string)));
+            }
+        } else if let Some(rest) = t.strip_prefix("[status] ") {
+            let id = rest.split_whitespace().next().unwrap_or("");
+            if !is_id(id) {
+                return out;
+            }
+            let id = id.to_ascii_uppercase();
+            let (batt_mv, batt_pct) = match kv(t, "batt") {
+                Some(b) if b != "?" => {
+                    let mut p = b.split('/');
+                    (
+                        p.next().and_then(|v| v.trim_end_matches("mV").parse().ok()),
+                        p.next().and_then(|v| v.trim_end_matches('%').parse().ok()),
+                    )
+                }
+                _ => (None, None),
+            };
+            let cell = match self.loc.take() {
+                Some((lid, c)) if lid == id => c,
+                _ => None,
+            };
+            self.cur = Some(RemoteStatus {
+                fw: kv(t, "fw").map(str::to_string),
+                up_min: kv(t, "up").and_then(|v| v.trim_end_matches("min").parse().ok()),
+                sf: num(t, "sf"),
+                power_dbm: num(t, "pwr"),
+                batt_mv,
+                batt_pct,
+                role: kv(t, "role").map(str::to_string),
+                ble: kv(t, "ble").map(|v| v == "1"),
+                name: t.find(" name=").map(|i| t[i + 6..].trim().to_string()).filter(|s| !s.is_empty()),
+                cell,
+                nbrs: Vec::new(),
+                id,
+            });
+        } else if let Some(rest) = t.strip_prefix("[batt] ") {
+            let id = rest.split_whitespace().next().unwrap_or("");
+            if is_id(id) {
+                if let Some(age_s) = num::<u32>(t, "age").or_else(|| kv(t, "age").and_then(|a| a.trim_end_matches('s').parse().ok())) {
+                    out.push(Event::Batt(BattReport { id: id.to_ascii_uppercase(), mv: num(t, "mv"), pct: num(t, "pct"), age_s }));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn flush(&mut self) -> Vec<Event> {
+        self.cur.take().map(Event::Status).into_iter().collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +390,55 @@ mod tests {
     fn key_must_start_a_word() {
         assert_eq!(kv("host ble_rx=5 rx=7", "rx"), Some("7"));
         assert_eq!(kv("host ble_rx=5", "rx"), None);
+    }
+
+    #[test]
+    fn status_reply_streamed() {
+        let mut st = Stream::default();
+        let mut ev = Vec::new();
+        for l in [
+            "[RX] beacon  src=A36F6EE3739D431AC7967CBE6702FD0B seq=1 up=5s",
+            "[loc] 182EE698E679FC9A46DF08DF42DBC271 cell=89c25b",
+            "[status] 182EE698E679FC9A46DF08DF42DBC271 fw=0.18.0-82-g221 up=1440min sf=7 pwr=22 batt=4137mV/95% role=repeater ble=0 name=Mishmesh IPEX",
+            "  nbr A36F6EE3739D431AC7967CBE6702FD0B q_rx=100 q_tx=99 rssi=-14 snr=12",
+            "  nbr 0558031D77264158D2CA4C64D8828AB4 q_rx=80 q_tx=0",
+            "[status] 0558031D77264158D2CA4C64D8828AB4 fw=0.18.0-56 up=9min sf=7 pwr=17 batt=? role=repeater ble=0 name=",
+        ] {
+            ev.extend(st.line(l));
+        }
+        assert_eq!(ev.len(), 1, "the second reply is held until its neighbours are complete");
+        ev.extend(st.flush());
+        let Event::Status(a) = &ev[0] else { panic!() };
+        assert_eq!(a.name.as_deref(), Some("Mishmesh IPEX"));
+        assert_eq!((a.batt_mv, a.batt_pct, a.up_min, a.power_dbm), (Some(4137), Some(95), Some(1440), Some(22)));
+        assert_eq!(a.cell.as_deref(), Some("89c25b"));
+        assert_eq!(a.ble, Some(false));
+        assert_eq!(a.nbrs.len(), 2);
+        assert_eq!(a.nbrs[1].rssi, None);
+        let Event::Status(b) = &ev[1] else { panic!() };
+        assert_eq!((b.batt_mv, b.name.clone(), b.cell.clone()), (None, None, None));
+        assert!(st.flush().is_empty());
+    }
+
+    #[test]
+    fn info_and_nbrdump_lines_are_not_status_neighbours() {
+        let mut st = Stream::default();
+        let mut ev = st.line("[status] 182EE698E679FC9A46DF08DF42DBC271 fw=x up=1min sf=7 pwr=1 batt=? role=repeater ble=0 name=a");
+        for l in ["  nbr 3B48E8AD5DA138D6DCB1038046AAA9F5  q_rx=100 q_tx=100 (x100)  myAlias=220 theirAlias=222",
+                  "  nbr 0558031D77264158D2CA4C64D8828AB4 q_rx=99 alias=13"] {
+            ev.extend(st.line(l));
+        }
+        ev.extend(st.flush());
+        let Event::Status(a) = &ev[0] else { panic!() };
+        assert!(a.nbrs.is_empty());
+    }
+
+    #[test]
+    fn battdump_lines() {
+        let mut st = Stream::default();
+        let ev = st.line("[batt] 0558031D77264158D2CA4C64D8828AB4 mv=3912 pct=71 age=4210s");
+        assert_eq!(ev, vec![Event::Batt(BattReport { id: "0558031D77264158D2CA4C64D8828AB4".into(), mv: Some(3912), pct: Some(71), age_s: 4210 })]);
+        let ev = st.line("[batt] 182EE698E679FC9A46DF08DF42DBC271 UNKNOWN age=12s");
+        assert_eq!(ev, vec![Event::Batt(BattReport { id: "182EE698E679FC9A46DF08DF42DBC271".into(), mv: None, pct: None, age_s: 12 })]);
     }
 }

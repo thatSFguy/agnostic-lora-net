@@ -69,12 +69,12 @@ pub fn list_ports() -> Result<Vec<PortInfo>, String> {
         .collect())
 }
 
-struct Link {
+pub(crate) struct Link {
     port: Box<dyn serialport::SerialPort>,
 }
 
 impl Link {
-    fn open(name: &str, fam: Family) -> Result<Self, String> {
+    pub(crate) fn open(name: &str, fam: Family) -> Result<Self, String> {
         // No dtr_on_open: the crate would set DTR before we can lower RTS
         let mut port = serialport::new(name, 115_200)
             .timeout(Duration::from_millis(50))
@@ -162,4 +162,57 @@ pub fn read_node(port: &str) -> Result<NodeRead, String> {
     raw.push_str(&link.command("rf")?);
     drop(link);
     Ok(NodeRead { port: port.into(), node: console::parse(&raw), raw, millis: t0.elapsed().as_millis() as u64 })
+}
+
+/// A node's console, over USB or Bluetooth, held open for as long as the gateway runs.
+pub trait Conn: Send {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// Append whatever arrives within `wait`. Err when the node is gone (unplugged, out of range).
+    fn read(&mut self, out: &mut Vec<u8>, wait: Duration) -> Result<(), String>;
+    /// How it is connected, for people: "USB COM31", "Bluetooth AA:BB:…"
+    fn label(&self) -> String;
+}
+
+pub struct UsbConn {
+    link: Link,
+    name: String,
+}
+
+/// Open a node's USB console and leave RNode mode. RNode mode stays paused while the port is
+/// open and being read (ESP32 native USB: while the host reads; boards with a USB serial chip:
+/// for 30 s after the host last sent a byte, so the gateway sends something more often).
+pub fn open_usb(port: &str) -> Result<UsbConn, String> {
+    let fam = list_ports()?
+        .into_iter()
+        .find(|p| p.name == port)
+        .map(|p| p.family)
+        .ok_or_else(|| format!("{port} is not a supported board, or it was unplugged"))?;
+    let mut link = Link::open(port, fam)?;
+    let _ = link.drain(Duration::from_millis(300), Duration::from_millis(600));
+    link.write(&[0xC0, 0xFF, 0xC0, 0x0A])?;
+    Ok(UsbConn { link, name: port.to_string() })
+}
+
+impl Conn for UsbConn {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.link.write(bytes)
+    }
+    fn read(&mut self, out: &mut Vec<u8>, wait: Duration) -> Result<(), String> {
+        let end = Instant::now() + wait;
+        let mut buf = [0u8; 1024];
+        loop {
+            match self.link.port.read(&mut buf) {
+                Ok(n) if n > 0 => out.extend_from_slice(&buf[..n]),
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::TimedOut => {}
+                Err(e) => return Err(format!("Lost the USB connection: {e}")),
+            }
+            if Instant::now() >= end {
+                return Ok(());
+            }
+        }
+    }
+    fn label(&self) -> String {
+        format!("USB {}", self.name)
+    }
 }

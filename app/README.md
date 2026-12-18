@@ -11,7 +11,16 @@ macOS and Linux, built with [Tauri 2](https://tauri.app). It will replace the co
   other. A node is read by itself when it is plugged in.
 - Finds nodes nearby over Bluetooth, pairs with the node's 6-digit PIN (Windows), and reads them
   the same way.
-- It only reads. It changes no setting and sends nothing over the radio.
+- **Gateway:** holds one node open over USB or Bluetooth and sees the mesh through it. It asks
+  each node it can route to for its status over the air: battery, uptime, firmware, transmit
+  power, role, location cell and every neighbour with link quality both ways. One question at a
+  time, at least 20 s apart, each node about every 5 minutes. A question and its answer take
+  about a second of airtime. The view marks firmware that differs from the gateway's, nodes up
+  for less than an hour, unanswered questions and one-way links.
+- **History:** every answer is kept with its time in `history.sqlite` in the app's data folder,
+  for the battery and performance answers to come. The app shows the last known state at start.
+- It only reads. It changes no setting. Over the air it sends only status questions.
+- `--gateway <port>` on the command line starts with that USB node as the gateway.
 
 The app works with the firmware as it is and does not change it.
 
@@ -29,8 +38,12 @@ paused while the app reads it.
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
-| USB | tested | not tested | tested (in WSL) |
-| Bluetooth | tested (test tool, not the window) | not tested; the system asks for the PIN | not built: needs a BlueZ agent for the PIN |
+| USB | read and gateway tested with the test tools | not tested | read, gateway and the window tested (in WSL) |
+| Bluetooth | pairing and read tested with the test tool; gateway not yet (see below) | not tested; the system asks for the PIN | not built: needs a BlueZ agent for the PIN |
+
+The window has not run on Windows: Smart App Control blocks unsigned programs, and after the
+first test tools it blocked new builds too. The Bluetooth gateway failed its first write on
+Windows ("insufficient resources"); a fix is in but untested for that reason.
 
 ## Build
 
@@ -58,6 +71,8 @@ cargo run --example read [port]               # read the nodes on USB
 cargo run --example con <port> <command>...   # run console commands
 cargo run --example ble scan                  # Bluetooth: look for nodes
 cargo run --example ble read <address> [pin]  # Bluetooth: pair if a PIN is given, then read
+cargo run --example gw usb <port> [minutes]   # the gateway, printing what it learns
+cargo run --example gw ble <address> [pin] [minutes]
 ```
 
 To build them for Windows from Linux or WSL: `cargo install cargo-xwin`, then

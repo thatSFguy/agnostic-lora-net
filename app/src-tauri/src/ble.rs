@@ -273,3 +273,99 @@ pub async fn unpair(address: &str) -> Result<(), String> {
         Err("Remove the node in this computer's Bluetooth settings".into())
     }
 }
+
+/// A node's console over Bluetooth, held open for the gateway. Owns a small runtime, so it can
+/// be used from a plain thread.
+pub struct BleConn {
+    rt: tokio::runtime::Runtime,
+    /// kept for the whole session: on Windows, dropping it broke the next write
+    _adapter: Adapter,
+    p: Peripheral,
+    rx_char: btleplug::api::Characteristic,
+    incoming: std::sync::mpsc::Receiver<Vec<u8>>,
+    address: String,
+    checked: Instant,
+}
+
+/// Connect (pairing first when a PIN is given) and subscribe to the console.
+pub fn open_conn(address: &str, pin: Option<&str>) -> Result<BleConn, String> {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().map_err(e)?;
+    let (a, p, rx_char, incoming) = rt.block_on(async {
+        if let Some(pin) = pin {
+            pair(address, pin).await?;
+        }
+        let a = adapter().await?;
+        let p = find(&a, address, 15).await?;
+        let mut tries = 0;
+        while let Err(x) = p.connect().await {
+            tries += 1;
+            if tries > 2 {
+                return Err(format!("Couldn't connect: {x}. Is a phone connected to it?"));
+            }
+            tokio::time::sleep(Duration::from_millis(800)).await;
+        }
+        p.discover_services().await.map_err(e)?;
+        let chars = p.characteristics();
+        let rx = chars.iter().find(|c| c.uuid == NUS_RX).ok_or("The node offers no console service")?.clone();
+        let tx = chars.iter().find(|c| c.uuid == NUS_TX).ok_or("The node offers no console service")?.clone();
+        p.subscribe(&tx)
+            .await
+            .map_err(|x| format!("The node refused the connection ({x}). It needs pairing with its PIN."))?;
+        let mut notes = p.notifications().await.map_err(e)?;
+        let (send, recv) = std::sync::mpsc::channel();
+        tokio::spawn(async move {
+            while let Some(n) = notes.next().await {
+                if n.uuid == NUS_TX && send.send(n.value).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok::<_, String>((a, p, rx, recv))
+    })?;
+    Ok(BleConn { rt, _adapter: a, p, rx_char, incoming, address: address.to_string(), checked: Instant::now() })
+}
+
+impl crate::serial::Conn for BleConn {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        // 20-byte pieces fit any link; the node joins them into lines
+        for chunk in bytes.chunks(20) {
+            if let Err(first) = self.rt.block_on(self.p.write(&self.rx_char, chunk, WriteType::WithResponse)) {
+                std::thread::sleep(Duration::from_millis(500));
+                self.rt
+                    .block_on(self.p.write(&self.rx_char, chunk, WriteType::WithResponse))
+                    .map_err(|x| format!("Lost the Bluetooth connection: {x} (first try: {first})"))?;
+            }
+        }
+        Ok(())
+    }
+    fn read(&mut self, out: &mut Vec<u8>, wait: Duration) -> Result<(), String> {
+        let end = Instant::now() + wait;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            match self.incoming.recv_timeout(left.max(Duration::from_millis(1))) {
+                Ok(v) => out.extend_from_slice(&v),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                Err(_) => return Err("Lost the Bluetooth connection".into()),
+            }
+            if Instant::now() >= end {
+                break;
+            }
+        }
+        if self.checked.elapsed() > Duration::from_secs(5) {
+            self.checked = Instant::now();
+            if !self.rt.block_on(self.p.is_connected()).unwrap_or(false) {
+                return Err("Lost the Bluetooth connection".into());
+            }
+        }
+        Ok(())
+    }
+    fn label(&self) -> String {
+        format!("Bluetooth {}", self.address)
+    }
+}
+
+impl Drop for BleConn {
+    fn drop(&mut self) {
+        let _ = self.rt.block_on(self.p.disconnect());
+    }
+}
