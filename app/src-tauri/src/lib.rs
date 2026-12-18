@@ -322,6 +322,9 @@ pub fn run() {
                 tile_cache: app.path().app_cache_dir()?.join("tiles"),
             });
             watch::start(app.handle().clone());
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_title(&format!("agnostic-LoRa-Net {} ({})", env!("CARGO_PKG_VERSION"), env!("ALN_COMMIT")));
+            }
             // `--gateway <port>`: start with that USB node as the gateway
             let args: Vec<String> = std::env::args().collect();
             if let Some(port) = args.iter().position(|a| a == "--gateway").and_then(|i| args.get(i + 1)).cloned() {
