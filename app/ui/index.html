@@ -86,6 +86,12 @@
   #tray button, #placing button { padding: 1px 8px; font-size: 12px; }
   #placing { top: 8px; left: 50%; transform: translateX(-50%); padding: 7px 10px; max-width: 70%; border-color: var(--accent); }
   #placing input { width: 12em; }
+  #ctx { z-index: 4; padding: 4px 0; min-width: 220px; max-width: 320px; }
+  #ctx .h { padding: 3px 12px 4px; font-weight: 600; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
+  #ctx .t { padding: 3px 12px; color: var(--muted); }
+  #ctx button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 5px 12px; font-size: 12.5px; color: var(--ink); }
+  #ctx button:hover:not(:disabled) { background: var(--hl); }
+  #ctx button:disabled { color: var(--muted); }
   #streetsbox { top: 8px; right: 8px; padding: 4px 8px; display: flex; gap: 5px; align-items: center; cursor: pointer; }
   #legend { left: 8px; bottom: 8px; padding: 6px 9px; line-height: 1.55; }
   #legend svg { vertical-align: -3px; margin-right: 5px; }
@@ -106,6 +112,7 @@
   <div id="gwbar"></div>
   <button id="gwstop" hidden>Stop gateway</button>
   <button id="keybtn">Controller key…</button>
+  <button id="aboutbtn" title="Version and where the app keeps its files">About</button>
 </header>
 
 <div id="work">
@@ -133,6 +140,7 @@
         <div id="legend" class="ov" hidden></div>
         <div id="attr" class="ov" hidden>© OpenStreetMap contributors</div>
         <div id="tip" hidden></div>
+        <div id="ctx" class="ov" hidden></div>
       </div>
     </section>
     <section class="card" id="right"><div class="hd" id="righthd">Node</div><div class="bd" id="rightbd"></div></section>
@@ -151,6 +159,12 @@
     <button id="keyforget" class="danger">Remove the key from this computer</button>
     <button id="keyclose" class="primary">Close</button>
   </div>
+</dialog>
+
+<dialog id="aboutdlg">
+  <h3>agnostic-LoRa-Net desktop</h3>
+  <div id="aboutbody" style="margin:10px 0;overflow-wrap:anywhere"></div>
+  <div style="display:flex;justify-content:flex-end"><button id="aboutclose" class="primary">Close</button></div>
 </dialog>
 
 <script>
@@ -443,8 +457,9 @@ function settingsHtml(v) {
       <span class="lab">Low-battery cut-off</span><span class="ins"><input type="number" id="s-cut" min="2800" max="4000" placeholder="off" style="width:5.5em">mV · resume<input type="number" id="s-res" placeholder="auto" style="width:5.5em">mV</span><button data-send="lowbatt">Set</button>
       <span class="hint">Empty = off. Below the cut-off the node stops sending until the battery reaches the resume level.</span>
       <span class="lab">Sleep</span><span class="ins"><select id="s-sleep"><option value="0">off</option><option value="1">on: the processor sleeps between radio events</option></select></span><button data-send="sleep">Set</button>
-      <span class="lab">Location</span><span class="ins"><input type="text" id="s-loc" maxlength="6" placeholder="none" value="${esc(s.cell || '')}" style="width:7em">${placed[v.id] ? '<button class="link" id="locfrommap" title="The 1 km cell around where you placed it on the map">from its map place</button>' : ''}</span><button data-send="loc">Set</button>
-      <span class="hint">A 1 km map cell, 6 characters. The node broadcasts it to everyone in range. Empty = none.</span>
+      <span class="lab">Location</span><span class="ins"><input type="text" id="s-loc" placeholder="none" value="${esc(locDraft[v.id] ?? s.cell ?? '')}" style="width:11em"><button id="locpick" title="Click a spot on the map to fill this in">Pick on map</button>${placed[v.id] ? '<button class="link" id="locfrommap" title="The 1 km cell around where you placed it on the map">from its map place</button>' : ''}</span><button data-send="loc">Set</button>
+      <span class="hint" id="locwhere"></span>
+      <span class="hint">A 1 km map cell (6 characters), or type latitude, longitude. The node broadcasts the cell to everyone in range. Empty = none.</span>
       <span class="lab">Bluetooth</span><span class="ins"><button data-send="ble" data-val="1" data-twice="Click again: the node restarts">Turn on</button><button data-send="ble" data-val="0" data-twice="Click again: the node restarts">Turn off</button></span><span></span>
       <span class="lab">Restart</span><span class="ins"><button data-send="reboot" data-twice="Click again to restart it">Restart the node</button></span><span></span>
     </div>
@@ -454,7 +469,14 @@ function settingsHtml(v) {
 }
 
 function bindSettings(v) {
-  const lm = $('#locfrommap'); if (lm) lm.onclick = () => { const c = cellOf(placed[v.id]); if (c) $('#s-loc').value = c; };
+  const li = $('#s-loc');
+  if (li) {
+    const show = () => { $('#locwhere').innerHTML = locWhere(li.value); };
+    li.oninput = () => { locDraft[v.id] = li.value; show(); drawMap(); };
+    show();
+  }
+  const lm = $('#locfrommap'); if (lm) lm.onclick = () => { const c = cellOf(placed[v.id]); if (c) { li.value = c; li.oninput(); } };
+  const lp = $('#locpick'); if (lp) lp.onclick = () => startPicking(v.id);
   const ap = $('#approve'); if (ap) ap.onclick = () => approve(v.id, true);
   const rv = $('#revoke'); if (rv) rv.onclick = () => approve(v.id, false);
   document.querySelectorAll('#settings button[data-send]').forEach((b) => {
@@ -466,16 +488,16 @@ function bindSettings(v) {
         return;
       }
       const w = b.dataset.send;
-      const val = {
+      let val; try { val = {
         name: () => $('#s-name').value,
         power: () => $('#s-power').value,
         beacon: () => $('#s-beacon').value || 0,
         lowbatt: () => ({ cutoff: $('#s-cut').value || 0, resume: $('#s-res').value || 0 }),
         sleep: () => $('#s-sleep').value === '1',
-        loc: () => $('#s-loc').value,
+        loc: () => { const t = locText($('#s-loc').value); if (t == null) throw 'Location: not a map cell or a latitude, longitude'; delete locDraft[v.id]; return t; },
         ble: () => b.dataset.val === '1',
         reboot: () => null,
-      }[w]();
+      }[w](); } catch (e) { const m = $('#setmsg'); m.textContent = String(e); m.className = 'note err'; return; }
       send(w, val);
     };
   });
@@ -559,6 +581,21 @@ $('#keyforget').onclick = async () => {
   if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Click again to remove it'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Remove the key from this computer'; }, 4000); return; }
   await invoke('key_forget'); gw = await invoke('gateway_state'); setKey = null; render(); renderKey();
 };
+
+// ---- about ----
+$('#aboutbtn').onclick = async () => {
+  let i = {}; try { i = await invoke('app_info'); } catch (e) {}
+  $('#aboutbody').innerHTML = `<dl class="facts">
+      <dt>Version</dt><dd>${esc(i.version || '?')}</dd>
+      <dt>Build</dt><dd><span class="id">${esc(i.commit || '?')}</span> <span class="muted">(the commit it was built from)</span></dd>
+      <dt>Source</dt><dd>github.com/thatSFguy/agnostic-lora-net</dd>
+      <dt>Your data</dt><dd><span class="id">${esc(i.data_dir || '?')}</span><div class="sub">history, map places and the controller key</div></dd>
+      <dt>Map tiles</dt><dd><span class="id">${esc(i.tile_dir || '?')}</span><div class="sub">street map tiles, kept 30 days</div></dd>
+    </dl>
+    <p class="note">Street map data © OpenStreetMap contributors, under the Open Database License.</p>`;
+  $('#aboutdlg').showModal();
+};
+$('#aboutclose').onclick = () => $('#aboutdlg').close();
 
 // ---- start ----
 $('#scan').onclick = scan;

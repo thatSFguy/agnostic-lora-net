@@ -10,6 +10,9 @@
 let netMode = localStorage.getItem('netMode') || 'list';
 let placed = {};                 // id -> {lat, lon, ts}
 let placing = null;              // id being placed or moved
+let moving = null;               // {at: [lat, lon]} while a node is dragged to a new spot
+let picking = null;              // id whose Location setting is being picked on the map
+const locDraft = {};             // id -> Location text typed or picked, not yet sent
 const mapView = JSON.parse(localStorage.getItem('mapView') || 'null') || { cx: 0.5, cy: 0.5, scale: 512, fitted: false };
 const canvas = $('#map'), ctx = canvas.getContext('2d');
 let hits = [];                   // what the pointer can hover: nodes and links
@@ -65,6 +68,25 @@ function cellOf(p) {
   const r = SixCell.encode(p.lat, p.lon, 13);
   return r.err === 'OK' ? SixCell.toText(r.id).text : null;
 }
+
+// What the Location field holds, as the text to send: a cell, '' for none, or null if it is
+// neither a cell nor "lat, lon".
+const LATLON = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/;
+function locText(t) {
+  t = (t || '').trim();
+  if (!t) return '';
+  const m = LATLON.exec(t);
+  if (m) { const lat = +m[1], lon = +m[2]; return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? cellOf({ lat, lon }) : null; }
+  return cellInfo(t.toUpperCase()) ? t.toUpperCase() : null;
+}
+function locWhere(t) {
+  const c = locText(t);
+  if (c == null) return '<span class="err">Not a map cell or a latitude, longitude.</span>';
+  if (!c) return '';
+  const i = cellInfo(c), ll = `${i.center.lat.toFixed(4)}, ${i.center.lon.toFixed(4)}`;
+  return LATLON.test(t) ? `Cell <b>${esc(c)}</b>, centred on ${ll}` : `Centred on ${ll}`;
+}
+const canCommand = (v) => gw && gw.running && gw.key_pub && v.acl === 'allowed';
 
 // ---- who hears whom ----
 // hears(a, b): how well a hears b, from a's own report if it has one, else from b's report of
@@ -137,33 +159,67 @@ function mapLine(v) {
   if (placing === v.id) return '<span class="muted">click on the map where it is…</span>';
   if (!p) return '<span class="muted">not on the map</span> · <button class="link" id="mapplace">place it</button>';
   if (p.kind === 'reported') return `its own cell ${esc(p.cell)} (about 1 km)`;
-  if (p.kind === 'placed') return `placed by you · <button class="link" id="mapplace">move</button> · <button class="link" id="mapunplace">remove</button>`;
+  if (p.kind === 'placed') {
+    const c = cellOf(p), s = v.status || {};
+    const sendIt = c && c !== s.cell && canCommand(v)
+      ? `<div><button id="mapsend"${v.pending ? ' disabled' : ''} title="Signs and sends Location = ${esc(c)} to the node, which then broadcasts it to everyone in range">Send this place to the node as its location (cell ${esc(c)})</button></div>` : '';
+    return `placed by you · <button class="link" id="mapplace">move</button> · <button class="link" id="mapunplace">remove</button>${sendIt}`;
+  }
   return `<span style="color:var(--est)">estimated</span> from ${p.from.map((f) => esc(names[f.id] || shortId(f.id))).join(', ')} · <button class="link" id="mapplace">place it</button>`;
 }
 function bindMapLine(v) {
   const p = $('#mapplace'); if (p) p.onclick = () => startPlacing(v.id);
+  const sn = $('#mapsend'); if (sn) sn.onclick = () => { const c = cellOf(placed[v.id]); if (c) send('loc', c); };
   const u = $('#mapunplace'); if (u) u.onclick = async () => { await invoke('place_node', { id: v.id, lat: null, lon: null }); await loadPlaced(); setKey = null; render(); };
 }
 
+// ---- picking a node's Location setting on the map ----
+function startPicking(id) {
+  if (placing) stopPlacing();
+  picking = id; netMode = 'map'; localStorage.setItem('netMode', 'map');
+  const el = $('#placing');
+  el.hidden = false;
+  el.innerHTML = `<b>Click where ${esc(names[id] || shortId(id))} should say it is</b>${streets ? '' : ' (turn on the street map to see where you click)'}
+    <div class="note">This fills in its Location setting with the 1 km cell there. Nothing is sent until you press Set.</div>
+    <div style="margin-top:5px"><button id="placecancel">Cancel</button></div>`;
+  $('#placecancel').onclick = stopPicking;
+  canvas.classList.add('placing');
+  setKey = null; render();
+}
+function stopPicking() { picking = null; $('#placing').hidden = true; canvas.classList.remove('placing'); setKey = null; render(); }
+
 // ---- placing a node by hand ----
 function startPlacing(id) {
+  if (picking) stopPicking();
   placing = id; netMode = 'map'; localStorage.setItem('netMode', 'map');
   const el = $('#placing');
   el.hidden = false;
-  el.innerHTML = `<b>Click where ${esc(names[id] || shortId(id))} is</b>${streets ? '' : ' (turn on the street map to see where you click)'}
+  const reports = !!cellInfo(gw.nodes[id] && gw.nodes[id].status && gw.nodes[id].status.cell);
+  const onMap = reports || placed[id];
+  el.innerHTML = `<b>${onMap ? `Drag ${esc(names[id] || shortId(id))} to its new spot, or click there` : `Click where ${esc(names[id] || shortId(id))} is`}</b>${streets ? '' : ' (turn on the street map to see where you click)'}
+    ${reports ? '<div class="note">It reports its own location, so the new spot becomes a new Location for you to send to it.</div>' : ''}
     <div style="margin-top:5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">or type latitude, longitude
     <input id="placell" placeholder="37.82, -122.48"><button id="placeset" class="primary">Set</button><button id="placecancel">Cancel</button></div>
-    <div class="note">Kept on this computer only. To have the node broadcast its place, use Location in its settings.</div>`;
+    <div class="note">Kept on this computer only. Once it is placed, its details offer to send the place to the node as its Location.</div>`;
   $('#placecancel').onclick = stopPlacing;
   $('#placeset').onclick = () => {
     const m = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec($('#placell').value);
     if (!m) { $('#placell').focus(); return; }
-    place(+m[1], +m[2], true);
+    dropAt(id, +m[1], +m[2], null, true);
   };
   canvas.classList.add('placing');
   setKey = null; render();
 }
-function stopPlacing() { placing = null; $('#placing').hidden = true; canvas.classList.remove('placing'); setKey = null; render(); }
+function stopPlacing() { placing = null; moving = null; $('#placing').hidden = true; canvas.classList.remove('placing'); setKey = null; render(); }
+// Where a node is dropped: a node that reports its own cell gets a new Location to send (its
+// reported cell stays where it is drawn until it changes); any other node is placed here.
+async function dropAt(id, lat, lon, at, centre) {
+  if (cellInfo(gw.nodes[id] && gw.nodes[id].status && gw.nodes[id].status.cell)) {
+    const c = cellOf({ lat, lon }); if (c) locDraft[id] = c;
+    selected = id; stopPlacing();
+  } else await place(lat, lon, centre);
+  if (at) openMenu(id, at[0], at[1]);
+}
 async function place(lat, lon, centre) {
   const id = placing;
   try { await invoke('place_node', { id, lat, lon }); } catch (e) { alert(e); return; }
@@ -234,6 +290,7 @@ function drawMap() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const pos = positions();
+  if (moving && moving.at && placing) pos[placing] = { ...(pos[placing] || {}), kind: pos[placing] && pos[placing].kind === 'reported' ? 'reported' : 'placed', lat: moving.at[0], lon: moving.at[1], outline: [] };
   const needFit = !mapView.fitted;
   $('#attr').hidden = !streets;
   if (streets) drawTiles(w, h);
@@ -304,6 +361,7 @@ function drawMap() {
     ctx.fillStyle = p.kind === 'estimated' ? cssv('--est') : cssv('--ink'); ctx.fillText(t, x + 11, y);
     hits.push({ node: id, p, x, y });
   }
+  drawDraft();
   drawScale(w, h, mpp);
   // the tray: nodes not on the map
   const missing = Object.values(gw.nodes).filter((v) => !pos[v.id] || pos[v.id].kind === 'estimated');
@@ -316,6 +374,24 @@ function drawMap() {
   if (needFit && fitMap(pos)) drawMap();   // now the overlays have their size
 }
 
+// The cell typed or picked for the selected node's Location but not sent: an outline only, no
+// marker, so it never reads as where the node is.
+function drawDraft() {
+  const v = selected && gw.nodes[selected];
+  if (!v || locDraft[v.id] == null) return;
+  const c = locText(locDraft[v.id]);
+  if (!c || c === (v.status || {}).cell) return;
+  const i = cellInfo(c); if (!i || !i.outline.length) return;
+  ctx.beginPath();
+  i.outline.forEach((q, k) => { const [x, y] = toXY(q.lat, q.lon); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.closePath(); ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = cssv('--ink'); ctx.stroke(); ctx.setLineDash([]);
+  const pts = i.outline.map((q) => toXY(q.lat, q.lon)), top = Math.min(...pts.map((q) => q[1]));
+  const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, t = `${names[v.id] || shortId(v.id)}: Location ${c}, not sent`;
+  ctx.font = '11.5px system-ui, sans-serif'; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center'; ctx.lineWidth = 3;
+  const half = ctx.measureText(t).width / 2, tx = Math.max(half + 6, Math.min(canvas.clientWidth - half - 6, cx)), ty = Math.max(16, top - 6);
+  ctx.strokeStyle = cssv('--panel'); ctx.strokeText(t, tx, ty);
+  ctx.fillStyle = cssv('--ink'); ctx.fillText(t, tx, ty); ctx.textAlign = 'left';
+}
 function drawScale(w, h, mpp) {
   const nice = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1e6, 2e6].find((n) => n >= mpp * 60) || 2e6;
   const px = nice / mpp, x0 = w - 14 - px, y0 = h - (streets ? 30 : 14);
@@ -374,12 +450,20 @@ function tipFor(h) {
     Signal strength is a poor ruler: hills, height and antennas matter more than distance. Place it to replace the guess.`;
 }
 let drag = null;
-canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, cx: mapView.cx, cy: mapView.cy, moved: false }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  closeMenu();
+  const b = canvas.getBoundingClientRect(), h = placing ? hitAt(e.clientX - b.left, e.clientY - b.top) : null;
+  drag = { x: e.clientX, y: e.clientY, cx: mapView.cx, cy: mapView.cy, moved: false, node: h && h.node === placing ? placing : null };
+  canvas.setPointerCapture(e.pointerId);
+});
 canvas.addEventListener('pointerup', (e) => {
   const d = drag; drag = null;
-  if (!d || d.moved) { saveView(); return; }
   const b = canvas.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
-  if (placing) { const [lat, lon] = fromXY(mx, my); place(lat, lon, false); return; }
+  if (d && d.node && d.moved && placing) { const [lat, lon] = fromXY(mx, my); dropAt(placing, lat, lon, [mx, my], false); return; }
+  if (!d || d.moved) { saveView(); return; }
+  if (placing) { const [lat, lon] = fromXY(mx, my); dropAt(placing, lat, lon, [mx, my], false); return; }
+  if (picking) { const [lat, lon] = fromXY(mx, my), c = cellOf({ lat, lon }); if (c) locDraft[picking] = c; selected = picking; stopPicking(); return; }
   const h = hitAt(mx, my);
   if (h && h.node) { selected = h.node; setKey = null; render(); }
 });
@@ -387,11 +471,13 @@ canvas.addEventListener('pointermove', (e) => {
   const b = canvas.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
   if (drag) {
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moved = true;
+    if (drag.node) { if (drag.moved) { moving = { at: fromXY(mx, my) }; drawMap(); } return; }
     if (drag.moved) { mapView.cx = drag.cx - (e.clientX - drag.x) / mapView.scale; mapView.cy = drag.cy - (e.clientY - drag.y) / mapView.scale; mapView.fitted = true; drawMap(); }
     return;
   }
-  const h = placing ? null : hitAt(mx, my), tip = $('#tip');
-  canvas.style.cursor = placing ? 'crosshair' : h && h.node ? 'pointer' : 'grab';
+  const h = picking ? null : hitAt(mx, my), tip = $('#tip');
+  if (placing) { tip.hidden = true; canvas.style.cursor = h && h.node === placing ? 'move' : 'crosshair'; return; }
+  canvas.style.cursor = placing && h && h.node === placing ? 'move' : placing || picking ? 'crosshair' : h && h.node ? 'pointer' : 'grab';
   if (!h) { tip.hidden = true; return; }
   tip.innerHTML = tipFor(h); tip.hidden = false;
   tip.style.left = Math.min(mx + 14, b.width - tip.offsetWidth - 6) + 'px';
@@ -406,6 +492,52 @@ canvas.addEventListener('wheel', (e) => {
   mapView.cx = wx - mx / mapView.scale; mapView.cy = wy - my / mapView.scale; mapView.fitted = true; saveView();
   drawMap();
 }, { passive: false });
-canvas.addEventListener('dblclick', () => { if (!placing && fitMap(positions())) drawMap(); });
+canvas.addEventListener('dblclick', () => { if (!placing && !picking && fitMap(positions())) drawMap(); });
 window.addEventListener('resize', () => drawMap());
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && placing) stopPlacing(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); if (placing) stopPlacing(); if (picking) stopPicking(); } });
+
+// ---- right-click on a node: move it, send its place, remove it ----
+function closeMenu() { $('#ctx').hidden = true; }
+function openMenu(id, mx, my) {
+  const v = gw.nodes[id]; if (!v) return;
+  const s = v.status || {}, p = positions()[id], m = $('#ctx');
+  const items = [];
+  const sendable = canCommand(v);
+  const why = !gw.key_pub ? 'load the controller key' : v.acl === 'pending' ? 'approve the node first' : v.acl !== 'allowed' ? 'wait until its identity is verified' : '';
+  const sendItem = (c, what) => sendable
+    ? `<button data-act="send" data-cell="${esc(c)}"${v.pending ? ' disabled' : ''}>${what} (cell ${esc(c)})</button>`
+    : `<div class="t">To write it to the node, ${why}.</div>`;
+  if (p && p.kind === 'reported') {
+    items.push(`<div class="t">It reports Location ${esc(s.cell)}</div>`);
+    const d = locText(locDraft[id] ?? '');
+    if (d && d !== s.cell) items.push(sendItem(d, 'Send the new Location to the node'));
+    items.push('<button data-act="move">Move it…</button>');
+  } else if (p && p.kind === 'placed') {
+    const c = cellOf(p);
+    if (c && c !== s.cell) items.push(sendItem(c, 'Write this place to the node as its Location'));
+    items.push('<button data-act="move">Move it…</button>', '<button data-act="remove">Remove from the map</button>');
+  } else {
+    items.push('<button data-act="move">Place it…</button>');
+  }
+  items.push('<button data-act="details">Show its details</button>');
+  m.innerHTML = `<div class="h">${esc(names[id] || shortId(id))}${p && p.kind === 'estimated' ? ' <span style="color:var(--est);font-weight:400">(estimated)</span>' : ''}</div>${items.join('')}`;
+  m.hidden = false;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  m.style.left = Math.max(4, Math.min(mx + 4, W - m.offsetWidth - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(my + 4, H - m.offsetHeight - 4)) + 'px';
+  m.querySelectorAll('button[data-act]').forEach((b) => b.onclick = async () => {
+    closeMenu();
+    const a = b.dataset.act;
+    if (a === 'move') { selected = id; startPlacing(id); }
+    else if (a === 'remove') { await invoke('place_node', { id, lat: null, lon: null }); await loadPlaced(); setKey = null; render(); }
+    else if (a === 'send') { selected = id; setKey = null; render(); delete locDraft[id]; send('loc', b.dataset.cell); }
+    else { selected = id; setKey = null; render(); }
+  });
+}
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (placing || picking) return;
+  const b = canvas.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top, h = hitAt(mx, my);
+  $('#tip').hidden = true;
+  if (h && h.node) { selected = h.node; setKey = null; render(); openMenu(h.node, mx, my); } else closeMenu();
+});

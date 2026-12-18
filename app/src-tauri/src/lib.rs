@@ -288,6 +288,17 @@ fn tiles_offline(offline: bool) {
     tiles::OFFLINE.store(offline, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// What the About window shows: this build, and where the app keeps its files
+#[tauri::command]
+fn app_info(state: State<'_, AppState>) -> serde_json::Value {
+    serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "commit": env!("ALN_COMMIT"),
+        "data_dir": state.dir.display().to_string(),
+        "tile_dir": state.tile_cache.display().to_string(),
+    })
+}
+
 #[tauri::command]
 fn tiles_stats(state: State<'_, AppState>) -> (u64, u64) {
     tiles::stats(&state.tile_cache)
@@ -356,6 +367,7 @@ pub fn run() {
             place_node,
             tiles_offline,
             tiles_stats,
+            app_info,
             tiles_clear
         ])
         .run(tauri::generate_context!())
