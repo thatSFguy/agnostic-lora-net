@@ -73,6 +73,26 @@
   .set .ins { display: flex; gap: 6px; align-items: center; min-width: 0; flex-wrap: wrap; }
   .set .ins input[type=text] { width: 100%; }
   .set .hint { grid-column: 2 / 4; color: var(--muted); font-size: 11.5px; margin-top: -3px; }
+  .seg { margin-left: auto; display: flex; gap: 2px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .seg button { padding: 1px 9px; font-size: 12px; }
+  .seg button.on { background: var(--hl); border-color: var(--accent); }
+  #mapwrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; display: block; background: var(--panel2); }
+  #map.placing { cursor: crosshair; }
+  .ov { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  #tray { top: 8px; left: 8px; max-width: 250px; max-height: calc(100% - 140px); overflow: auto; padding: 6px 8px; }
+  #tray:empty { display: none; }
+  #tray .r { display: flex; align-items: center; gap: 6px; justify-content: space-between; margin: 3px 0; }
+  #tray button, #placing button { padding: 1px 8px; font-size: 12px; }
+  #placing { top: 8px; left: 50%; transform: translateX(-50%); padding: 7px 10px; max-width: 70%; border-color: var(--accent); }
+  #placing input { width: 12em; }
+  #streetsbox { top: 8px; right: 8px; padding: 4px 8px; display: flex; gap: 5px; align-items: center; cursor: pointer; }
+  #legend { left: 8px; bottom: 8px; padding: 6px 9px; line-height: 1.55; }
+  #legend svg { vertical-align: -3px; margin-right: 5px; }
+  #attr { right: 8px; bottom: 8px; padding: 1px 6px; font-size: 11px; }
+  #tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 12px; max-width: 320px; box-shadow: 0 2px 8px rgba(0,0,0,.18); z-index: 3; }
+  :root { --placed: #1d2733; --est: #7b4fb8; }
+  @media (prefers-color-scheme: dark) { :root { --placed: #e4e9ee; --est: #b99be8; } }
   dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: 520px; }
   dialog::backdrop { background: rgba(0,0,0,.35); }
   pre { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font-size: 11.5px; max-height: 260px; }
@@ -101,7 +121,20 @@
     </div>
   </aside>
   <div id="panes">
-    <section class="card" id="left"><div class="hd" id="lefthd">Network</div><div class="bd flush" id="leftbd"></div></section>
+    <section class="card" id="left">
+      <div class="hd"><span id="lefthd">Network</span>
+        <span class="seg" id="netmode"><button data-m="list" class="on">List</button><button data-m="map">Map</button></span></div>
+      <div class="bd flush" id="leftbd"></div>
+      <div id="mapwrap" hidden>
+        <canvas id="map"></canvas>
+        <div id="tray" class="ov"></div>
+        <div id="placing" class="ov" hidden></div>
+        <label class="ov" id="streetsbox" title="Loads street tiles from OpenStreetMap, which then sees the area you look at and your IP address. Each tile is kept on this computer for 30 days. Off: nothing is loaded from the internet."><input type="checkbox" id="streets"> Street map</label>
+        <div id="legend" class="ov" hidden></div>
+        <div id="attr" class="ov" hidden>© OpenStreetMap contributors</div>
+        <div id="tip" hidden></div>
+      </div>
+    </section>
     <section class="card" id="right"><div class="hd" id="righthd">Node</div><div class="bd" id="rightbd"></div></section>
   </div>
 </div>
@@ -301,6 +334,8 @@ function renderNetTable() {
   const el = $('#leftbd');
   const nodes = Object.values(gw && gw.nodes || {});
   $('#lefthd').textContent = `Network${nodes.length ? ` · ${nodes.length} nodes` : ''}`;
+  showMap(netMode === 'map');
+  if (netMode === 'map') { drawMap(); return; }
   if (!nodes.length) { el.innerHTML = '<div class="empty">No nodes yet.</div>'; return; }
   for (const v of nodes) if (v.status) learnName(v.id, v.status.name);
   const gwNode = gw.gateway && gw.nodes[gw.gateway];
@@ -351,6 +386,7 @@ function renderDetail() {
       <dt>Firmware</dt><dd>${esc(s.fw || '—')}</dd>
       <dt>Power</dt><dd>${s.power_dbm != null ? s.power_dbm + ' dBm' : '—'}${s.sf ? ` · SF${s.sf}` : ''}${v.power_kept != null ? ` · ${v.power_kept} dBm set here, kept while the app runs` : ''}</dd>
       <dt>Location</dt><dd>${s.cell ? esc(s.cell) : '<span class="muted">not set</span>'}</dd>
+      <dt>On the map</dt><dd>${mapLine(v)}</dd>
       <dt>Heard</dt><dd>${heardCell(v)}${!v.is_gateway && gw.running ? ` · <button class="link" id="asknow">ask now</button>` : ''}</dd>
     </dl>
     <h2>Neighbours</h2>
@@ -366,6 +402,7 @@ function renderDetail() {
     document.querySelectorAll('#settings button[data-send]').forEach((b) => b.disabled = !!v.pending);
   }
   const a = $('#asknow'); if (a) a.onclick = () => invoke('gateway_ask', { id: selected });
+  bindMapLine(v);
   const k = $('#keepnow'); if (k) k.onclick = () => send('confirm', +k.dataset.dbm);
 }
 
@@ -406,7 +443,7 @@ function settingsHtml(v) {
       <span class="lab">Low-battery cut-off</span><span class="ins"><input type="number" id="s-cut" min="2800" max="4000" placeholder="off" style="width:5.5em">mV · resume<input type="number" id="s-res" placeholder="auto" style="width:5.5em">mV</span><button data-send="lowbatt">Set</button>
       <span class="hint">Empty = off. Below the cut-off the node stops sending until the battery reaches the resume level.</span>
       <span class="lab">Sleep</span><span class="ins"><select id="s-sleep"><option value="0">off</option><option value="1">on: the processor sleeps between radio events</option></select></span><button data-send="sleep">Set</button>
-      <span class="lab">Location</span><span class="ins"><input type="text" id="s-loc" maxlength="6" placeholder="none" value="${esc(s.cell || '')}" style="width:7em"></span><button data-send="loc">Set</button>
+      <span class="lab">Location</span><span class="ins"><input type="text" id="s-loc" maxlength="6" placeholder="none" value="${esc(s.cell || '')}" style="width:7em">${placed[v.id] ? '<button class="link" id="locfrommap" title="The 1 km cell around where you placed it on the map">from its map place</button>' : ''}</span><button data-send="loc">Set</button>
       <span class="hint">A 1 km map cell, 6 characters. The node broadcasts it to everyone in range. Empty = none.</span>
       <span class="lab">Bluetooth</span><span class="ins"><button data-send="ble" data-val="1" data-twice="Click again: the node restarts">Turn on</button><button data-send="ble" data-val="0" data-twice="Click again: the node restarts">Turn off</button></span><span></span>
       <span class="lab">Restart</span><span class="ins"><button data-send="reboot" data-twice="Click again to restart it">Restart the node</button></span><span></span>
@@ -417,6 +454,7 @@ function settingsHtml(v) {
 }
 
 function bindSettings(v) {
+  const lm = $('#locfrommap'); if (lm) lm.onclick = () => { const c = cellOf(placed[v.id]); if (c) $('#s-loc').value = c; };
   const ap = $('#approve'); if (ap) ap.onclick = () => approve(v.id, true);
   const rv = $('#revoke'); if (rv) rv.onclick = () => approve(v.id, false);
   document.querySelectorAll('#settings button[data-send]').forEach((b) => {
@@ -455,6 +493,7 @@ async function approve(id, allow) {
 
 // ---- one node read directly ----
 function renderNode() {
+  showMap(false); $('#netmode').hidden = true;
   $('#lefthd').textContent = 'One node'; $('#righthd').textContent = 'Neighbours it hears';
   const L = $('#leftbd'), R = $('#rightbd');
   if (nodeMsg || !nodeRead) {
@@ -493,7 +532,7 @@ function renderNode() {
 function render() {
   for (const v of Object.values(gw && gw.nodes || {})) if (v.status) learnName(v.id, v.status.name);
   renderBar();
-  if (view === 'net') { renderNetTable(); renderDetail(); } else renderNode();
+  if (view === 'net') { $('#netmode').hidden = false; renderNetTable(); renderDetail(); } else renderNode();
 }
 
 // ---- controller key ----
@@ -543,5 +582,7 @@ if (invoke) {
   $('#usb').innerHTML = '<p class="err">This page needs the desktop app.</p>';
 }
 </script>
+<script src="sixcell.js"></script>
+<script src="map.js"></script>
 </body>
 </html>

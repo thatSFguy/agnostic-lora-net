@@ -25,6 +25,7 @@ ed25519-dalek = { version = "2", features = ["pkcs8"] }
 base64 = "0.22"
 hex = "0.4"
 rusqlite = { version = "0.32", features = ["bundled"] }
+ureq = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Devices_Bluetooth", "Devices_Enumeration", "Foundation"] }

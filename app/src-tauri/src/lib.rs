@@ -9,6 +9,7 @@ pub mod gateway;
 pub mod keystore;
 pub mod sign;
 pub mod serial;
+mod tiles;
 mod watch;
 
 use std::sync::{Arc, Mutex};
@@ -22,6 +23,7 @@ struct AppState {
     /// Its public half, for the gateway's snapshots
     key_pub: Arc<Mutex<Option<String>>>,
     dir: std::path::PathBuf,
+    tile_cache: std::path::PathBuf,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -261,8 +263,50 @@ fn gateway_ask(state: State<'_, AppState>, id: String) {
     }
 }
 
+// ---- Map ----
+
+/// Where the operator placed nodes on the map
+#[tauri::command]
+fn placed_list(state: State<'_, AppState>) -> Result<std::collections::BTreeMap<String, db::Placed>, String> {
+    db::placed(&state.db.lock().unwrap())
+}
+
+/// Place a node on the map (kept in the app only), or with no position take it off
+#[tauri::command]
+fn place_node(state: State<'_, AppState>, id: String, lat: Option<f64>, lon: Option<f64>) -> Result<(), String> {
+    let pos = match (lat, lon) {
+        (Some(a), Some(o)) if (-90.0..=90.0).contains(&a) && (-180.0..=180.0).contains(&o) => Some((a, o)),
+        (None, None) => None,
+        _ => return Err("Not a position".into()),
+    };
+    db::place(&state.db.lock().unwrap(), &id, pos, gateway::now())
+}
+
+/// Street map tiles: only cached ones when `offline`
+#[tauri::command]
+fn tiles_offline(offline: bool) {
+    tiles::OFFLINE.store(offline, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn tiles_stats(state: State<'_, AppState>) -> (u64, u64) {
+    tiles::stats(&state.tile_cache)
+}
+
+#[tauri::command]
+fn tiles_clear(state: State<'_, AppState>) -> Result<(), String> {
+    match std::fs::remove_dir_all(&state.tile_cache) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("tiles", |ctx, request, responder| {
+            let cache = ctx.app_handle().state::<AppState>().tile_cache.clone();
+            std::thread::spawn(move || responder.respond(tiles::serve(cache, request)));
+        })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -275,6 +319,7 @@ pub fn run() {
                 ks: Arc::new(Mutex::new(ks)),
                 key_pub: Arc::new(Mutex::new(key_pub)),
                 dir: dir.clone(),
+                tile_cache: app.path().app_cache_dir()?.join("tiles"),
             });
             watch::start(app.handle().clone());
             // `--gateway <port>`: start with that USB node as the gateway
@@ -303,7 +348,12 @@ pub fn run() {
             key_import,
             key_forget,
             node_approve,
-            node_command
+            node_command,
+            placed_list,
+            place_node,
+            tiles_offline,
+            tiles_stats,
+            tiles_clear
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

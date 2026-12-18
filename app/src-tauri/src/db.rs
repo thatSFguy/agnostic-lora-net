@@ -27,7 +27,10 @@ pub fn open(path: &Path) -> Result<Connection, String> {
          -- every signed command sent from here, and what came of it
          CREATE TABLE IF NOT EXISTS command (
            ts INTEGER NOT NULL, id TEXT NOT NULL, what TEXT NOT NULL, value TEXT NOT NULL,
-           counter INTEGER NOT NULL, result TEXT, result_ts INTEGER);",
+           counter INTEGER NOT NULL, result TEXT, result_ts INTEGER);
+         -- where the operator put a node on the map: kept in the app only, never sent
+         CREATE TABLE IF NOT EXISTS placed (
+           id TEXT PRIMARY KEY, lat REAL NOT NULL, lon REAL NOT NULL, ts INTEGER NOT NULL);",
     )
     .map_err(|e| e.to_string())?;
     Ok(c)
@@ -74,6 +77,34 @@ pub fn finish_command(c: &Connection, row: i64, ts: u64, result: &str) -> Result
     c.execute("UPDATE command SET result = ?1, result_ts = ?2 WHERE rowid = ?3", params![result, ts as i64, row])
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Placed {
+    pub lat: f64,
+    pub lon: f64,
+    pub ts: u64,
+}
+
+pub fn placed(c: &Connection) -> Result<std::collections::BTreeMap<String, Placed>, String> {
+    let mut q = c.prepare("SELECT id, lat, lon, ts FROM placed").map_err(|e| e.to_string())?;
+    let rows = q
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, Placed { lat: r.get(1)?, lon: r.get(2)?, ts: r.get::<_, i64>(3)? as u64 })))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Put a node on the map, or (None) take it off
+pub fn place(c: &Connection, id: &str, pos: Option<(f64, f64)>, ts: u64) -> Result<(), String> {
+    match pos {
+        Some((lat, lon)) => c.execute(
+            "INSERT INTO placed (id,lat,lon,ts) VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET lat=?2, lon=?3, ts=?4",
+            params![id, lat, lon, ts as i64],
+        ),
+        None => c.execute("DELETE FROM placed WHERE id = ?1", params![id]),
+    }
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 /// The newest status of every node, with its neighbours: what the app knew when it last ran.
