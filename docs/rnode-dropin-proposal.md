@@ -139,9 +139,9 @@ into the node, once.
    host half a second after it switches the radio on. On two Pro Micros: 30 announces of
    one destination offered in 60 s gave 9 released, 20 replaced and 1 still queued, and
    the peer node stored one and replayed it to its host on each connect. Limits: a
-   fan-out packet over 256 bytes is dropped; more than 3 different packets offered while
+   fan-out packet over 500 bytes (the Reticulum MTU) is dropped; more than 3 different packets offered while
    the node is busy push out the oldest; acknowledgements and relays' airtime are not
-   charged. Costs 3.3 kB of RAM and about 7.6 kB of flash.
+   charged. Costs 6.0 kB of RAM and about 7.6 kB of flash.
 
 ## The principle this bends
 

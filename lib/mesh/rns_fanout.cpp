@@ -4,7 +4,7 @@
 
 namespace mesh {
 
-static_assert(sizeof(RnsFanout) < 1100, "RnsFanout must stay small");
+static_assert(sizeof(RnsFanout) < 1850, "RnsFanout must stay small");
 
 void RnsFanout::init(uint32_t now_ms, uint16_t share_permille, uint32_t burst_ms, uint32_t start_ms) {
     memset(q_, 0, sizeof(q_));

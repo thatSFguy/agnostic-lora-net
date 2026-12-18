@@ -25,7 +25,7 @@ static uint8_t head_id(RnsFanout& f) {
 
 static void test_size() {
     printf("sizeof(RnsFanout)=%u\n", (unsigned)sizeof(RnsFanout));
-    TEST_ASSERT_TRUE(sizeof(RnsFanout) < 1100);
+    TEST_ASSERT_TRUE(sizeof(RnsFanout) < 1850);
 }
 
 static void test_starts_ready_full_credit() {

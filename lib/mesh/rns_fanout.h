@@ -18,7 +18,7 @@
 namespace mesh {
 
 constexpr uint8_t  RNS_FANOUT_SLOTS       = 3;      // queued packets
-constexpr uint16_t RNS_FANOUT_PKT_MAX     = 256;    // bytes per queued packet
+constexpr uint16_t RNS_FANOUT_PKT_MAX     = 500;    // bytes per queued packet: the Reticulum MTU
 constexpr uint8_t  RNS_FANOUT_SEEN        = 16;     // recently-seen packet hashes
 constexpr uint32_t RNS_FANOUT_SEEN_TTL_MS = 10UL * 60UL * 1000UL;
 constexpr uint8_t  RNS_FANOUT_KEY         = 8;      // bytes of hash/key kept

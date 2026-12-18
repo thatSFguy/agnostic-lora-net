@@ -16,7 +16,7 @@
 namespace mesh {
 
 constexpr uint8_t  RNS_REPLAY_SLOTS   = 8;
-constexpr uint16_t RNS_REPLAY_PKT_MAX = 256;                 // an LXMF announce is ~213-221 B
+constexpr uint16_t RNS_REPLAY_PKT_MAX = 500;                 // the Reticulum MTU; announces with a long name pass 256
 constexpr uint8_t  RNS_REPLAY_DEST    = 16;                  // destination hash length
 constexpr uint32_t RNS_REPLAY_TTL_MS  = 30UL * 60 * 1000;    // = the edge's binding lifetime
 
