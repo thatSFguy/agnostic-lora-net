@@ -79,6 +79,14 @@ To build them for Windows from Linux or WSL: `cargo install cargo-xwin`, then
 `cargo xwin build --target x86_64-pc-windows-msvc --example ble`. cargo-xwin downloads
 Microsoft's C runtime and Windows SDK on first use and accepts their licence.
 
+## Installers
+
+[`.github/workflows/app.yml`](../.github/workflows/app.yml) builds them on GitHub.
+`gh workflow run app.yml -f platform=windows` (or "Run workflow" on GitHub) keeps the installers
+as an artifact of the run; a tag like `app-v0.1.0` builds all three systems into a draft release.
+On a Windows computer with Smart App Control on, the .msi built there installs and runs, while a
+program built on another machine is blocked.
+
 ## Not done yet
 
 - **Windows code signing.** With Smart App Control on, Windows blocks an unsigned app outright,

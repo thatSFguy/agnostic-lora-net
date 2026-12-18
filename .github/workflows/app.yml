@@ -1,0 +1,92 @@
+# Builds the desktop app (app/). "Run workflow" on GitHub, or
+#   gh workflow run app.yml -f platform=windows
+# builds installers and keeps them as a downloadable artifact of the run. A tag like app-v0.1.0
+# builds all three systems and attaches the installers to a draft release named after it.
+name: Desktop app
+
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Which installers to build
+        type: choice
+        options: [all, windows, macos, linux]
+        default: windows
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          WANT: ${{ inputs.platform || 'all' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          all_ = {
+              "linux": {"name": "linux", "platform": "ubuntu-22.04", "args": ""},
+              "windows": {"name": "windows", "platform": "windows-latest", "args": ""},
+              "macos": {"name": "macos", "platform": "macos-latest", "args": "--target universal-apple-darwin"},
+          }
+          want = os.environ["WANT"]
+          pick = list(all_.values()) if want == "all" else [all_[want]]
+          print("matrix=" + json.dumps({"include": pick}))
+          PY
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build libraries
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libdbus-1-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Tests
+        run: cargo test --manifest-path app/src-tauri/Cargo.toml
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tauriScript: cargo tauri
+          tagName: ${{ github.ref_type == 'tag' && 'app-v__VERSION__' || '' }}
+          releaseName: "ALN desktop app v__VERSION__"
+          releaseBody: "Desktop app. Unsigned: on macOS right-click > Open the first time; on Windows choose More info > Run anyway."
+          releaseDraft: true
+          args: ${{ matrix.args }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.name }}
+          path: |
+            app/src-tauri/target/**/release/bundle/msi/*.msi
+            app/src-tauri/target/**/release/bundle/nsis/*.exe
+            app/src-tauri/target/**/release/bundle/dmg/*.dmg
+            app/src-tauri/target/**/release/bundle/deb/*.deb
+            app/src-tauri/target/**/release/bundle/appimage/*.AppImage
+          if-no-files-found: warn
