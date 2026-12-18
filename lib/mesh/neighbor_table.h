@@ -30,6 +30,9 @@ constexpr link_addr_t ALIAS_BROADCAST = 0xFF;
 // covers for the first being lost on the air.
 constexpr uint8_t TOLD_ENOUGH = 2;
 
+// The rotation period assumed for a neighbour's reports until two of them were seen.
+constexpr uint8_t REPORT_GAP_START = 4;
+
 struct Neighbor {
     node_id_t id        = {};
     float     q_rx      = -1.0f;  // <0 = unknown
@@ -44,6 +47,12 @@ struct Neighbor {
     uint32_t  last_heard_ms = 0;
     uint16_t  caps      = 0;      // capability bits from this neighbour's last announce (Task 2)
     uint8_t   told      = 0;      // beacons of ours that reported it since we met or it restarted (stops at TOLD_ENOUGH)
+    // A neighbour that stops hearing us stops reporting us, and nothing else would tell us.
+    // Reports rotate, so a beacon without ours is normal; too many in a row is not.
+    uint8_t   unreported = 0;     // its beacons in a row that did not report us
+    uint8_t   gap_last  = REPORT_GAP_START;   // beacons from one report of us to the next, last two
+    uint8_t   gap_prev  = REPORT_GAP_START;
+    bool      reported  = false;  // it has reported us at least once
     uint16_t  up_s      = 0;      // uptime in its last beacon (16 bits, wraps after 18 h) ...
     bool      has_up    = false;  // ... if that beacon carried one
     bool      used      = false;
@@ -65,6 +74,12 @@ public:
     // Record a neighbour's report of how well it hears us (sets q_tx). No-op if
     // we don't know the neighbour yet.
     void set_tx_report(node_id_t id, float q);
+
+    // A beacon of `id` arrived; `named` = it carries a report about us. When it has left us
+    // out for more than twice its usual rotation, it no longer hears us: q_tx goes back to
+    // unknown, which makes the link expensive, and the next report brings it straight back.
+    // True if this beacon made the link go silent.
+    bool note_report(node_id_t id, bool named);
 
     // Record the alias this neighbour assigned to us (their_alias), learned when
     // their announce reports us. No-op if we don't know the neighbour yet.

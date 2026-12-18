@@ -65,6 +65,9 @@ Neighbor* NeighborTable::heard(node_id_t id, float q, uint32_t now_ms) {
         n->their_alias = ALIAS_NONE;
         n->told        = 0;
         n->has_up      = false;
+        n->unreported  = 0;
+        n->gap_last    = n->gap_prev = REPORT_GAP_START;
+        n->reported    = false;
         n->my_alias    = alloc_alias();   // assign our local alias for this neighbour
     }
     n->q_rx = ewma_quality(n->q_rx, q);
@@ -75,6 +78,22 @@ Neighbor* NeighborTable::heard(node_id_t id, float q, uint32_t now_ms) {
 void NeighborTable::set_tx_report(node_id_t id, float q) {
     Neighbor* n = find(id);
     if (n) n->q_tx = ewma_quality(n->q_tx, q);
+}
+
+bool NeighborTable::note_report(node_id_t id, bool named) {
+    Neighbor* n = find(id);
+    if (!n) return false;
+    if (named) {
+        if (n->reported) { n->gap_prev = n->gap_last; n->gap_last = (uint8_t)(n->unreported + 1); }
+        n->reported   = true;
+        n->unreported = 0;
+        return false;
+    }
+    if (n->unreported < 254) n->unreported++;
+    const uint16_t period = n->gap_last > n->gap_prev ? n->gap_last : n->gap_prev;
+    if (n->q_tx < 0.0f || n->unreported <= 2 * period + 1) return false;
+    n->q_tx = -1.0f;
+    return true;
 }
 
 void NeighborTable::set_their_alias(node_id_t id, link_addr_t alias) {
@@ -151,6 +170,9 @@ bool NeighborTable::restarted(node_id_t id, uint16_t up_s, uint32_t now_ms) {
     if (diff >= -8 && diff <= 8) return false;
     n->their_alias = ALIAS_NONE;
     n->told        = 0;
+    n->unreported  = 0;                      // its report rotation starts over as well
+    n->gap_last    = n->gap_prev = REPORT_GAP_START;
+    n->reported    = false;
     return true;
 }
 

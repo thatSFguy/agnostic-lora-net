@@ -47,13 +47,16 @@ bool Router::on_beacon(node_id_t from, float instant_q_rx, const Announce& a, ui
     if (!neighbors_.heard(from, instant_q_rx, now_ms)) waiting = false;   // table full
     if (uptime_s >= 0) neighbors_.set_uptime(from, (uint16_t)uptime_s);
     neighbors_.set_caps(from, a.caps);   // learn the sender's advertised capabilities (Task 2)
+    bool named = false;
     for (uint8_t i = 0; i < a.n_reports; i++) {
         if (a.reports[i].id == my_id_) {
             neighbors_.set_tx_report(from, a.reports[i].q);
             neighbors_.set_their_alias(from, a.reports[i].alias);  // alias to address `from` by
+            named = true;
             break;
         }
     }
+    neighbors_.note_report(from, named);     // left out for too long = it no longer hears us
     routes_.set_self(my_id_, now_ms);
 
     // 2) Relax routes. Cost of the first hop (me -> from) is directional: it

@@ -17,9 +17,9 @@ numbers here (+10%) to arm the check for that board.
 
 | env | flash budget (bytes) | RAM budget (bytes) | baseline flash | baseline RAM | baseline version |
 |---|---|---|---|---|---|
-| `wiscore_rak4631` | 335872 | 86016 | 290084 | 67020 | v0.15.0 |
-| `xiao_nrf52` | 336896 | 87040 | 290556 | 67140 | v0.15.0 |
-| `promicro` | 335872 | 87040 | 290244 | 67140 | v0.15.0 |
+| `wiscore_rak4631` | 344064 | 86016 | 290084 | 67020 | v0.15.0 |
+| `xiao_nrf52` | 345088 | 87040 | 290556 | 67140 | v0.15.0 |
+| `promicro` | 344064 | 87040 | 290244 | 67140 | v0.15.0 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
 | `heltec_v4` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
 | `xiao_esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
@@ -98,6 +98,11 @@ Baselines were captured from the `main` CI build of v0.15.0
   packets of up to 256 bytes; a phone's announce with a long name is longer, was dropped
   by its own node and so never reached the rest of the mesh. Both now take the Reticulum
   MTU of 500 bytes (+0.7 kB and +2.0 kB). The boards use 34 to 36% of chip RAM.
+- 2026-12: flash budgets raised by 8 KiB on the nRF52 boards at the operator's request
+  (`wiscore_rak4631` and `promicro` 335872 -> 344064, `xiao_nrf52` 336896 -> 345088),
+  baselines unchanged. The boards had 52 to 760 bytes left, and noticing a neighbour that
+  no longer hears us (0.4 kB) put two of them over. The boards use 41% of chip flash; the
+  hard limit is the 393216-byte loader slot.
 - 2026-12: all four nRF52 boards are linked for slot A of the update loader layout
   (`loader/layout.h`). A slot holds 393216 bytes, which is now the hard limit for the
   application; the budgets above stay well under it. The flashed image also carries the

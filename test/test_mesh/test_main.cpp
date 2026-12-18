@@ -178,6 +178,52 @@ static void test_blocked_link_forces_relay() {
     TEST_ASSERT_TRUE(A.is_blocked(NC));
 }
 
+// --- a neighbour that stops hearing us ---
+// C can hear A but no longer the other way round (here: C blocks A). C's beacons still
+// arrive at A, only without a report about A. A must notice and go round through B.
+static void test_neighbour_that_stops_hearing_us() {
+    Router A(NA), B(NB), C(NC);
+    Sim sim; sim.nodes = {&A, &B, &C};
+    sim.q = [](node_id_t, node_id_t) -> float { return 0.9f; };       // full mesh
+    sim.converge({NA, NB, NC}, 8);
+    TEST_ASSERT_TRUE(NC == A.next_hop(NC));                            // direct
+
+    TEST_ASSERT_TRUE(C.block(NA));
+    sim.now += NEIGHBOR_TIMEOUT_MS + 10000;
+    C.tick(sim.now);                                                   // C forgets A
+    sim.converge({NA, NB, NC}, 2);
+    TEST_ASSERT_TRUE(NC == A.next_hop(NC));                            // two beacons without us: normal
+    sim.converge({NA, NB, NC}, 12);
+    TEST_ASSERT_TRUE(NB == A.next_hop(NC));                            // silent: through B
+    TEST_ASSERT_TRUE(A.neighbors().find(NC)->q_tx < 0.0f);
+    TEST_ASSERT_TRUE(NC == B.next_hop(NC));                            // B is not affected
+
+    C.unblock(NA);                                                     // C hears A again
+    sim.converge({NA, NB, NC}, 3);
+    TEST_ASSERT_TRUE(NC == A.next_hop(NC));                            // direct again at once
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.9f, A.neighbors().find(NC)->q_tx);
+}
+
+// Reports rotate: a neighbour with many neighbours names us only every few beacons. That
+// alone must never make the link look silent, also when one such beacon is lost.
+static void test_rotating_reports_are_not_silence() {
+    NeighborTable t; const node_id_t n = nid_from_u32(0x77);
+    t.heard(n, 0.9f, 0);
+    auto beacon = [&](bool named) { if (named) t.set_tx_report(n, 0.9f); return t.note_report(n, named); };
+    beacon(true); beacon(true);                                        // newly met: reported twice
+    for (int rot = 0; rot < 6; rot++) {                                // then every 8th beacon
+        for (int i = 0; i < 7; i++) TEST_ASSERT_FALSE(beacon(false));
+        if (rot != 3) beacon(true);                                    // one report lost on the air
+        else TEST_ASSERT_FALSE(beacon(false));
+    }
+    TEST_ASSERT_TRUE(t.find(n)->q_tx > 0.0f);
+    bool silent = false;
+    for (int i = 0; i < 34 && !silent; i++) silent = beacon(false);    // now it really stops (the lost report doubled the wait)
+    TEST_ASSERT_TRUE(silent);
+    TEST_ASSERT_TRUE(t.find(n)->q_tx < 0.0f);
+    TEST_ASSERT_FALSE(beacon(false));                                  // said once
+}
+
 // --- capability negotiation end to end (Task 2) ---
 // Capabilities advertised in a node's announce must reach its neighbours'
 // tables so a feature can gate on neighbor_supports(). Simulate two peers whose
@@ -350,6 +396,8 @@ int main(int, char**) {
     RUN_TEST(test_capability_propagation);
     RUN_TEST(test_legacy_neighbor_supports_nothing);
     RUN_TEST(test_announce_rotates_routes);
+    RUN_TEST(test_neighbour_that_stops_hearing_us);
+    RUN_TEST(test_rotating_reports_are_not_silence);
     RUN_TEST(test_announce_rotates_reports);
     RUN_TEST(test_first_beacon_reports_everybody);
     RUN_TEST(test_neighbour_restart_seen_from_uptime);
