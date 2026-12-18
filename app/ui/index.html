@@ -6,85 +6,119 @@
 <title>agnostic-LoRa-Net</title>
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #fff; --ink: #1d2733; --muted: #5d6b7a; --line: #dde2e8; --hl: #eef4f8;
+    --bg: #f3f5f7; --panel: #fff; --panel2: #f7f9fa; --ink: #1d2733; --muted: #5d6b7a; --line: #dde2e8; --hl: #eaf2f7;
     --accent: #16536f; --accent-ink: #fff; --good: #2e7d4f; --warn: #a15c00; --bad: #b3261e;
-    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg);
+    font: 13.5px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #141a20; --panel: #1c242c; --ink: #e4e9ee; --muted: #9aa8b5; --line: #2d3843; --hl: #22303b;
+    :root { --bg: #11161b; --panel: #1a2229; --panel2: #1f2932; --ink: #e4e9ee; --muted: #9aa8b5; --line: #2d3843; --hl: #22303b;
             --accent: #5fb0d6; --accent-ink: #0b1a22; --good: #6cc48f; --warn: #e0a64a; --bad: #f08a80; }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; display: grid; grid-template-columns: 290px 1fr; height: 100vh; }
-  aside { border-right: 1px solid var(--line); background: var(--panel); padding: 16px; overflow: auto; }
-  main { padding: 20px 24px; overflow: auto; min-width: 0; }
-  .wide { overflow-x: auto; }
-  h1 { font-size: 16px; margin: 0 0 6px; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 0 8px; }
-  h3 { font-size: 20px; margin: 0; }
+  html, body { height: 100%; margin: 0; }
+  /* the window never scrolls: each box scrolls inside itself */
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  #top { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 8px 14px;
+         background: var(--panel); border-bottom: 1px solid var(--line); }
+  #top h1 { font-size: 15px; margin: 0; white-space: nowrap; }
+  #gwbar { flex: 1 1 280px; min-width: 0; font-size: 12.5px; }
+  #gwbar .l1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #gwbar .l2 { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #work { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 10px; padding: 10px; }
+  body.side-closed #work { grid-template-columns: minmax(0, 1fr); }
+  body.side-closed aside { display: none; }
+  #panes { min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 10px; }
+  @media (max-width: 1150px) { #panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .card > .hd { padding: 8px 12px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 12px; color: var(--muted);
+                text-transform: uppercase; letter-spacing: .05em; display: flex; align-items: center; gap: 8px; }
+  .card > .bd { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; }
+  .card > .bd.flush { padding: 0; }
+  h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 6px; }
+  h2:first-child { margin-top: 0; }
+  #settings h2 { margin-top: 16px; }
+  h3 { font-size: 17px; margin: 0; }
   button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-           border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+           border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.danger { color: var(--bad); border-color: currentColor; }
   button:disabled { opacity: .5; cursor: default; }
   button.link { border: 0; background: none; color: var(--accent); padding: 0; }
-  input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
-          background: var(--bg); color: var(--ink); width: 8em; letter-spacing: .15em; }
-  .dev { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  input, select { font: inherit; padding: 3px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); min-width: 0; }
+  .tabs { display: flex; gap: 4px; }
+  #sidebtn.on, .tabs button.on { background: var(--hl); border-color: var(--accent); }
+  .dev { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin-bottom: 7px; }
   .dev .t { font-weight: 600; }
   .dev .s { color: var(--muted); font-size: 12px; }
-  .dev .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .dev .row { display: flex; gap: 6px; align-items: center; margin-top: 5px; flex-wrap: wrap; }
   .muted { color: var(--muted); }
   .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
-  .err { color: var(--bad); margin: 8px 0; }
-  .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--panel);
-         border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; }
-  .bar .grow { flex: 1; }
-  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 16px 0; }
-  .fact { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-  .fact .k { color: var(--muted); font-size: 12px; }
-  .fact .v { font-size: 16px; font-weight: 600; margin-top: 2px; }
-  .fact .x { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  table { border-collapse: collapse; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .err { color: var(--bad); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { position: sticky; top: 0; z-index: 1; background: var(--panel2); font-size: 11.5px; color: var(--muted); font-weight: 600; white-space: nowrap; }
   tr.click { cursor: pointer; } tr.click:hover, tr.sel { background: var(--hl); }
   td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .sub { color: var(--muted); font-size: 12px; }
-  .id { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
-  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid currentColor; margin-left: 4px; }
+  .sub { color: var(--muted); font-size: 11.5px; }
+  .id { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+  .tag { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 10px; border: 1px solid currentColor; margin-left: 4px; white-space: nowrap; }
   .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
-  .empty { margin-top: 18vh; text-align: center; color: var(--muted); }
-  .tabs { display: flex; gap: 4px; margin-bottom: 14px; }
-  .tabs button.on { background: var(--hl); border-color: var(--accent); }
-  details { margin-top: 18px; } summary { cursor: pointer; color: var(--muted); }
-  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; font-size: 12px; }
+  .empty { padding: 40px 10px; text-align: center; color: var(--muted); }
+  dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 8px 0; }
+  dl.facts dt { color: var(--muted); } dl.facts dd { margin: 0; }
+  .banner { border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 6px; padding: 7px 10px; margin: 8px 0; background: var(--panel2); }
+  .banner.good { border-left-color: var(--good); color: inherit; } .banner.warn { border-left-color: var(--warn); color: inherit; } .banner.bad { border-left-color: var(--bad); color: inherit; }
+  .set { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px 8px; align-items: center; }
+  .set .lab { color: var(--muted); }
+  .set .ins { display: flex; gap: 6px; align-items: center; min-width: 0; flex-wrap: wrap; }
+  .set .ins input[type=text] { width: 100%; }
+  .set .hint { grid-column: 2 / 4; color: var(--muted); font-size: 11.5px; margin-top: -3px; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: 520px; }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  pre { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font-size: 11.5px; max-height: 260px; }
 </style>
 </head>
 <body>
-<aside>
+<header id="top">
   <h1>agnostic-LoRa-Net</h1>
-  <div class="note">Reads only: changes no setting on any node.</div>
+  <div class="tabs"><button id="tab-net" class="on">Network</button><button id="tab-node">One node</button></div>
+  <button id="sidebtn" title="USB and Bluetooth nodes near this computer">Nearby nodes</button>
+  <div id="gwbar"></div>
+  <button id="gwstop" hidden>Stop gateway</button>
+  <button id="keybtn">Controller key…</button>
+</header>
 
-  <h2>Plugged in (USB)</h2>
-  <div id="usb"><p class="note">Looking…</p></div>
-
-  <h2>Nearby (Bluetooth)</h2>
-  <button id="scan">Look for nodes</button>
-  <div id="ble" style="margin-top:8px"></div>
-  <p class="note">A node takes one Bluetooth connection at a time. While the app uses it, a
-    phone connected to it is paused.</p>
-</aside>
-
-<main>
-  <div class="tabs">
-    <button id="tab-net" class="on">Network</button>
-    <button id="tab-node">One node</button>
+<div id="work">
+  <aside class="card">
+    <div class="hd">Nodes near this computer</div>
+    <div class="bd">
+      <h2>USB</h2>
+      <div id="usb"><p class="note">Looking…</p></div>
+      <h2>Bluetooth</h2>
+      <button id="scan">Look for nodes</button>
+      <div id="ble" style="margin-top:7px"></div>
+      <p class="note">A node takes one Bluetooth connection. While the app uses it, a phone connected to it is paused.</p>
+    </div>
+  </aside>
+  <div id="panes">
+    <section class="card" id="left"><div class="hd" id="lefthd">Network</div><div class="bd flush" id="leftbd"></div></section>
+    <section class="card" id="right"><div class="hd" id="righthd">Node</div><div class="bd" id="rightbd"></div></section>
   </div>
-  <div id="net"></div>
-  <div id="node" hidden>
-    <div class="empty"><p>Plug a node into USB, or look for one nearby over Bluetooth, and press Read.</p></div>
+</div>
+
+<dialog id="keydlg">
+  <h3>Controller key</h3>
+  <div id="keystate" style="margin:10px 0"></div>
+  <p class="note">The key lets this app change settings on nodes that trust it (their <code>ctrlkey</code>).
+    It stays on this computer and is never shown or sent; nodes only check its signatures.
+    Open the old controller's <code>controller/state/controller.json</code>, a key backup file, or a file with the key as 64 hex characters.</p>
+  <p><input type="file" id="keyfile" accept=".json,.txt,application/json,text/plain"></p>
+  <p id="keymsg"></p>
+  <div style="display:flex;gap:8px;justify-content:space-between">
+    <button id="keyforget" class="danger">Remove the key from this computer</button>
+    <button id="keyclose" class="primary">Close</button>
   </div>
-</main>
+</dialog>
 
 <script>
 const T = window.__TAURI__;
@@ -97,13 +131,17 @@ const names = JSON.parse(localStorage.getItem('names') || '{}');
 function learnName(id, name) { if (name && names[id] !== name) { names[id] = name; localStorage.setItem('names', JSON.stringify(names)); } }
 const shortId = (id) => id.slice(0, 8);
 const label = (id) => names[id] ? `${esc(names[id])} <span class="id muted">${esc(shortId(id))}</span>` : `<span class="id">${esc(shortId(id))}</span>`;
+const nowS = () => Math.floor(Date.now() / 1000);
 
 let busy = false;
 function setBusy(b) { busy = b; document.querySelectorAll('aside button').forEach((x) => x.disabled = b); }
 
+let view = 'net';
 function tab(which) {
-  $('#net').hidden = which !== 'net'; $('#node').hidden = which !== 'node';
+  view = which;
   $('#tab-net').classList.toggle('on', which === 'net'); $('#tab-node').classList.toggle('on', which === 'node');
+  setKey = null;
+  render();
 }
 $('#tab-net').onclick = () => tab('net');
 $('#tab-node').onclick = () => tab('node');
@@ -140,23 +178,23 @@ function renderPorts() {
   const gwVia = gw && gw.running ? gw.via : '';
   el.innerHTML = ports.map((p) => {
     const isGw = gwVia === `USB ${p.name}`;
-    return `
-    <div class="dev">
+    return `<div class="dev">
       <div class="t">${esc(p.name)}${isGw ? '<span class="tag good">gateway</span>' : ''}</div>
       <div class="s">${p.family === 'nrf52' ? 'nRF52 board' : 'ESP32 board'} · ${esc(p.label)}</div>
-      <div class="row">${isGw ? '' : `<button class="primary" data-read="${esc(p.name)}">Read</button>
-        <button data-gw="${esc(p.name)}">Use as gateway</button>`}</div>
+      ${isGw ? '' : `<div class="row"><button class="primary" data-read="${esc(p.name)}">Read</button>
+        <button data-gw="${esc(p.name)}">Use as gateway</button></div>`}
     </div>`;
   }).join('');
   el.querySelectorAll('button[data-read]').forEach((b) => b.onclick = () => readUsb(b.dataset.read));
   el.querySelectorAll('button[data-gw]').forEach((b) => b.onclick = () => gatewayUsb(b.dataset.gw));
 }
 
+let nodeRead = null, nodeVia = '', nodeMsg = null;
 async function readUsb(port) {
-  setBusy(true); tab('node'); showWorking(`Reading the node on ${port}…`);
-  try { showNode(await invoke('read_node', { port }), `USB ${port}`); }
-  catch (e) { showError(e); }
-  finally { setBusy(false); }
+  setBusy(true); nodeRead = null; nodeMsg = `Reading the node on ${port}…`; tab('node');
+  try { nodeRead = await invoke('read_node', { port }); nodeVia = `USB ${port}`; nodeMsg = null; }
+  catch (e) { nodeMsg = String(e); }
+  finally { setBusy(false); render(); }
 }
 
 // ---- Bluetooth ----
@@ -167,7 +205,6 @@ async function scan() {
   catch (e) { $('#ble').innerHTML = `<p class="err">${esc(e)}</p>`; }
   finally { setBusy(false); }
 }
-
 function renderBle() {
   const el = $('#ble');
   if (!found.length) { el.innerHTML = '<p class="note">None found. Is the node\'s Bluetooth on?</p>'; return; }
@@ -175,22 +212,19 @@ function renderBle() {
   el.innerHTML = found.map((n, i) => {
     const needPin = n.paired === false;
     const isGw = gwVia === `Bluetooth ${n.address}`;
-    return `
-    <div class="dev">
+    return `<div class="dev">
       <div class="t">${esc(n.name.replace(/^ALN-|^RNode /, ''))}${isGw ? '<span class="tag good">gateway</span>' : ''}</div>
       <div class="s">${esc(n.address)}${n.rssi != null ? ` · ${n.rssi} dBm` : ''}${n.paired ? ' · paired' : ''}</div>
       ${isGw ? '' : `<div class="row">
-        ${needPin ? `<input data-pin="${i}" inputmode="numeric" maxlength="6" placeholder="PIN" aria-label="The node's 6-digit Bluetooth PIN">` : ''}
+        ${needPin ? `<input data-pin="${i}" inputmode="numeric" maxlength="6" size="7" placeholder="PIN" aria-label="The node's 6-digit Bluetooth PIN">` : ''}
         <button class="primary" data-ble="${i}">${needPin ? 'Pair and read' : 'Read'}</button>
-        <button data-blegw="${i}">Use as gateway</button>
-      </div>
-      ${needPin ? '<div class="note">The node\'s 6-digit Bluetooth PIN. Over USB, the command <code>ble</code> shows it.</div>' : ''}`}
+        <button data-blegw="${i}">Use as gateway</button></div>
+        ${needPin ? '<div class="note">The node\'s 6-digit Bluetooth PIN. Over USB, the command <code>ble</code> shows it.</div>' : ''}`}
     </div>`;
   }).join('');
   el.querySelectorAll('button[data-ble]').forEach((b) => b.onclick = () => readBle(+b.dataset.ble));
   el.querySelectorAll('button[data-blegw]').forEach((b) => b.onclick = () => gatewayBle(+b.dataset.blegw));
 }
-
 function pinFor(i) {
   const el = document.querySelector(`input[data-pin="${i}"]`);
   if (!el) return { ok: true, pin: null };
@@ -198,38 +232,51 @@ function pinFor(i) {
   if (!/^\d{6}$/.test(pin)) { el.focus(); return { ok: false }; }
   return { ok: true, pin };
 }
-
 async function readBle(i) {
   const n = found[i]; const { ok, pin } = pinFor(i); if (!ok) return;
-  setBusy(true); tab('node'); showWorking(pin ? `Pairing with ${n.name} and reading it…` : `Reading ${n.name} over Bluetooth…`);
-  try {
-    const r = await invoke('ble_read_node', { address: n.address, pin });
-    if (pin) n.paired = true;
-    showNode(r, `Bluetooth ${n.address}`);
-  } catch (e) { showError(e); }
-  finally { setBusy(false); renderBle(); }
+  setBusy(true); nodeRead = null; nodeMsg = pin ? `Pairing with ${n.name} and reading it…` : `Reading ${n.name} over Bluetooth…`; tab('node');
+  try { nodeRead = await invoke('ble_read_node', { address: n.address, pin }); nodeVia = `Bluetooth ${n.address}`; nodeMsg = null; if (pin) n.paired = true; }
+  catch (e) { nodeMsg = String(e); }
+  finally { setBusy(false); renderBle(); render(); }
 }
 
-// ---- Gateway: the mesh seen through one node ----
+// ---- Gateway ----
 let gw = null;          // latest snapshot
-let selected = null;    // node id shown in detail
+let selected = null;    // node id shown on the right
+let gwMsg = null;       // connecting / error text
 
 async function gatewayUsb(port) {
-  setBusy(true); tab('net');
-  try { await invoke('gateway_start_usb', { port }); }
-  catch (e) { gw = { ...(gw || {}), error: String(e), running: false }; renderNet(); }
-  finally { setBusy(false); }
+  setBusy(true); gwMsg = `Connecting to the node on ${port}…`; tab('net');
+  try { await invoke('gateway_start_usb', { port }); gwMsg = null; side(false); }
+  catch (e) { gwMsg = String(e); }
+  finally { setBusy(false); renderBar(); }
 }
 async function gatewayBle(i) {
   const n = found[i]; const { ok, pin } = pinFor(i); if (!ok) return;
-  setBusy(true); tab('net');
-  $('#net').insertAdjacentHTML('afterbegin', `<p class="note" id="gwwait">Connecting to ${esc(n.name)}…</p>`);
-  try { await invoke('gateway_start_ble', { address: n.address, pin }); if (pin) n.paired = true; }
-  catch (e) { gw = { ...(gw || {}), error: String(e), running: false }; renderNet(); }
-  finally { setBusy(false); renderBle(); }
+  setBusy(true); gwMsg = `Connecting to ${n.name} over Bluetooth…`; tab('net'); renderBar();
+  try { await invoke('gateway_start_ble', { address: n.address, pin }); gwMsg = null; side(false); if (pin) n.paired = true; }
+  catch (e) { gwMsg = String(e); }
+  finally { setBusy(false); renderBle(); renderBar(); }
 }
-async function gatewayStop() { await invoke('gateway_stop'); }
-async function ask(id) { await invoke('gateway_ask', { id }); }
+$('#gwstop').onclick = () => invoke('gateway_stop');
+function side(open) { document.body.classList.toggle('side-closed', !open); $('#sidebtn').classList.toggle('on', open); }
+$('#sidebtn').onclick = () => side(document.body.classList.contains('side-closed'));
+side(true);
+
+function renderBar() {
+  const bar = $('#gwbar');
+  $('#gwstop').hidden = !(gw && gw.running);
+  if (gwMsg) { bar.innerHTML = `<div class="l1 ${gwMsg.startsWith('Connecting') ? '' : 'err'}">${esc(gwMsg)}</div>`; }
+  else if (gw && gw.running) {
+    bar.innerHTML = `<div class="l1"><b>Gateway:</b> ${gw.gateway ? label(gw.gateway) : '…'} over ${esc(gw.via || '')}${gw.asking ? ` · asking ${label(gw.asking)}` : ''}</div>
+      <div class="l2">Asks one node at a time, each about every 5 minutes; a question and its answer take about a second of airtime.</div>`;
+  } else {
+    bar.innerHTML = `<div class="l1">${gw && gw.error ? `<span class="err">${esc(gw.error)}</span>` : '<b>No gateway.</b>'}</div>
+      <div class="l2">Choose "Use as gateway" on a node to see the mesh through it${gw && Object.keys(gw.nodes || {}).length ? '; showing what this computer heard last' : ''}.</div>`;
+  }
+  const k = gw && gw.key_pub;
+  $('#keybtn').innerHTML = k ? `Key <span class="id">${esc(k.slice(0, 8))}…${esc(k.slice(-4))}</span>` : 'Load controller key…';
+}
 
 function batteryCell(v) {
   const s = v.status;
@@ -237,7 +284,6 @@ function batteryCell(v) {
   if (v.batt && v.batt.mv) return `${volts(v.batt.mv)} <div class="sub">broadcast ${ago(v.batt_ts - v.batt.age_s, gw.now)}</div>`;
   return '<span class="muted">not measured</span>';
 }
-
 function heardCell(v) {
   if (v.is_gateway) return '<span class="good">gateway</span>';
   if (gw.asking === v.id) return '<span class="muted">asking…</span>';
@@ -245,121 +291,235 @@ function heardCell(v) {
   if (v.missed_in_row === 1) return `<span class="warn">missed one</span><div class="sub">last ${ago(v.status_ts, gw.now)}</div>`;
   return v.status_ts ? ago(v.status_ts, gw.now) : '<span class="muted">not yet</span>';
 }
+function aclTag(v) {
+  if (v.is_gateway || !v.acl || v.acl === 'allowed') return '';
+  if (v.acl === 'pending') return '<span class="tag warn">not approved</span>';
+  return '<span class="tag muted">identity not verified</span>';
+}
 
-function renderNet() {
-  const el = $('#net');
-  if (!gw) { el.innerHTML = ''; return; }
-  const nodes = Object.values(gw.nodes || {});
+function renderNetTable() {
+  const el = $('#leftbd');
+  const nodes = Object.values(gw && gw.nodes || {});
+  $('#lefthd').textContent = `Network${nodes.length ? ` · ${nodes.length} nodes` : ''}`;
+  if (!nodes.length) { el.innerHTML = '<div class="empty">No nodes yet.</div>'; return; }
   for (const v of nodes) if (v.status) learnName(v.id, v.status.name);
   const gwNode = gw.gateway && gw.nodes[gw.gateway];
   const gwFw = gwNode && gwNode.status && gwNode.status.fw;
-  let bar;
-  if (gw.running) {
-    bar = `<div class="bar"><div class="grow"><b>Gateway:</b> ${gw.gateway ? label(gw.gateway) : '…'} over ${esc(gw.via || '')}
-      <div class="sub">Asks one node at a time, each about every 5 minutes. A question and its answer take about a second of airtime.</div></div>
-      <button id="gwstop">Stop</button></div>`;
-  } else {
-    bar = `<div class="bar"><div class="grow">${gw.error ? `<span class="err">${esc(gw.error)}</span>` : '<b>No gateway.</b>'}
-      <div class="sub">${nodes.length ? 'Showing what this computer heard last time. ' : ''}Choose "Use as gateway" on a node to see the mesh through it.</div></div></div>`;
-  }
-  if (!nodes.length) { el.innerHTML = bar; bindBar(); return; }
   nodes.sort((a, b) => (b.is_gateway - a.is_gateway) || ((a.hops ?? 99) - (b.hops ?? 99)) || (names[a.id] || a.id).localeCompare(names[b.id] || b.id));
-  const rows = nodes.map((v) => {
-    const s = v.status || {};
-    const old = gwFw && s.fw && fwShort(s.fw) !== fwShort(gwFw);
-    return `<tr class="click${selected === v.id ? ' sel' : ''}" data-id="${esc(v.id)}">
-      <td>${label(v.id)}</td>
-      <td>${s.role === 'companion' ? 'Companion' : s.role === 'repeater' ? 'Repeater' : '—'}</td>
-      <td class="n">${v.hops != null ? v.hops : '—'}</td>
-      <td class="n">${batteryCell(v)}</td>
-      <td class="n">${uptime(s.up_min)}${s.up_min != null && s.up_min < 60 ? ' <span class="tag warn">restarted</span>' : ''}</td>
-      <td class="n" title="${esc(s.fw || '')}">${esc(fwShort(s.fw) || '—')}${old ? ' <span class="tag warn">differs</span>' : ''}</td>
-      <td class="n">${s.power_dbm != null ? s.power_dbm + ' dBm' : '—'}</td>
-      <td class="n">${heardCell(v)}</td>
-    </tr>`;
-  }).join('');
-  el.innerHTML = `${bar}
-    <div class="wide"><table><thead><tr><th>Node</th><th>Role</th><th>Hops</th><th>Battery</th><th>Up for</th><th>Firmware</th><th>Power</th><th>Heard</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>
-    <p class="note">"Differs" marks firmware other than the gateway's. "Restarted" marks a node up for less than an hour.</p>
-    <div id="detail"></div>`;
-  bindBar();
-  el.querySelectorAll('tr[data-id]').forEach((tr) => tr.onclick = () => { selected = tr.dataset.id; renderNet(); });
-  renderDetail();
+  const top = el.scrollTop;
+  el.innerHTML = `<table><thead><tr><th>Node</th><th>Battery</th><th>Up for</th><th>Firmware</th><th>Power</th><th>Heard</th></tr></thead><tbody>
+    ${nodes.map((v) => {
+      const s = v.status || {};
+      const old = gwFw && s.fw && fwShort(s.fw) !== fwShort(gwFw);
+      const busyTag = v.pending ? '<span class="tag">sending…</span>' : '';
+      return `<tr class="click${selected === v.id ? ' sel' : ''}" data-id="${esc(v.id)}">
+        <td>${label(v.id)}${aclTag(v)}${busyTag}<div class="sub">${s.role === 'companion' ? 'Companion' : s.role === 'repeater' ? 'Repeater' : ''}${v.hops != null && !v.is_gateway ? ` · ${v.hops} hop${v.hops === 1 ? '' : 's'}` : ''}</div></td>
+        <td class="n">${batteryCell(v)}</td>
+        <td class="n">${uptime(s.up_min)}${s.up_min != null && s.up_min < 60 ? '<div><span class="tag warn" style="margin:0">restarted</span></div>' : ''}</td>
+        <td class="n" title="${esc(s.fw || '')}">${esc(fwShort(s.fw) || '—')}${old ? '<div><span class="tag warn" style="margin:0">differs</span></div>' : ''}</td>
+        <td class="n">${s.power_dbm != null ? s.power_dbm + ' dBm' : '—'}${v.power_kept != null ? '<div class="sub">set here</div>' : ''}</td>
+        <td class="n">${heardCell(v)}</td></tr>`;
+    }).join('')}</tbody></table>
+    <p class="note" style="padding:0 10px">"Differs": firmware other than the gateway's. "Restarted": up for less than an hour.</p>`;
+  el.scrollTop = top;
+  el.querySelectorAll('tr[data-id]').forEach((tr) => tr.onclick = () => { selected = tr.dataset.id; setKey = null; render(); });
 }
-function bindBar() { const b = $('#gwstop'); if (b) b.onclick = gatewayStop; }
 
+// The settings form is drawn only when the node or what it may do changes, so typing is not lost.
+let setKey = null;
 function renderDetail() {
-  const el = $('#detail'); if (!el || !selected || !gw.nodes[selected]) return;
-  const v = gw.nodes[selected]; const s = v.status;
-  // how each neighbour reports this node, from the neighbour's own status reply
-  const theirView = (nid) => {
-    const o = gw.nodes[nid] && gw.nodes[nid].status;
-    const x = o && o.nbrs.find((y) => y.id === selected);
-    return x ? x : null;
-  };
-  const rows = s && s.nbrs.length ? s.nbrs.map((x) => {
+  const el = $('#rightbd');
+  const v = gw && selected && gw.nodes[selected];
+  if (!v) { $('#righthd').textContent = 'Node'; el.innerHTML = '<div class="empty">Choose a node in the list.</div>'; setKey = null; return; }
+  const s = v.status || {};
+  $('#righthd').innerHTML = `${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}`;
+  const theirView = (nid) => { const o = gw.nodes[nid] && gw.nodes[nid].status; return o ? o.nbrs.find((y) => y.id === selected) || null : null; };
+  const nb = (s.nbrs || []).map((x) => {
     const back = theirView(x.id);
     const oneWay = x.q_tx == null || (back && back.q_tx == null);
-    return `<tr><td>${label(x.id)}${oneWay ? ' <span class="tag bad">one way</span>' : ''}</td>
+    return `<tr><td>${label(x.id)}${oneWay ? '<span class="tag bad">one way</span>' : ''}</td>
       <td class="n">${quality(x.q_rx)}</td><td class="n">${quality(x.q_tx)}</td>
-      <td class="n">${x.rssi ? x.rssi + ' dBm' : '—'}</td><td class="n">${x.snr != null && x.rssi ? x.snr + ' dB' : '—'}</td>
-      <td class="n">${back ? `${back.rssi ? back.rssi + ' dBm' : '—'} / ${back.rssi ? back.snr + ' dB' : '—'}` : '<span class="muted">no report</span>'}</td></tr>`;
-  }).join('') : '';
-  el.innerHTML = `<h2 style="margin-top:24px">${names[selected] ? esc(names[selected]) : esc(shortId(selected))}
-      <span class="id muted" style="text-transform:none;letter-spacing:0">${esc(selected)}</span></h2>
-    ${gw.running && !v.is_gateway ? `<p><button class="link" id="asknow">Ask it now</button>
-      <span class="note">Heard ${ago(v.status_ts, gw.now)} · answered ${v.answered} of ${v.asked} questions since the gateway started${s && s.cell ? ` · location cell ${esc(s.cell)}` : ''}</span></p>` : ''}
-    ${rows ? `<table><thead><tr><th>Neighbour</th><th>It hears them</th><th>They hear it</th><th>Their signal here</th><th>SNR</th><th>Its signal there / SNR</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-      <p class="note">"Its signal there" comes from the neighbour's own status reply. "One way": one side does not hear the other.</p>`
-      : '<p class="muted">No neighbours reported yet.</p>'}`;
-  const b = $('#asknow'); if (b) b.onclick = () => ask(selected);
+      <td class="n">${x.rssi ? `${x.rssi} dBm · ${x.snr} dB` : '—'}<div class="sub">${back && back.rssi ? `there: ${back.rssi} dBm · ${back.snr} dB` : ''}</div></td></tr>`;
+  }).join('');
+  const info = `
+    <div class="id muted">${esc(v.id)}</div>
+    ${outcomeBanner(v)}
+    <dl class="facts">
+      <dt>Role</dt><dd>${s.role === 'companion' ? 'Companion' : s.role === 'repeater' ? 'Repeater' : '—'}${s.ble != null ? ` · Bluetooth ${s.ble ? 'on' : 'off'}` : ''}</dd>
+      <dt>Battery</dt><dd>${batteryCell(v)}</dd>
+      <dt>Up for</dt><dd>${uptime(s.up_min)}</dd>
+      <dt>Firmware</dt><dd>${esc(s.fw || '—')}</dd>
+      <dt>Power</dt><dd>${s.power_dbm != null ? s.power_dbm + ' dBm' : '—'}${s.sf ? ` · SF${s.sf}` : ''}${v.power_kept != null ? ` · ${v.power_kept} dBm set here, kept while the app runs` : ''}</dd>
+      <dt>Location</dt><dd>${s.cell ? esc(s.cell) : '<span class="muted">not set</span>'}</dd>
+      <dt>Heard</dt><dd>${heardCell(v)}${!v.is_gateway && gw.running ? ` · <button class="link" id="asknow">ask now</button>` : ''}</dd>
+    </dl>
+    <h2>Neighbours</h2>
+    ${nb ? `<table><thead><tr><th>Node</th><th>It hears</th><th>Hears it</th><th>Signal</th></tr></thead><tbody>${nb}</tbody></table>
+      <p class="note">"Signal": how this node hears the neighbour; "there": how the neighbour hears it. "Hears it" and "there" come from the neighbour's own report. "One way": one side does not hear the other.</p>`
+      : '<p class="muted">None reported yet.</p>'}`;
+  const key = [v.id, v.acl, !!(gw && gw.key_pub), gw && gw.running].join('|');
+  if (key !== setKey || !$('#settings')) {
+    el.innerHTML = `<div id="dinfo">${info}</div><div id="settings">${settingsHtml(v)}</div>`;
+    setKey = key; bindSettings(v);
+  } else {
+    $('#dinfo').innerHTML = info;
+    document.querySelectorAll('#settings button[data-send]').forEach((b) => b.disabled = !!v.pending);
+  }
+  const a = $('#asknow'); if (a) a.onclick = () => invoke('gateway_ask', { id: selected });
+  const k = $('#keepnow'); if (k) k.onclick = () => send('confirm', +k.dataset.dbm);
+}
+
+function outcomeBanner(v) {
+  if (v.pending) {
+    const p = v.pending;
+    return `<div class="banner">${esc(p.what)}: ${esc(p.value)} — ${p.flooded ? 'sent, waiting for the node to answer' : 'handing it to the gateway'}…</div>`;
+  }
+  const o = v.last; if (!o) return '';
+  const when = ago(o.ts, gw.now);
+  if (o.result === 'provisional') {
+    const left = (o.confirm_until || 0) - nowS();
+    if (left > 0) return `<div class="banner warn"><b>${esc(o.what)} ${esc(o.value)}</b> is on trial: the node goes back to its previous power in ${left} s unless you keep it.
+      <div style="margin-top:6px"><button class="primary" id="keepnow" data-dbm="${o.dbm}">Keep ${o.dbm} dBm</button></div></div>`;
+    return `<div class="banner">${esc(o.what)} ${esc(o.value)} was not kept: the node went back to its previous power.</div>`;
+  }
+  if (o.result === 'applied') return `<div class="banner good">${esc(o.what)}: ${esc(o.value)} — applied ${when}${o.note ? ` (${esc(o.note)})` : ''}.</div>`;
+  if (o.result === 'refused') return `<div class="banner bad">${esc(o.what)}: ${esc(o.value)} — refused: ${esc(o.note || '')}.</div>`;
+  return `<div class="banner warn">${esc(o.what)}: ${esc(o.value)} — no answer from the node ${when}. ${esc(o.note || '')}</div>`;
+}
+
+function settingsHtml(v) {
+  if (!gw || !gw.running) return '';
+  if (!gw.key_pub) return `<h2>Settings</h2><p class="note">To change settings on nodes, load the controller key (top right).</p>`;
+  if (v.acl === 'unverified') return `<h2>Settings</h2><p class="note">The gateway has not verified this node's identity yet: it does so from the node's signed announce, usually within a few minutes.</p>`;
+  if (v.acl === 'pending') return `<h2>Settings</h2>
+    <p>This node's identity is verified, but it is not approved for commands from this key.</p>
+    <p><button class="primary" id="approve">Approve this node</button></p>
+    <p class="note">Approve only nodes you or someone you trust put up. The node must also trust this key (its <code>ctrlkey</code>), or it ignores the commands.</p>`;
+  const s = v.status || {};
+  return `<h2>Settings <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· one at a time, each signed and confirmed by the node</span></h2>
+    <div class="set">
+      <span class="lab">Name</span><span class="ins"><input type="text" id="s-name" maxlength="20" value="${esc(s.name || '')}"></span><button data-send="name">Set</button>
+      <span class="lab">Transmit power</span><span class="ins"><input type="number" id="s-power" min="-9" max="22" step="1" value="${esc(s.power_dbm ?? '')}" style="width:5.5em"> dBm</span><button data-send="power">Set</button>
+      <span class="hint">Lowering it is on trial for 60 s: keep it, or the node goes back. Power set here holds while this app runs; 6 h after the app last reaches the node, it returns to its saved power.</span>
+      <span class="lab">Beacon interval</span><span class="ins"><input type="number" id="s-beacon" min="0" max="600" placeholder="automatic" style="width:7em"> s</span><button data-send="beacon">Set</button>
+      <span class="hint">Empty or 0 = automatic; otherwise 5 to 600 s.</span>
+      <span class="lab">Low-battery cut-off</span><span class="ins"><input type="number" id="s-cut" min="2800" max="4000" placeholder="off" style="width:5.5em">mV · resume<input type="number" id="s-res" placeholder="auto" style="width:5.5em">mV</span><button data-send="lowbatt">Set</button>
+      <span class="hint">Empty = off. Below the cut-off the node stops sending until the battery reaches the resume level.</span>
+      <span class="lab">Sleep</span><span class="ins"><select id="s-sleep"><option value="0">off</option><option value="1">on: the processor sleeps between radio events</option></select></span><button data-send="sleep">Set</button>
+      <span class="lab">Location</span><span class="ins"><input type="text" id="s-loc" maxlength="6" placeholder="none" value="${esc(s.cell || '')}" style="width:7em"></span><button data-send="loc">Set</button>
+      <span class="hint">A 1 km map cell, 6 characters. The node broadcasts it to everyone in range. Empty = none.</span>
+      <span class="lab">Bluetooth</span><span class="ins"><button data-send="ble" data-val="1" data-twice="Click again: the node restarts">Turn on</button><button data-send="ble" data-val="0" data-twice="Click again: the node restarts">Turn off</button></span><span></span>
+      <span class="lab">Restart</span><span class="ins"><button data-send="reboot" data-twice="Click again to restart it">Restart the node</button></span><span></span>
+    </div>
+    ${v.is_gateway ? '<p class="note">This is the gateway: a command to it is applied there directly, if it trusts this key.</p>'
+      : '<p class="note"><button class="link" id="revoke">Stop approving this node</button></p>'}
+    <p class="note" id="setmsg"></p>`;
+}
+
+function bindSettings(v) {
+  const ap = $('#approve'); if (ap) ap.onclick = () => approve(v.id, true);
+  const rv = $('#revoke'); if (rv) rv.onclick = () => approve(v.id, false);
+  document.querySelectorAll('#settings button[data-send]').forEach((b) => {
+    b.disabled = !!v.pending;
+    b.onclick = () => {
+      if (b.dataset.twice && !b.dataset.armed) {   // things that restart the node take two clicks
+        b.dataset.armed = '1'; const t = b.textContent; b.textContent = b.dataset.twice;
+        setTimeout(() => { delete b.dataset.armed; b.textContent = t; }, 4000);
+        return;
+      }
+      const w = b.dataset.send;
+      const val = {
+        name: () => $('#s-name').value,
+        power: () => $('#s-power').value,
+        beacon: () => $('#s-beacon').value || 0,
+        lowbatt: () => ({ cutoff: $('#s-cut').value || 0, resume: $('#s-res').value || 0 }),
+        sleep: () => $('#s-sleep').value === '1',
+        loc: () => $('#s-loc').value,
+        ble: () => b.dataset.val === '1',
+        reboot: () => null,
+      }[w]();
+      send(w, val);
+    };
+  });
+}
+
+async function send(what, value) {
+  const m = $('#setmsg');
+  try { await invoke('node_command', { id: selected, what, value }); if (m) m.textContent = ''; }
+  catch (e) { if (m) { m.textContent = String(e); m.className = 'note err'; } }
+}
+async function approve(id, allow) {
+  try { await invoke('node_approve', { id, allow }); }
+  catch (e) { const m = $('#setmsg'); if (m) { m.textContent = String(e); m.className = 'note err'; } }
 }
 
 // ---- one node read directly ----
-function showWorking(msg) { $('#node').innerHTML = `<div class="empty"><p>${esc(msg)}</p></div>`; }
-function showError(e) { $('#node').innerHTML = `<p class="err">${esc(e)}</p>`; }
-function fact(k, v, x) { return `<div class="fact"><div class="k">${esc(k)}</div><div class="v">${v}</div>${x ? `<div class="x">${x}</div>` : ''}</div>`; }
-
-function showNode(r, via) {
-  const n = r.node;
+function renderNode() {
+  $('#lefthd').textContent = 'One node'; $('#righthd').textContent = 'Neighbours it hears';
+  const L = $('#leftbd'), R = $('#rightbd');
+  if (nodeMsg || !nodeRead) {
+    L.innerHTML = `<div class="empty ${nodeMsg && !/…$/.test(nodeMsg) ? 'err' : ''}">${esc(nodeMsg || 'Press Read on a node near this computer.')}</div>`;
+    R.innerHTML = ''; return;
+  }
+  const n = nodeRead.node;
   if (!n) {
-    $('#node').innerHTML = `<p class="err">No ALN node answered. It may be another device, or still starting.</p>
-      <details><summary>What it printed</summary><pre>${esc(r.raw)}</pre></details>`;
-    return;
+    L.innerHTML = `<div style="padding:10px"><p class="err">No ALN node answered. It may be another device, or still starting.</p><pre>${esc(nodeRead.raw)}</pre></div>`;
+    R.innerHTML = ''; return;
   }
   learnName(n.id, n.name);
-  const role = n.role === 'companion' ? 'Companion' : n.role === 'repeater' ? 'Repeater' : 'Not reported';
-  const roleX = n.role === 'companion' ? 'A phone or computer can connect' : n.role === 'repeater' ? 'Relays for others' : 'Firmware too old to say';
-  const batt = n.batt_mv ? `${volts(n.batt_mv)}` + (n.batt_pct != null ? ` · ${n.batt_pct}%` : '') : 'Not measured';
-  const battX = n.batt_note || (n.batt_mv ? '' : 'This board does not report a battery');
   const rf = n.rf;
-  const radio = rf ? `${(rf.freq_hz / 1e6).toFixed(3)} MHz` : '—';
-  const radioX = rf ? `${rf.bw_hz / 1000} kHz · SF${rf.sf} · ${rf.power_dbm} dBm` : '';
-  const restarts = n.radio_restarts ?? null;
-  const rows = n.nbrs.map((x) => `
-    <tr><td>${label(x.id)}</td><td class="n">${quality(x.q_rx)}</td><td class="n">${quality(x.q_tx)}</td>
-      <td class="n">${x.rssi ? x.rssi + ' dBm' : '—'}</td><td class="n">${x.snr != null ? x.snr + ' dB' : '—'}</td></tr>`).join('');
-  $('#node').innerHTML = `
+  L.innerHTML = `<div style="padding:10px 12px">
     <h3>${esc(n.name || shortId(n.id))}</h3>
-    <div class="muted"><span class="id">${esc(n.id)}</span> · read over ${esc(via)} in ${(r.millis / 1000).toFixed(1)} s</div>
-    <div class="facts">
-      ${fact('Role', role, roleX)}
-      ${fact('Battery', batt, esc(battX))}
-      ${fact('Firmware', esc(n.fw || '?'), esc(n.built || ''))}
-      ${fact('Radio', radio, radioX)}
-      ${fact('Radio chip restarts', restarts ?? '—', restarts ? '<span class="warn">Often a power supply that sags when sending</span>' : 'Since the node started')}
-      ${fact('Neighbours', n.nbrs.length, `${n.routes ?? '?'} nodes reachable`)}
-    </div>
-    <h2>Neighbours it hears directly</h2>
-    ${n.nbrs.length ? `<table>
-      <thead><tr><th>Node</th><th>It hears them</th><th>They hear it</th><th>Signal</th><th>SNR</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-      <p class="note">"They hear it" comes from each neighbour's own reports. Signal and SNR are of the neighbour's last packet heard here.</p>`
-      : '<p class="muted">None yet. A node needs a minute or two after starting to hear its neighbours.</p>'}
-    <details><summary>What it printed</summary><pre>${esc(r.raw)}</pre></details>`;
+    <div class="id muted">${esc(n.id)}</div>
+    <div class="note">Read over ${esc(nodeVia)} in ${(nodeRead.millis / 1000).toFixed(1)} s</div>
+    <dl class="facts">
+      <dt>Role</dt><dd>${n.role === 'companion' ? 'Companion: a phone or computer can connect' : n.role === 'repeater' ? 'Repeater' : 'not reported by this firmware'}</dd>
+      <dt>Battery</dt><dd>${n.batt_mv ? volts(n.batt_mv) + (n.batt_pct != null ? ` · ${n.batt_pct}%` : '') : `<span class="muted">${esc(n.batt_note || 'not measured')}</span>`}</dd>
+      <dt>Firmware</dt><dd>${esc(n.fw || '?')} <span class="sub">${esc(n.built || '')}</span></dd>
+      <dt>Radio</dt><dd>${rf ? `${(rf.freq_hz / 1e6).toFixed(3)} MHz · ${rf.bw_hz / 1000} kHz · SF${rf.sf} · ${rf.power_dbm} dBm` : '—'}</dd>
+      <dt>Radio chip restarts</dt><dd>${n.radio_restarts ?? '—'}${n.radio_restarts ? ' <span class="warn">often a supply that sags when sending</span>' : ''}</dd>
+      <dt>Low-battery cut-off</dt><dd>${n.lowbatt && n.lowbatt[0] ? `${n.lowbatt[0]} mV, resume ${n.lowbatt[1]} mV` : 'off'}</dd>
+      <dt>Sleep</dt><dd>${n.sleep == null ? '—' : n.sleep ? 'on' : 'off'}</dd>
+      <dt>Location</dt><dd>${n.cell ? esc(n.cell) : '<span class="muted">not set</span>'}</dd>
+      <dt>Reachable</dt><dd>${n.routes != null ? Math.max(0, n.routes - 1) : '?'} other nodes</dd>
+    </dl>
+    <details><summary class="note">What it printed</summary><pre>${esc(nodeRead.raw)}</pre></details></div>`;
+  R.innerHTML = n.nbrs.length ? `<table><thead><tr><th>Node</th><th>It hears</th><th>Hears it</th><th>Signal</th></tr></thead><tbody>
+    ${n.nbrs.map((x) => `<tr><td>${label(x.id)}</td><td class="n">${quality(x.q_rx)}</td><td class="n">${quality(x.q_tx)}</td>
+      <td class="n">${x.rssi ? `${x.rssi} dBm · ${x.snr} dB` : '—'}</td></tr>`).join('')}</tbody></table>
+    <p class="note">"Hears it" comes from each neighbour's own reports.</p>` : '<p class="muted">None yet. A node needs a minute or two after starting.</p>';
 }
+
+function render() {
+  for (const v of Object.values(gw && gw.nodes || {})) if (v.status) learnName(v.id, v.status.name);
+  renderBar();
+  if (view === 'net') { renderNetTable(); renderDetail(); } else renderNode();
+}
+
+// ---- controller key ----
+const dlg = $('#keydlg');
+function renderKey() {
+  const k = gw && gw.key_pub;
+  $('#keystate').innerHTML = k ? `Loaded: <span class="id">${esc(k.slice(0, 8))}…${esc(k.slice(-4))}</span> (the public half)`
+    : '<b>No key loaded.</b> The app can watch the mesh, but not change settings.';
+  $('#keyforget').hidden = !k;
+}
+$('#keybtn').onclick = () => { renderKey(); $('#keymsg').textContent = ''; dlg.showModal(); };
+$('#keyclose').onclick = () => dlg.close();
+$('#keyfile').onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  const text = await f.text(); ev.target.value = '';
+  try {
+    const p = await invoke('key_import', { text });
+    $('#keymsg').innerHTML = `<span class="good">Loaded key ${esc(p.slice(0, 8))}…${esc(p.slice(-4))}.</span> Check it is the key your nodes trust.`;
+    gw = await invoke('gateway_state'); setKey = null; render(); renderKey();
+  } catch (e) { $('#keymsg').innerHTML = `<span class="err">${esc(e)}</span>`; }
+};
+$('#keyforget').onclick = async () => {
+  const b = $('#keyforget');
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Click again to remove it'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Remove the key from this computer'; }, 4000); return; }
+  await invoke('key_forget'); gw = await invoke('gateway_state'); setKey = null; render(); renderKey();
+};
 
 // ---- start ----
 $('#scan').onclick = scan;
@@ -369,16 +529,16 @@ function portsChanged(list, atStart) {
   const fresh = list.filter((p) => !known.has(p.name));
   known = new Set(list.map((p) => p.name));
   if (busy || (gw && gw.running)) return;
-  // a node just plugged in is read straight away
-  if (!atStart && fresh.length === 1) readUsb(fresh[0].name);
+  if (!atStart && fresh.length === 1) readUsb(fresh[0].name);   // a node just plugged in is read
 }
 if (invoke) {
   invoke('list_ports').then((p) => portsChanged(p, true), (e) => { $('#usb').innerHTML = `<p class="err">${esc(e)}</p>`; });
   T.event.listen('ports-changed', (ev) => portsChanged(ev.payload, false));
-  invoke('gateway_state').then((s) => { gw = s; renderNet(); });
-  T.event.listen('gateway', (ev) => { gw = ev.payload; renderNet(); renderPorts(); if (scanned) renderBle(); });
-  // keep "x min ago" current
-  setInterval(() => { if (gw) { gw.now = Math.floor(Date.now() / 1000); renderNet(); } }, 15000);
+  invoke('gateway_state').then((s) => { gw = s; if (s.running) side(false); render(); });
+  let wasRunning = false;   // fold the nearby list away once a gateway starts, however it started
+  T.event.listen('gateway', (ev) => { gw = ev.payload; if (gw.running && !wasRunning) side(false); wasRunning = gw.running; render(); renderPorts(); if (scanned) renderBle(); });
+  // keep "x min ago" and the trial countdown current
+  setInterval(() => { if (gw) { gw.now = nowS(); if (view === 'net') { renderNetTable(); renderDetail(); } } }, 5000);
 } else {
   $('#usb').innerHTML = '<p class="err">This page needs the desktop app.</p>';
 }

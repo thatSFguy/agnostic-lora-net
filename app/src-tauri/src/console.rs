@@ -210,10 +210,43 @@ pub struct BattReport {
     pub age_s: u32,
 }
 
+/// A node's identity as the gateway verified it from its signed announce:
+/// `[ann] <id> pub=<64 hex> sig=ok|bad|none`
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Ann {
+    pub id: String,
+    pub pub_hex: Option<String>,
+    pub ok: bool,
+}
+
+/// A node acknowledged a signed command: `[ctrl] ack <id> cmd= applied= provisional= counter=`.
+/// For SET, `applied` is the setting's key; for POWER and CONFIRM the dBm now in use.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Ack {
+    pub id: String,
+    pub cmd: u8,
+    pub applied: i32,
+    pub provisional: bool,
+    pub counter: u32,
+}
+
+/// What the gateway prints when it applies a command meant for itself (no ack comes back then)
+#[derive(Debug, Clone, PartialEq)]
+pub enum Local {
+    /// applied, provisional, counter (None for CONFIRM, which prints none)
+    Applied { provisional: bool, counter: Option<u32> },
+    Refused(String),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Status(RemoteStatus),
     Batt(BattReport),
+    Ann(Ann),
+    Ack(Ack),
+    Local(Local),
+    /// The gateway took a `ctrlsend` and flooded it
+    Flooded,
 }
 
 /// Turns console lines into events. Feed every line; call `flush` when the node has been quiet,
@@ -293,6 +326,43 @@ impl Stream {
                 nbrs: Vec::new(),
                 id,
             });
+        } else if let Some(rest) = t.strip_prefix("[ann] ") {
+            let id = rest.split_whitespace().next().unwrap_or("");
+            if is_id(id) {
+                out.push(Event::Ann(Ann {
+                    id: id.to_ascii_uppercase(),
+                    pub_hex: kv(t, "pub").filter(|p| p.len() == 64).map(|p| p.to_ascii_uppercase()),
+                    ok: kv(t, "sig") == Some("ok"),
+                }));
+            }
+        } else if let Some(rest) = t.strip_prefix("[ctrl] ") {
+            let counter = || {
+                t.find("counter=").and_then(|i| t[i + 8..].trim_end_matches(')').split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
+            };
+            if let Some(a) = rest.strip_prefix("ack ") {
+                let id = a.split_whitespace().next().unwrap_or("");
+                if let (true, Some(cmd), Some(applied), Some(p), Some(c)) =
+                    (is_id(id), num(t, "cmd"), num(t, "applied"), num::<u8>(t, "provisional"), num(t, "counter"))
+                {
+                    out.push(Event::Ack(Ack { id: id.to_ascii_uppercase(), cmd, applied, provisional: p == 1, counter: c }));
+                }
+            } else if rest.starts_with("command flooded") {
+                out.push(Event::Flooded);
+            } else if rest.starts_with("REJECTED") {
+                out.push(Event::Local(Local::Refused(format!("the gateway refused it ({rest})"))));
+            } else if rest.starts_with("no ctrlkey set") {
+                out.push(Event::Local(Local::Refused("the gateway has no controller key set".into())));
+            } else if rest.starts_with("SET key=") {
+                if rest.contains("REFUSED") {
+                    out.push(Event::Local(Local::Refused("the node refused the value".into())));
+                } else {
+                    out.push(Event::Local(Local::Applied { provisional: false, counter: counter() }));
+                }
+            } else if rest.starts_with("POWER ") || rest.starts_with("BLE ") {
+                out.push(Event::Local(Local::Applied { provisional: rest.contains("PROVISIONALLY"), counter: counter() }));
+            } else if rest.starts_with("CONFIRM") {
+                out.push(Event::Local(Local::Applied { provisional: false, counter: None }));
+            }
         } else if let Some(rest) = t.strip_prefix("[batt] ") {
             let id = rest.split_whitespace().next().unwrap_or("");
             if is_id(id) {
@@ -440,5 +510,30 @@ mod tests {
         assert_eq!(ev, vec![Event::Batt(BattReport { id: "0558031D77264158D2CA4C64D8828AB4".into(), mv: Some(3912), pct: Some(71), age_s: 4210 })]);
         let ev = st.line("[batt] 182EE698E679FC9A46DF08DF42DBC271 UNKNOWN age=12s");
         assert_eq!(ev, vec![Event::Batt(BattReport { id: "182EE698E679FC9A46DF08DF42DBC271".into(), mv: None, pct: None, age_s: 12 })]);
+    }
+
+    #[test]
+    fn identities_and_acks() {
+        let mut st = Stream::default();
+        let p = "AB".repeat(32);
+        assert_eq!(
+            st.line(&format!("[ann] 182EE698E679FC9A46DF08DF42DBC271 pub={p} sig=ok")),
+            vec![Event::Ann(Ann { id: "182EE698E679FC9A46DF08DF42DBC271".into(), pub_hex: Some(p.clone()), ok: true })]
+        );
+        assert_eq!(
+            st.line("[ctrl] ack 182EE698E679FC9A46DF08DF42DBC271 cmd=1 applied=-3 provisional=1 counter=1797444001"),
+            vec![Event::Ack(Ack { id: "182EE698E679FC9A46DF08DF42DBC271".into(), cmd: 1, applied: -3, provisional: true, counter: 1797444001 })]
+        );
+        assert_eq!(st.line("[ctrl] command flooded"), vec![Event::Flooded]);
+        assert_eq!(
+            st.line("[ctrl] SET key=2 applied (counter=1797444002)"),
+            vec![Event::Local(Local::Applied { provisional: false, counter: Some(1797444002) })]
+        );
+        assert_eq!(
+            st.line("[ctrl] POWER 10 dBm applied PROVISIONALLY (60s revert) runtime-only (counter=7)"),
+            vec![Event::Local(Local::Applied { provisional: true, counter: Some(7) })]
+        );
+        assert!(matches!(st.line("[ctrl] REJECTED verdict=3")[0], Event::Local(Local::Refused(_))));
+        assert!(st.line("[ctrl] BLOCK ttl expired -> unblocked 182EE698E679FC9A46DF08DF42DBC271").is_empty());
     }
 }

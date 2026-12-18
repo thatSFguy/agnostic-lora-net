@@ -1,13 +1,18 @@
-//! The gateway: one node held open over USB or Bluetooth, through which the app sees the mesh.
+//! The gateway: one node held open over USB or Bluetooth, through which the app sees the mesh
+//! and, with the controller key, changes settings on nodes.
 //!
-//! Read-only. It sends only console commands that change nothing:
-//! - `info` and `rf` every minute: the gateway's own state, its neighbours and the nodes it can route to;
-//! - `battdump` every 10 minutes: the battery each node last broadcast (every ~6 h);
-//! - `status <id>`: asks one node over the air for its status reply. Uses airtime: a small
-//!   query flooded through the mesh and a reply of up to ~160 bytes routed back.
+//! What it sends on its own (none of it changes anything):
+//! - `info` and `rf` every minute: the gateway's own state and its routes;
+//! - `anndump` and `battdump` every 10 minutes: the node identities the gateway verified from
+//!   their signed announces, and the battery each node last broadcast (every ~6 h);
+//! - `status <id>`: asks one node over the air for its status reply. Airtime: a small query
+//!   flooded through the mesh and a reply of up to ~160 bytes routed back. One question at a
+//!   time, at least `GAP` apart, each node at most every `EVERY`. Nodes answer at most once per
+//!   30 s whoever asks (firmware rule).
 //!
-//! Airtime budget for `status`: one question at a time, at least `GAP` apart, and each node at
-//! most every `EVERY`. Nodes answer at most once per 30 s whoever asks (firmware rule).
+//! Signed commands go out only when the operator sends one (`send_command`), with one exception:
+//! transmit power set from here is runtime-only on the node, which returns to its saved power when
+//! it has heard no command for 6 h. While the app runs it repeats such a power every `POWER_KEEP`.
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -16,7 +21,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::console::{self, BattReport, Event, NodeInfo, RemoteStatus, Stream};
+use crate::console::{self, Ack, BattReport, Event, Local, NodeInfo, RemoteStatus, Stream};
 use crate::db;
 use crate::serial::Conn;
 
@@ -26,13 +31,51 @@ pub const EVERY: Duration = Duration::from_secs(300);
 pub const GAP: Duration = Duration::from_secs(20);
 /// A question not answered within this counts as missed
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(30);
+/// A command not acknowledged within this is reported as unacknowledged
+pub const ACK_WITHIN: u64 = 60;
+/// How long a lowered power stays provisional on the node
+pub const PROVISIONAL_S: u64 = 60;
+/// Repeat a power set from here this often, inside the node's 6 h fallback
+pub const POWER_KEEP: u64 = 5 * 3600;
 const INFO_EVERY: Duration = Duration::from_secs(60);
-const BATT_EVERY: Duration = Duration::from_secs(600);
+const DUMP_EVERY: Duration = Duration::from_secs(600);
 /// Boards with a USB serial chip resume RNode mode 30 s after the host last sent anything
 const KEEPALIVE: Duration = Duration::from_secs(10);
 
 pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// A signed command waiting for the node's acknowledgement
+#[derive(Serialize, Clone, Debug)]
+pub struct Pending {
+    /// For people: "Name", "Transmit power", …
+    pub what: String,
+    /// The value as shown: "SolarRidge", "10 dBm", …
+    pub value: String,
+    pub cmd: u8,
+    pub counter: u32,
+    pub sent_ts: u64,
+    /// The gateway confirmed it flooded the command
+    pub flooded: bool,
+    /// For POWER and CONFIRM: the dBm sent
+    pub dbm: Option<i32>,
+    /// Sent by the app to keep a power, not by the operator
+    pub keep: bool,
+    pub db_row: i64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Outcome {
+    pub what: String,
+    pub value: String,
+    /// "applied", "provisional", "refused", "no answer"
+    pub result: String,
+    pub note: Option<String>,
+    pub ts: u64,
+    /// For a provisional power: until when it can be confirmed, and the dBm to confirm
+    pub confirm_until: Option<u64>,
+    pub dbm: Option<i32>,
 }
 
 #[derive(Serialize, Clone, Default, Debug)]
@@ -54,6 +97,16 @@ pub struct NodeView {
     /// Radio hops from the gateway, from its routing table
     pub hops: Option<u32>,
     pub is_gateway: bool,
+    /// Public key from the node's signed announce, and whether the gateway verified it
+    pub pub_hex: Option<String>,
+    pub verified: bool,
+    /// "allowed", "pending", "unverified"; "" when no controller key is loaded
+    pub acl: String,
+    pub pending: Option<Pending>,
+    pub last: Option<Outcome>,
+    /// Power set from here (kept alive while the app runs) and when it was last sent
+    pub power_kept: Option<i32>,
+    pub power_sent_ts: Option<u64>,
 }
 
 #[derive(Serialize, Clone, Default, Debug)]
@@ -66,12 +119,26 @@ pub struct Snapshot {
     /// The node a status question is out to
     pub asking: Option<String>,
     pub now: u64,
+    /// Public half of the loaded controller key, if any
+    pub key_pub: Option<String>,
 }
+
+enum Out {
+    Ask(String),
+    Line(String),
+}
+
+/// Labels a node "allowed" / "pending" / "unverified" (or "" with no key); set by the app
+pub type Acl = Arc<dyn Fn(&NodeView) -> String + Send + Sync>;
+/// Signs a POWER command to keep a node's power: (console line, pending), or None without a key
+pub type Keeper = Arc<dyn Fn(&str, i32) -> Option<(String, Pending)> + Send + Sync>;
 
 pub struct Gateway {
     stop: Arc<AtomicBool>,
     pub state: Arc<Mutex<Snapshot>>,
-    ask: Sender<String>,
+    out: Sender<Out>,
+    acl: Acl,
+    key_pub: Arc<Mutex<Option<String>>>,
 }
 
 impl Gateway {
@@ -80,12 +147,44 @@ impl Gateway {
     }
     /// Ask this node next, still within the airtime budget
     pub fn ask_now(&self, id: &str) {
-        let _ = self.ask.send(id.to_ascii_uppercase());
+        let _ = self.out.send(Out::Ask(id.to_ascii_uppercase()));
     }
     pub fn snapshot(&self) -> Snapshot {
-        let mut s = self.state.lock().unwrap().clone();
-        s.now = now();
-        s
+        decorate(self.state.lock().unwrap().clone(), &self.acl, &self.key_pub)
+    }
+    /// Hand a signed command to the gateway node. `pending` describes it for the acknowledgement.
+    pub fn send_command(&self, id: &str, line: String, pending: Pending) -> Result<(), String> {
+        {
+            let mut st = self.state.lock().unwrap();
+            if !st.running {
+                return Err("The gateway is not connected".into());
+            }
+            let v = st.nodes.entry(id.to_string()).or_insert_with(|| NodeView { id: id.to_string(), ..Default::default() });
+            if v.pending.is_some() {
+                return Err("Wait for the node to answer the last command".into());
+            }
+            v.pending = Some(pending);
+        }
+        self.out.send(Out::Line(line)).map_err(|_| "The gateway stopped".to_string())
+    }
+    /// Whether a node may receive a command now, and why not
+    pub fn check(&self, id: &str) -> Result<NodeView, String> {
+        let s = self.snapshot();
+        if !s.running {
+            return Err("The gateway is not connected".into());
+        }
+        let v = s.nodes.get(id).cloned().ok_or("The gateway does not know this node")?;
+        if v.pending.is_some() {
+            return Err("Wait for the node to answer the last command".into());
+        }
+        if v.acl != "allowed" {
+            return Err(match v.acl.as_str() {
+                "pending" => "Approve this node first".into(),
+                "unverified" => "The gateway has not verified this node's identity yet".into(),
+                _ => "Load the controller key first".into(),
+            });
+        }
+        Ok(v)
     }
 }
 
@@ -95,14 +194,20 @@ impl Drop for Gateway {
     }
 }
 
+fn decorate(mut s: Snapshot, acl: &Acl, key_pub: &Arc<Mutex<Option<String>>>) -> Snapshot {
+    s.now = now();
+    s.key_pub = key_pub.lock().unwrap().clone();
+    for v in s.nodes.values_mut() {
+        v.acl = acl(v);
+    }
+    s
+}
+
 /// What the app last knew, from the history: shown until fresh answers arrive.
 pub fn from_history(conn: &rusqlite::Connection) -> BTreeMap<String, NodeView> {
     let mut m = BTreeMap::new();
     for (ts, _via, s) in db::latest(conn).unwrap_or_default() {
-        m.insert(
-            s.id.clone(),
-            NodeView { id: s.id.clone(), status_ts: Some(ts), status: Some(s), ..Default::default() },
-        );
+        m.insert(s.id.clone(), NodeView { id: s.id.clone(), status_ts: Some(ts), status: Some(s), ..Default::default() });
     }
     m
 }
@@ -128,22 +233,25 @@ pub fn start(
     conn: Box<dyn Conn>,
     db: Arc<Mutex<rusqlite::Connection>>,
     known: BTreeMap<String, NodeView>,
+    acl: Acl,
+    key_pub: Arc<Mutex<Option<String>>>,
+    keeper: Keeper,
     on_change: impl Fn(Snapshot) + Send + 'static,
 ) -> Gateway {
     let stop = Arc::new(AtomicBool::new(false));
     let state = Arc::new(Mutex::new(Snapshot { running: true, via: Some(conn.label()), nodes: known, ..Default::default() }));
-    let (ask_tx, ask_rx) = channel();
-    let g = Gateway { stop: stop.clone(), state: state.clone(), ask: ask_tx };
+    let (out_tx, out_rx) = channel();
+    let g = Gateway { stop: stop.clone(), state: state.clone(), out: out_tx, acl: acl.clone(), key_pub: key_pub.clone() };
+    let notify = move |s: Snapshot| on_change(decorate(s, &acl, &key_pub));
     std::thread::spawn(move || {
-        let r = run(conn, &db, &state, &stop, &ask_rx, &on_change);
+        let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &notify);
         let mut s = state.lock().unwrap();
         s.running = false;
         s.asking = None;
         if let Err(e) = r {
             s.error = Some(e);
         }
-        s.now = now();
-        on_change(s.clone());
+        notify(s.clone());
     });
     g
 }
@@ -160,19 +268,22 @@ fn run(
     db: &Arc<Mutex<rusqlite::Connection>>,
     state: &Arc<Mutex<Snapshot>>,
     stop: &AtomicBool,
-    ask_rx: &Receiver<String>,
-    on_change: &dyn Fn(Snapshot),
+    out_rx: &Receiver<Out>,
+    keeper: &Keeper,
+    notify: &dyn Fn(Snapshot),
 ) -> Result<(), String> {
     let mut stream = Stream::default();
     let mut pending = Vec::<u8>::new();
     let mut cap: Option<Capture> = None;
     let mut last_write = Instant::now();
     let mut last_info: Option<Instant> = None;
-    let mut last_batt: Option<Instant> = None;
+    let mut last_dump: Option<Instant> = None;
     let mut last_ask: Option<Instant> = None;
+    let mut last_keep_check = Instant::now();
     let mut asking: Option<(String, Instant)> = None;
     let mut asked_at: BTreeMap<String, Instant> = BTreeMap::new();
     let mut urgent: Vec<String> = Vec::new();
+    let mut lines_out: Vec<String> = Vec::new();
     let started = Instant::now();
 
     let send = |conn: &mut Box<dyn Conn>, line: &str, last_write: &mut Instant| -> Result<(), String> {
@@ -184,7 +295,6 @@ fn run(
     while !stop.load(Ordering::SeqCst) {
         let mut changed = false;
         conn.read(&mut pending, Duration::from_millis(200))?;
-        // complete lines
         while let Some(i) = pending.iter().position(|&b| b == b'\n') {
             let line: Vec<u8> = pending.drain(..=i).collect();
             let line = String::from_utf8_lossy(&line).into_owned();
@@ -193,12 +303,12 @@ fn run(
                 c.last = Instant::now();
             }
             for ev in stream.line(&line) {
-                changed |= apply(ev, db, state, &mut asking);
+                changed |= apply(ev, db, state, &mut asking, &mut urgent);
             }
         }
         if pending.is_empty() {
             for ev in stream.flush() {
-                changed |= apply(ev, db, state, &mut asking);
+                changed |= apply(ev, db, state, &mut asking, &mut urgent);
             }
         }
         // the gateway's own info is complete
@@ -225,12 +335,17 @@ fn run(
                 changed = true;
             }
         }
-        while let Ok(id) = ask_rx.try_recv() {
-            if !urgent.contains(&id) {
-                urgent.push(id);
+        while let Ok(o) = out_rx.try_recv() {
+            match o {
+                Out::Ask(id) => {
+                    if !urgent.contains(&id) {
+                        urgent.push(id);
+                    }
+                }
+                Out::Line(l) => lines_out.push(l),
             }
         }
-        // a question that went unanswered
+        // timeouts: unanswered questions and unacknowledged commands
         if let Some((id, at)) = asking.clone() {
             if at.elapsed() > ANSWER_WITHIN {
                 asking = None;
@@ -242,16 +357,61 @@ fn run(
                 changed = true;
             }
         }
+        {
+            let t = now();
+            let mut st = state.lock().unwrap();
+            for v in st.nodes.values_mut() {
+                if v.pending.as_ref().is_some_and(|p| t > p.sent_ts + ACK_WITHIN) {
+                    let flooded = v.pending.as_ref().unwrap().flooded;
+                    let note = if flooded {
+                        "It may still have been applied: its next status will show."
+                    } else {
+                        "The gateway did not confirm sending it."
+                    };
+                    finish(v, db, "no answer", Some(note.into()), false);
+                    changed = true;
+                }
+            }
+        }
+        // keep powers set from here alive, inside the node's 6 h fallback
+        if last_keep_check.elapsed() > Duration::from_secs(60) {
+            last_keep_check = Instant::now();
+            let due: Vec<(String, i32)> = {
+                let st = state.lock().unwrap();
+                st.nodes
+                    .values()
+                    .filter(|v| v.pending.is_none())
+                    .filter_map(|v| Some((v.id.clone(), v.power_kept?, v.power_sent_ts?)))
+                    .filter(|(_, _, ts)| now() > ts + POWER_KEEP)
+                    .map(|(id, d, _)| (id, d))
+                    .collect()
+            };
+            for (id, dbm) in due {
+                if let Some((line, p)) = keeper(&id, dbm) {
+                    let mut st = state.lock().unwrap();
+                    if let Some(v) = st.nodes.get_mut(&id) {
+                        v.pending = Some(p);
+                        v.power_sent_ts = Some(now());
+                        lines_out.push(line);
+                        changed = true;
+                    }
+                }
+            }
+        }
         // what to send next; never while capturing `info`
         if cap.is_none() {
-            if last_info.map_or(true, |t| t.elapsed() > INFO_EVERY) {
+            if !lines_out.is_empty() {
+                let l = lines_out.remove(0);
+                send(&mut conn, &l, &mut last_write)?;
+            } else if last_info.map_or(true, |t| t.elapsed() > INFO_EVERY) {
                 send(&mut conn, "info", &mut last_write)?;
                 send(&mut conn, "rf", &mut last_write)?;
                 cap = Some(Capture { text: String::new(), last: Instant::now(), started: Instant::now() });
                 last_info = Some(Instant::now());
-            } else if last_batt.map_or(true, |t| t.elapsed() > BATT_EVERY) {
+            } else if last_dump.map_or(true, |t| t.elapsed() > DUMP_EVERY) {
+                send(&mut conn, "anndump", &mut last_write)?;
                 send(&mut conn, "battdump", &mut last_write)?;
-                last_batt = Some(Instant::now());
+                last_dump = Some(Instant::now());
             } else if asking.is_none() && started.elapsed() > Duration::from_secs(8) && last_ask.map_or(true, |t| t.elapsed() > GAP) {
                 let pick = {
                     let st = state.lock().unwrap();
@@ -259,8 +419,8 @@ fn run(
                     let due = |id: &String| asked_at.get(id).map_or(true, |t| t.elapsed() > EVERY);
                     let urgent_pick = urgent.iter().find(|id| **id != gw).cloned();
                     urgent_pick.or_else(|| {
-                        // reachable nodes, the one asked longest ago first
-                        let mut c: Vec<&NodeView> = st.nodes.values().filter(|v| !v.is_gateway && v.id != gw && v.hops.is_some() && due(&v.id)).collect();
+                        let mut c: Vec<&NodeView> =
+                            st.nodes.values().filter(|v| !v.is_gateway && v.id != gw && v.hops.is_some() && due(&v.id)).collect();
                         c.sort_by_key(|v| asked_at.get(&v.id).map(|t| std::cmp::Reverse(t.elapsed())));
                         c.first().map(|v| v.id.clone())
                     })
@@ -284,18 +444,56 @@ fn run(
             }
         }
         if changed {
-            let mut s = state.lock().unwrap().clone();
-            s.now = now();
-            on_change(s);
+            notify(state.lock().unwrap().clone());
         }
     }
     Ok(())
 }
 
+/// Close a node's pending command with its result
+fn finish(v: &mut NodeView, db: &Arc<Mutex<rusqlite::Connection>>, result: &str, note: Option<String>, provisional: bool) {
+    let Some(p) = v.pending.take() else { return };
+    let t = now();
+    let shown = if provisional { "provisional" } else { result };
+    let _ = db::finish_command(&db.lock().unwrap(), p.db_row, t, shown);
+    // a provisional power is not kept: the node drops it after 60 s unless it is confirmed
+    if result == "applied" && !provisional && (p.cmd == crate::sign::CMD_POWER || p.cmd == crate::sign::CMD_CONFIRM) {
+        v.power_kept = p.dbm;
+        v.power_sent_ts = Some(t);
+    }
+    if p.keep && result == "applied" {
+        return; // a routine keep-alive: leave the operator's last outcome on show
+    }
+    v.last = Some(Outcome {
+        what: p.what,
+        value: p.value,
+        result: shown.into(),
+        note,
+        ts: t,
+        confirm_until: provisional.then_some(t + PROVISIONAL_S),
+        dbm: p.dbm,
+    });
+}
+
 /// Record one event; true when the view changed
-fn apply(ev: Event, db: &Arc<Mutex<rusqlite::Connection>>, state: &Arc<Mutex<Snapshot>>, asking: &mut Option<(String, Instant)>) -> bool {
+fn apply(
+    ev: Event,
+    db: &Arc<Mutex<rusqlite::Connection>>,
+    state: &Arc<Mutex<Snapshot>>,
+    asking: &mut Option<(String, Instant)>,
+    urgent: &mut Vec<String>,
+) -> bool {
     let ts = now();
     let mut st = state.lock().unwrap();
+    let gw = st.gateway.clone();
+    // the oldest command the gateway has not yet confirmed sending
+    let unflooded = |st: &Snapshot| {
+        st.nodes
+            .values()
+            .filter(|v| v.pending.as_ref().is_some_and(|p| !p.flooded))
+            .min_by_key(|v| v.pending.as_ref().map(|p| p.sent_ts))
+            .map(|v| v.id.clone())
+    };
     match ev {
         Event::Status(s) => {
             let _ = db::add_status(&db.lock().unwrap(), ts, "air", &s);
@@ -315,6 +513,53 @@ fn apply(ev: Event, db: &Arc<Mutex<rusqlite::Connection>>, state: &Arc<Mutex<Sna
             let v = st.nodes.entry(b.id.clone()).or_insert_with(|| NodeView { id: b.id.clone(), ..Default::default() });
             v.batt = Some(b);
             v.batt_ts = Some(ts);
+            true
+        }
+        Event::Ann(a) => {
+            let v = st.nodes.entry(a.id.clone()).or_insert_with(|| NodeView { id: a.id.clone(), ..Default::default() });
+            let changed = v.verified != a.ok || (a.pub_hex.is_some() && v.pub_hex != a.pub_hex);
+            v.verified = a.ok;
+            if a.pub_hex.is_some() {
+                v.pub_hex = a.pub_hex;
+            }
+            changed
+        }
+        Event::Ack(Ack { id, cmd, applied, provisional, counter }) => {
+            let Some(v) = st.nodes.get_mut(&id) else { return false };
+            if !v.pending.as_ref().is_some_and(|p| p.counter == counter && p.cmd == cmd) {
+                return false;
+            }
+            let note = (cmd == crate::sign::CMD_POWER || cmd == crate::sign::CMD_CONFIRM).then(|| format!("now {applied} dBm"));
+            finish(v, db, "applied", note, provisional);
+            if !urgent.contains(&id) {
+                urgent.push(id); // fresh status, so the view shows the change
+            }
+            true
+        }
+        Event::Flooded => {
+            let Some(id) = unflooded(&st) else { return false };
+            if let Some(p) = st.nodes.get_mut(&id).and_then(|v| v.pending.as_mut()) {
+                p.flooded = true;
+            }
+            true
+        }
+        Event::Local(l) => {
+            // the gateway refused a command before sending it, or applied one meant for itself
+            let target = match l {
+                Local::Refused(_) => unflooded(&st),
+                Local::Applied { .. } => gw,
+            };
+            let Some(v) = target.and_then(|id| st.nodes.get_mut(&id)) else { return false };
+            let Some(p) = v.pending.as_ref() else { return false };
+            match l {
+                Local::Refused(why) => finish(v, db, "refused", Some(why), false),
+                Local::Applied { provisional, counter } => {
+                    if counter.is_some_and(|c| p.counter != c) {
+                        return false;
+                    }
+                    finish(v, db, "applied", None, provisional);
+                }
+            }
             true
         }
     }

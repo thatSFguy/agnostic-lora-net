@@ -23,7 +23,11 @@ pub fn open(path: &Path) -> Result<Connection, String> {
          CREATE INDEX IF NOT EXISTS link_src_ts ON link(src, ts);
          CREATE TABLE IF NOT EXISTS batt (
            ts INTEGER NOT NULL, id TEXT NOT NULL, mv INTEGER, pct INTEGER, age_s INTEGER NOT NULL);
-         CREATE INDEX IF NOT EXISTS batt_id_ts ON batt(id, ts);",
+         CREATE INDEX IF NOT EXISTS batt_id_ts ON batt(id, ts);
+         -- every signed command sent from here, and what came of it
+         CREATE TABLE IF NOT EXISTS command (
+           ts INTEGER NOT NULL, id TEXT NOT NULL, what TEXT NOT NULL, value TEXT NOT NULL,
+           counter INTEGER NOT NULL, result TEXT, result_ts INTEGER);",
     )
     .map_err(|e| e.to_string())?;
     Ok(c)
@@ -55,6 +59,21 @@ pub fn add_batt(c: &Connection, ts: u64, b: &BattReport) -> Result<(), String> {
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+pub fn add_command(c: &Connection, ts: u64, id: &str, what: &str, value: &str, counter: u32) -> Result<i64, String> {
+    c.execute(
+        "INSERT INTO command (ts,id,what,value,counter) VALUES (?1,?2,?3,?4,?5)",
+        params![ts as i64, id, what, value, counter],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(c.last_insert_rowid())
+}
+
+pub fn finish_command(c: &Connection, row: i64, ts: u64, result: &str) -> Result<(), String> {
+    c.execute("UPDATE command SET result = ?1, result_ts = ?2 WHERE rowid = ?3", params![result, ts as i64, row])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// The newest status of every node, with its neighbours: what the app knew when it last ran.

@@ -6,6 +6,8 @@ pub mod ble;
 pub mod console;
 pub mod db;
 pub mod gateway;
+pub mod keystore;
+pub mod sign;
 pub mod serial;
 mod watch;
 
@@ -15,6 +17,11 @@ use tauri::{Emitter, Manager, State};
 struct AppState {
     db: Arc<Mutex<rusqlite::Connection>>,
     gw: Mutex<Option<gateway::Gateway>>,
+    /// The controller key, when one is loaded
+    ks: Arc<Mutex<Option<keystore::KeyStore>>>,
+    /// Its public half, for the gateway's snapshots
+    key_pub: Arc<Mutex<Option<String>>>,
+    dir: std::path::PathBuf,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -56,10 +63,150 @@ fn start_gateway(app: tauri::AppHandle, st: &AppState, conn: Box<dyn serial::Con
         old.stop();
     }
     let known = gateway::from_history(&st.db.lock().unwrap());
-    let g = gateway::start(conn, st.db.clone(), known, move |snap| {
+    let ks = st.ks.clone();
+    let acl: gateway::Acl = Arc::new(move |v: &gateway::NodeView| {
+        let ks = ks.lock().unwrap();
+        let Some(ks) = ks.as_ref() else { return String::new() };
+        if v.is_gateway {
+            "allowed".into()
+        } else if v.verified && v.pub_hex.as_deref().is_some_and(|p| ks.allowed(p)) {
+            "allowed".into()
+        } else if v.verified {
+            "pending".into()
+        } else {
+            "unverified".into()
+        }
+    });
+    let (ks, db) = (st.ks.clone(), st.db.clone());
+    let keeper: gateway::Keeper = Arc::new(move |id: &str, dbm: i32| {
+        let target = sign::parse_id(id).ok()?;
+        let mut ks = ks.lock().unwrap();
+        let ks = ks.as_mut()?;
+        let counter = ks.next().ok()?;
+        let msg = sign::power(&target, dbm, counter, ks.key()).ok()?;
+        let value = format!("{dbm} dBm (kept)");
+        let row = db::add_command(&db.lock().unwrap(), gateway::now(), id, "Transmit power", &value, counter).ok()?;
+        Some((sign::ctrlsend(&msg), pending("Transmit power", &value, sign::CMD_POWER, counter, Some(dbm), true, row)))
+    });
+    let g = gateway::start(conn, st.db.clone(), known, acl, st.key_pub.clone(), keeper, move |snap| {
         let _ = app.emit("gateway", snap);
     });
     *st.gw.lock().unwrap() = Some(g);
+}
+
+fn pending(what: &str, value: &str, cmd: u8, counter: u32, dbm: Option<i32>, keep: bool, db_row: i64) -> gateway::Pending {
+    gateway::Pending {
+        what: what.into(),
+        value: value.into(),
+        cmd,
+        counter,
+        sent_ts: gateway::now(),
+        flooded: false,
+        dbm,
+        keep,
+        db_row,
+    }
+}
+
+fn emit_state(app: &tauri::AppHandle, st: &AppState) {
+    if let Some(g) = st.gw.lock().unwrap().as_ref() {
+        let _ = app.emit("gateway", g.snapshot());
+    }
+}
+
+// ---- Controller key ----
+
+/// The public half of the loaded key, if any
+#[tauri::command]
+fn key_status(state: State<'_, AppState>) -> Option<String> {
+    state.key_pub.lock().unwrap().clone()
+}
+
+/// Adopt a key from the text of a key file the operator picked
+#[tauri::command]
+fn key_import(app: tauri::AppHandle, state: State<'_, AppState>, text: String) -> Result<String, String> {
+    let ks = keystore::KeyStore::import(&state.dir, &text)?;
+    let p = ks.pub_hex();
+    *state.ks.lock().unwrap() = Some(ks);
+    *state.key_pub.lock().unwrap() = Some(p.clone());
+    emit_state(&app, &state);
+    Ok(p)
+}
+
+/// Remove the key from this computer
+#[tauri::command]
+fn key_forget(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    keystore::KeyStore::forget(&state.dir)?;
+    *state.ks.lock().unwrap() = None;
+    *state.key_pub.lock().unwrap() = None;
+    emit_state(&app, &state);
+    Ok(())
+}
+
+/// Allow (or stop allowing) commands to a node whose identity the gateway verified
+#[tauri::command]
+fn node_approve(app: tauri::AppHandle, state: State<'_, AppState>, id: String, allow: bool) -> Result<(), String> {
+    let pub_hex = {
+        let gw = state.gw.lock().unwrap();
+        let s = gw.as_ref().ok_or("The gateway is not connected")?.snapshot();
+        let v = s.nodes.get(&id).ok_or("Unknown node")?;
+        if allow && !v.verified {
+            return Err("The gateway has not verified this node's identity".into());
+        }
+        v.pub_hex.clone().ok_or("The node's public key is not known yet")?
+    };
+    {
+        let mut ks = state.ks.lock().unwrap();
+        let ks = ks.as_mut().ok_or("Load the controller key first")?;
+        if allow { ks.approve(&pub_hex)? } else { ks.revoke(&pub_hex)? }
+    }
+    emit_state(&app, &state);
+    Ok(())
+}
+
+/// Send one signed command to one node. `what`: name, power, confirm, beacon, sleep, lowbatt,
+/// loc, ble, reboot. `value` as the form gives it.
+#[tauri::command]
+fn node_command(app: tauri::AppHandle, state: State<'_, AppState>, id: String, what: String, value: serde_json::Value) -> Result<(), String> {
+    let gw = state.gw.lock().unwrap();
+    let g = gw.as_ref().ok_or("The gateway is not connected")?;
+    g.check(&id)?;
+    let target = sign::parse_id(&id)?;
+    let s = |v: &serde_json::Value| v.as_str().map(str::trim).unwrap_or("").to_string();
+    let n = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_str().and_then(|x| x.trim().parse().ok()));
+    let mut ks_guard = state.ks.lock().unwrap();
+    let ks = ks_guard.as_mut().ok_or("Load the controller key first")?;
+    // check the value before spending a counter
+    enum Build { Set(u8, [u8; 32]), Power(i32), Confirm(i32), Ble(bool) }
+    let (label, shown, build) = match what.as_str() {
+        "name" => { let v = s(&value); ("Name", if v.is_empty() { "(none)".into() } else { v.clone() }, Build::Set(sign::SET_NAME, sign::name_value(&v)?)) }
+        "power" => { let d = n(&value).ok_or("Power in dBm")? as i32; sign::power(&target, d, 0, ks.key())?; ("Transmit power", format!("{d} dBm"), Build::Power(d)) }
+        "confirm" => { let d = n(&value).ok_or("Power in dBm")? as i32; ("Keep transmit power", format!("{d} dBm"), Build::Confirm(d)) }
+        "beacon" => { let v = n(&value).unwrap_or(0) as u32; ("Beacon interval", if v == 0 { "automatic".into() } else { format!("{v} s") }, Build::Set(sign::SET_BEACON, sign::beacon_value(v)?)) }
+        "sleep" => { let on = value.as_bool().unwrap_or(false); ("Sleep between radio events", if on { "on" } else { "off" }.into(), Build::Set(sign::SET_SLEEP, sign::bool_value(on))) }
+        "lowbatt" => {
+            let cut = n(&value["cutoff"]).unwrap_or(0) as u32;
+            let res = n(&value["resume"]).unwrap_or(0) as u32;
+            let shown = if cut == 0 { "off".into() } else if res == 0 { format!("{cut} mV") } else { format!("{cut} mV, resume {res} mV") };
+            ("Low-battery cut-off", shown, Build::Set(sign::SET_LOWBATT, sign::lowbatt_value(cut, res)?))
+        }
+        "loc" => { let c = s(&value); ("Location", if c.is_empty() { "none".into() } else { c.to_ascii_uppercase() }, Build::Set(sign::SET_LOC, sign::loc_value(&c)?)) }
+        "ble" => { let on = value.as_bool().unwrap_or(false); ("Bluetooth", if on { "on (restarts)" } else { "off (restarts)" }.into(), Build::Ble(on)) }
+        "reboot" => ("Restart", "now".into(), Build::Set(sign::SET_REBOOT, [0; 32])),
+        _ => return Err(format!("Unknown setting: {what}")),
+    };
+    let counter = ks.next()?;
+    let (msg, cmd, dbm) = match build {
+        Build::Set(k, v) => (sign::set(&target, k, v, counter, ks.key()), sign::CMD_SET, None),
+        Build::Power(d) => (sign::power(&target, d, counter, ks.key())?, sign::CMD_POWER, Some(d)),
+        Build::Confirm(d) => (sign::confirm(&target, d, counter, ks.key()), sign::CMD_CONFIRM, Some(d)),
+        Build::Ble(on) => (sign::ble(&target, on, counter, ks.key()), sign::CMD_BLE, None),
+    };
+    drop(ks_guard);
+    let row = db::add_command(&state.db.lock().unwrap(), gateway::now(), &id, label, &shown, counter)?;
+    g.send_command(&id, sign::ctrlsend(&msg), pending(label, &shown, cmd, counter, dbm, false, row))?;
+    let _ = app.emit("gateway", g.snapshot());
+    Ok(())
 }
 
 /// Hold a node open over USB and see the mesh through it (read-only)
@@ -97,7 +244,12 @@ fn gateway_stop(state: State<'_, AppState>) {
 fn gateway_state(state: State<'_, AppState>) -> gateway::Snapshot {
     match state.gw.lock().unwrap().as_ref() {
         Some(g) => g.snapshot(),
-        None => gateway::Snapshot { nodes: gateway::from_history(&state.db.lock().unwrap()), now: gateway::now(), ..Default::default() },
+        None => gateway::Snapshot {
+            nodes: gateway::from_history(&state.db.lock().unwrap()),
+            now: gateway::now(),
+            key_pub: state.key_pub.lock().unwrap().clone(),
+            ..Default::default()
+        },
     }
 }
 
@@ -115,7 +267,15 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db = db::open(&dir.join("history.sqlite"))?;
-            app.manage(AppState { db: Arc::new(Mutex::new(db)), gw: Mutex::new(None) });
+            let ks = keystore::KeyStore::open(&dir).unwrap_or(None);
+            let key_pub = ks.as_ref().map(|k| k.pub_hex());
+            app.manage(AppState {
+                db: Arc::new(Mutex::new(db)),
+                gw: Mutex::new(None),
+                ks: Arc::new(Mutex::new(ks)),
+                key_pub: Arc::new(Mutex::new(key_pub)),
+                dir: dir.clone(),
+            });
             watch::start(app.handle().clone());
             // `--gateway <port>`: start with that USB node as the gateway
             let args: Vec<String> = std::env::args().collect();
@@ -138,7 +298,12 @@ pub fn run() {
             gateway_start_ble,
             gateway_stop,
             gateway_state,
-            gateway_ask
+            gateway_ask,
+            key_status,
+            key_import,
+            key_forget,
+            node_approve,
+            node_command
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");
