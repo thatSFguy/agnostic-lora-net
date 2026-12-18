@@ -1,4 +1,6 @@
-// screen.h: the small status screen (SSD1306, 128x64, I2C) of boards that define AGN_SCREEN_SDA.
+// screen.h: the small status screen (SSD1306 or SH1106, 128x64, I2C) of boards that define
+// AGN_SCREEN_SDA. AGN_SCREEN_SH1106 picks the SH1106 driver (a 1.3" panel), AGN_SCREEN_ADDR
+// its I2C address (default 0x3C).
 //
 // Shows the lines of lib/mesh/status_lines.h. Drawing goes to a buffer; the buffer goes out one
 // eighth at a time, one per loop pass (about 3 ms each), so the radio is never kept waiting. The
@@ -15,6 +17,15 @@
 #include "status_lines.h"
 #include "screen_timer.h"
 
+#ifndef AGN_SCREEN_ADDR
+#define AGN_SCREEN_ADDR 0x3C
+#endif
+#if defined(AGN_SCREEN_SH1106)
+using ScreenDriver = U8G2_SH1106_128X64_NONAME_F_HW_I2C;
+#else
+using ScreenDriver = U8G2_SSD1306_128X64_NONAME_F_HW_I2C;
+#endif
+
 // Whether the button connects its pin to ground or to the supply does not matter: at rest the pin
 // follows the chip's own pull resistor, pressed it does not.
 inline bool screen_button() {
@@ -30,11 +41,16 @@ inline bool screen_button() {
 class Screen {
 public:
     void begin() {
+#if defined(ESP32)
         Wire.begin(AGN_SCREEN_SDA, AGN_SCREEN_SCL);
-        Wire.beginTransmission(0x3C);
+#else
+        Wire.begin();   // nRF52: pins come from the variant's PIN_WIRE_SDA/SCL
+#endif
+        Wire.beginTransmission(AGN_SCREEN_ADDR);
         present_ = Wire.endTransmission() == 0;
         if (!present_) return;
         g_.setBusClock(400000);
+        g_.setI2CAddress(AGN_SCREEN_ADDR << 1);
         g_.begin();
         g_.setContrast(60);
     }
@@ -61,7 +77,7 @@ public:
     }
     void tick() { if (is_on() && row_ < 8) g_.updateDisplayArea(0, row_++, 16, 1); }
 private:
-    U8G2_SSD1306_128X64_NONAME_F_HW_I2C g_{U8G2_R0, U8X8_PIN_NONE, AGN_SCREEN_SCL, AGN_SCREEN_SDA};
+    ScreenDriver g_{U8G2_R0, U8X8_PIN_NONE, AGN_SCREEN_SCL, AGN_SCREEN_SDA};
     bool present_ = false, on_ = true;
     uint8_t row_ = 8;
 };

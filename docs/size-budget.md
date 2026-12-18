@@ -20,7 +20,7 @@ numbers here (+10%) to arm the check for that board.
 | `wiscore_rak4631` | 344064 | 86016 | 290084 | 67020 | v0.15.0 |
 | `xiao_nrf52` | 345088 | 87040 | 290556 | 67140 | v0.15.0 |
 | `promicro` | 344064 | 87040 | 290244 | 67140 | v0.15.0 |
-| `wio_tracker_l1` | 369664 | 93184 | 336044 | 84532 | 0.18.0-85-gdc3efa7 |
+| `wio_tracker_l1` | 382976 | 95232 | 347964 | 86276 | 0.18.0-85-gdc3efa7 |
 | `tracker_t1000_e` | TBD | TBD | — | — | — |
 | `heltec_v4` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
 | `xiao_esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
@@ -54,8 +54,8 @@ Baselines were captured from the `main` CI build of v0.15.0
 ### Notes / history
 
 - 2026-12: `wio_tracker_l1` added (Seeed Wio Tracker L1 / L1 Pro, nRF52840 + Wio-SX1262).
-  First numbers: 336044 flash, 84532 RAM — in line with the XIAO nRF52840, same MCU and
-  radio; budgets are baseline + 10% (369664 / 93184).
+  Numbers with the status screen (U8g2, SH1106): 347964 flash, 86276 RAM — in line with the
+  XIAO nRF52840 plus the screen, same MCU and radio; budgets are baseline + 10% (382976 / 95232).
 - 2026-12: `tlora_v21` added (LilyGo T-LoRa V2.1-1.6, classic ESP32). It carries the Bluetooth
   stack and the screen library (U8g2 2.36.18, with a 1 kB picture buffer). The chip has 4 MB of
   flash, of which one program slot is 1.25 MB: 63% used.
