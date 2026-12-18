@@ -1,0 +1,73 @@
+# ALN desktop app
+
+A desktop app to set up and look after the nodes of an agnostic-LoRa-Net mesh, for Windows,
+macOS and Linux, built with [Tauri 2](https://tauri.app). It will replace the controller in
+`controller/` and the set-up page in `web/`. Work in progress.
+
+## What it does so far
+
+- Lists the nodes plugged in over USB and reads one: name, role, battery, firmware, radio
+  settings, radio chip restarts, and the neighbours it hears, with how well each side hears the
+  other. A node is read by itself when it is plugged in.
+- Finds nodes nearby over Bluetooth, pairs with the node's 6-digit PIN (Windows), and reads them
+  the same way.
+- It only reads. It changes no setting and sends nothing over the radio.
+
+The app works with the firmware as it is and does not change it.
+
+## How it reaches a node
+
+**USB.** The app opens the port without restarting the board. ESP32 boards restart when RTS is
+high while DTR is low. Linux raises both lines when a port opens, so the app lowers RTS first,
+then DTR. A companion in RNode mode is taken back to its console with `C0 FF C0 0A`. Its phone
+connection pauses until the app closes the port, about 2 to 3 seconds per read.
+
+**Bluetooth.** The firmware's console service, with an encrypted link paired by PIN. Nodes show
+up as `ALN-<name>`, or as `RNode <name>` in RNode mode. Only an answer to `info` shows that a
+device is an ALN node. A node takes one Bluetooth connection, so a phone connected to it is
+paused while the app reads it.
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| USB | tested | not tested | tested (in WSL) |
+| Bluetooth | tested (test tool, not the window) | not tested; the system asks for the PIN | not built: needs a BlueZ agent for the PIN |
+
+## Build
+
+Once per machine: Rust from https://rustup.rs, the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`), and
+on Linux the system libraries:
+
+```
+sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libdbus-1-dev libssl-dev pkg-config build-essential
+```
+
+From `app/`:
+
+```
+cargo tauri dev
+cargo tauri build
+```
+
+Tests: `cargo test --manifest-path src-tauri/Cargo.toml`. The parser is tested against console
+output recorded from real nodes, in `src-tauri/tests/fixtures/`.
+
+Test tools that use the app's own code, without the window:
+
+```
+cargo run --example read [port]               # read the nodes on USB
+cargo run --example con <port> <command>...   # run console commands
+cargo run --example ble scan                  # Bluetooth: look for nodes
+cargo run --example ble read <address> [pin]  # Bluetooth: pair if a PIN is given, then read
+```
+
+To build them for Windows from Linux or WSL: `cargo install cargo-xwin`, then
+`cargo xwin build --target x86_64-pc-windows-msvc --example ble`. cargo-xwin downloads
+Microsoft's C runtime and Windows SDK on first use and accepts their licence.
+
+## Not done yet
+
+- **Windows code signing.** With Smart App Control on, Windows blocks an unsigned app outright,
+  with no "Run anyway". Installers for Windows need signing before most people can use them.
+- Setting a node up, flashing, the network view, history, health answers, power
+  recommendations, the map. See the brief.
+- Bluetooth on Linux.

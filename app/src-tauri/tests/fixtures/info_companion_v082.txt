@@ -1,0 +1,25 @@
+KISS: returned to console (persisted setting unchanged)
+> info
+fw 0.18.0-82-g2215fde  built Dec 17 2026 20:25:01
+node C7576F3E691459B3A1AC92F784C42F17  neighbors=3 routes=6 blocked=0  role=companion  name=CrystalBluePocket
+[loc] C7576F3E691459B3A1AC92F784C42F17 cell=none
+[blocked]
+cad on  busy=10 forced=1
+arq acked=12 dropped=0 pending=0 rto=897-1722ms  ackhold=406ms holds=14 acked=12 expired=2 relaywait=5 overheard=86
+pwr sleep=off slept=0 lowbatt=0/0mV batt=4006mV
+host ble_rx=2378 ble_frames=13 ble_rxlost=0 hostdrop=0 notifydrop=0
+diag resend=2 linkdup=2 rxerr=0 crc=0 hdr=0  cad=46 inframe=68669 inpre=12085 waitout=1496  ferr=391Hz (228..538) osc=tcxo trim=0
+radio restarts=0 lateirq=0
+batt mv=4006 pct=83
+  nbr 3B48E8AD5DA138D6DCB1038046AAA9F5  q_rx=100 q_tx=100 (x100)  myAlias=248 theirAlias=220 rssi=-14 snr=12
+  nbr A36F6EE3739D431AC7967CBE6702FD0B  q_rx=100 q_tx=100 (x100)  myAlias=249 theirAlias=181 rssi=-55 snr=11
+  nbr 0558031D77264158D2CA4C64D8828AB4  q_rx=100 q_tx=100 (x100)  myAlias=250 theirAlias=13 rssi=-60 snr=12
+  route dst=C7576F3E691459B3A1AC92F784C42F17 via=C7576F3E691459B3A1AC92F784C42F17 cost=0 hops=0
+  route dst=3B48E8AD5DA138D6DCB1038046AAA9F5 via=3B48E8AD5DA138D6DCB1038046AAA9F5 cost=16 hops=1
+  route dst=7308974151B9520E48135B7AFA0623D4 via=A36F6EE3739D431AC7967CBE6702FD0B cost=96 hops=6
+  route dst=182EE698E679FC9A46DF08DF42DBC271 via=A36F6EE3739D431AC7967CBE6702FD0B cost=176 hops=11
+  route dst=A36F6EE3739D431AC7967CBE6702FD0B via=A36F6EE3739D431AC7967CBE6702FD0B cost=16 hops=1
+  route dst=0558031D77264158D2CA4C64D8828AB4 via=0558031D77264158D2CA4C64D8828AB4 cost=16 hops=1
+[hb] up=410s  node=C7576F3E691459B3A1AC92F784C42F17  nbrs=3 routes=6 txq=0 stk=1894 batt=4006mV/83%
+[ble] adv=1 connected=1 rx=2378 tx=886 frames=13 fmax=0 ci=24 qfull=0 drop=0 rxlost=0 hostdrop=0
+> rns

@@ -1,0 +1,165 @@
+//! Find ALN nodes on USB serial ports and read them.
+//!
+//! Opening a port safely matters more than anything else here:
+//! - ESP32 boards reset when RTS is high while DTR is low (the auto-reset wiring, and the same
+//!   logic in the ESP32-S3's own USB port), and start their bootloader when DTR is high while
+//!   the chip resets. Linux raises both lines whenever a port is opened, so RTS must come down
+//!   first, then DTR: lowering DTR first leaves "RTS alone high" for a moment, a reset. That is
+//!   how BigRedNode restarted on 2026-12-18. Windows does not raise them.
+//! - The nRF52 boards' USB console only sends while DTR is high (the host side "connected").
+//! - A companion in RNode mode treats bytes as KISS frames. `C0 FF C0 0A` takes it back to the
+//!   console; it returns to RNode mode by itself once the port has been closed for 1.5 s. Its
+//!   phone connection pauses meanwhile, so the port is held for as short a time as possible.
+//! - Never open at 1200 baud: on nRF52 boards that is the request to enter the bootloader.
+
+use serde::Serialize;
+use std::io::{ErrorKind, Read, Write};
+use std::time::{Duration, Instant};
+
+use crate::console::{self, NodeInfo};
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PortInfo {
+    pub name: String,
+    pub label: String,
+    /// USB vendor and product id, "239a:00b3"
+    pub usb: String,
+    /// USB serial number, when the chip has one. Stable for the board; the port name is not.
+    pub serial: Option<String>,
+    /// Which kind of board the USB chip suggests
+    pub family: Family,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Family {
+    /// nRF52840 with native USB (Adafruit / Seeed / RAK bootloaders)
+    Nrf52,
+    /// ESP32 with native USB, or an ESP32 behind a USB serial chip
+    Esp32,
+}
+
+/// The board families ALN supports, by USB vendor id. Anything else is not offered.
+fn family(vid: u16) -> Option<Family> {
+    match vid {
+        0x239a | 0x2886 => Some(Family::Nrf52), // Adafruit (Pro Micro, RAK), Seeed (XIAO nRF52)
+        0x303a => Some(Family::Esp32),          // Espressif native USB (XIAO ESP32-S3, Heltec V4)
+        0x1a86 | 0x10c4 => Some(Family::Esp32), // CH340/CH9102, CP210x (LilyGo T-LoRa)
+        _ => None,
+    }
+}
+
+pub fn list_ports() -> Result<Vec<PortInfo>, String> {
+    let ports = serialport::available_ports().map_err(|e| e.to_string())?;
+    Ok(ports
+        .into_iter()
+        .filter_map(|p| match &p.port_type {
+            serialport::SerialPortType::UsbPort(u) => {
+                let fam = family(u.vid)?;
+                Some(PortInfo {
+                    label: u.product.clone().unwrap_or_else(|| "USB serial".into()),
+                    usb: format!("{:04x}:{:04x}", u.vid, u.pid),
+                    serial: u.serial_number.clone(),
+                    family: fam,
+                    name: p.port_name,
+                })
+            }
+            _ => None,
+        })
+        .collect())
+}
+
+struct Link {
+    port: Box<dyn serialport::SerialPort>,
+}
+
+impl Link {
+    fn open(name: &str, fam: Family) -> Result<Self, String> {
+        // No dtr_on_open: the crate would set DTR before we can lower RTS
+        let mut port = serialport::new(name, 115_200)
+            .timeout(Duration::from_millis(50))
+            .open()
+            .map_err(|e| format!("Couldn't open {name}: {e}. Is another program using it?"))?;
+        port.write_request_to_send(false).map_err(|e| e.to_string())?;
+        port.write_data_terminal_ready(fam == Family::Nrf52).map_err(|e| e.to_string())?;
+        Ok(Link { port })
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.port.write_all(bytes).map_err(|e| e.to_string())?;
+        self.port.flush().map_err(|e| e.to_string())
+    }
+
+    /// Read until nothing has arrived for `quiet`, or `max` has passed.
+    fn drain(&mut self, quiet: Duration, max: Duration) -> Vec<u8> {
+        let start = Instant::now();
+        let mut last = Instant::now();
+        let mut out = Vec::new();
+        let mut buf = [0u8; 1024];
+        while start.elapsed() < max && last.elapsed() < quiet {
+            match self.port.read(&mut buf) {
+                Ok(n) if n > 0 => {
+                    out.extend_from_slice(&buf[..n]);
+                    last = Instant::now();
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::TimedOut => {}
+                Err(_) => break,
+            }
+        }
+        out
+    }
+
+    fn command(&mut self, line: &str) -> Result<String, String> {
+        self.write(format!("{line}\r\n").as_bytes())?;
+        let out = self.drain(Duration::from_millis(700), Duration::from_secs(4));
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+}
+
+/// What a read returned: the parsed node, and the raw text for when parsing fails.
+#[derive(Serialize)]
+pub struct NodeRead {
+    pub port: String,
+    pub node: Option<NodeInfo>,
+    pub raw: String,
+    pub millis: u64,
+}
+
+/// Open the port, leave RNode mode, run each command, close. Returns the console text.
+pub fn run_commands(port: &str, cmds: &[&str]) -> Result<String, String> {
+    let fam = list_ports()?
+        .into_iter()
+        .find(|p| p.name == port)
+        .map(|p| p.family)
+        .ok_or_else(|| format!("{port} is not a supported board, or it was unplugged"))?;
+    let mut link = Link::open(port, fam)?;
+    let _ = link.drain(Duration::from_millis(300), Duration::from_millis(600));
+    link.write(&[0xC0, 0xFF, 0xC0, 0x0A])?;
+    let _ = link.drain(Duration::from_millis(400), Duration::from_secs(1));
+    let mut out = String::new();
+    for c in cmds {
+        out.push_str(&link.command(c)?);
+    }
+    Ok(out)
+}
+
+/// Open the port, take the node out of RNode mode if it is in it, read `info` and `rf`,
+/// close. Takes about three seconds.
+pub fn read_node(port: &str) -> Result<NodeRead, String> {
+    let fam = list_ports()?
+        .into_iter()
+        .find(|p| p.name == port)
+        .map(|p| p.family)
+        .ok_or_else(|| format!("{port} is not a supported board, or it was unplugged"))?;
+    let t0 = Instant::now();
+    let mut link = Link::open(port, fam)?;
+    // let a board that did reset on open finish starting; harmless otherwise
+    let _ = link.drain(Duration::from_millis(300), Duration::from_millis(600));
+    link.write(&[0xC0, 0xFF, 0xC0, 0x0A])?;
+    let _ = link.drain(Duration::from_millis(400), Duration::from_secs(1));
+    let mut raw = link.command("info")?;
+    raw.push_str(&link.command("rf")?);
+    drop(link);
+    Ok(NodeRead { port: port.into(), node: console::parse(&raw), raw, millis: t0.elapsed().as_millis() as u64 })
+}
