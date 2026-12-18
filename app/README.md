@@ -68,7 +68,7 @@ Test tools that use the app's own code, without the window:
 
 ```
 cargo run --example read [port]               # read the nodes on USB
-cargo run --example con <port> <command>...   # run console commands
+cargo run --example cmd <port> <command>...   # run console commands
 cargo run --example ble scan                  # Bluetooth: look for nodes
 cargo run --example ble read <address> [pin]  # Bluetooth: pair if a PIN is given, then read
 cargo run --example gw usb <port> [minutes]   # the gateway, printing what it learns
