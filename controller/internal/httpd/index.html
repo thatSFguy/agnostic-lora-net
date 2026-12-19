@@ -130,6 +130,7 @@
         <option value="xiao">XIAO nRF52840 + Wio-SX1262</option>
         <option value="promicro">Pro Micro nRF52840 ("faketec")</option>
         <option value="t1000">SenseCAP T1000-E (LR1110)</option>
+        <option value="wio">Wio Tracker L1 / L1 Pro (nRF52840 + SX1262)</option>
         <option value="heltec-v4">Heltec V4 (ESP32 — flash via CLI)</option>
         <option value="xiao-s3">XIAO ESP32-S3 + Wio-SX1262 (ESP32 — flash via CLI)</option>
       </select></label>
@@ -754,7 +755,7 @@ $('#prov_key').onclick=()=>{ if(!ctrlPub){ clog('controller has no key — mint 
 window.addEventListener('pagehide',()=>cfgCloseUsb());
 
 // ===================== FLASH: nRF52 serial DFU to a local node (ported from hub.js) =====================
-const FL_BOARD={rak:'agn-rak',xiao:'agn-xiao',promicro:'agn-promicro',t1000:'agn-t1000'}, FL_ESP={'heltec-v4':'agn-heltec-v4','xiao-s3':'agn-xiao-s3'};
+const FL_BOARD={rak:'agn-rak',xiao:'agn-xiao',promicro:'agn-promicro',t1000:'agn-t1000',wio:'agn-wio'}, FL_ESP={'heltec-v4':'agn-heltec-v4','xiao-s3':'agn-xiao-s3'};
 const FL_ESP_ENV={'heltec-v4':'heltec_v4','xiao-s3':'xiao_esp32s3'};   // pio env per ESP board, for the CLI hint
 const FL_RELEASE='/fw/';   // served by agnctl from -fwdir (same-origin); override in the field below
 function flog(m){ const l=$('#fl_log'); l.textContent=(l.textContent+m+'\n').split('\n').slice(-200).join('\n'); l.scrollTop=l.scrollHeight; }

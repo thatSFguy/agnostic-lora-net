@@ -328,6 +328,11 @@ static void rf_save(const RadioCfg& c) {
 #if defined(AGN_BOARD_XIAO)
   #define AGN_VBAT_PIN PIN_VBAT
   #define AGN_VBAT_EN  VBAT_ENABLE        // drive LOW to connect the divider
+#elif defined(AGN_BOARD_WIO_L1)
+  #define AGN_VBAT_PIN PIN_VBAT           // D16 (P0.31, AIN7); 10k/20k divider (2:1)
+  #define AGN_VBAT_EN  BAT_READ           // BAT_CTL (P0.04): drive HIGH to connect
+  #define AGN_VBAT_EN_ON HIGH
+  #define AGN_VBAT_SETTLE_US 5000         // 100 nF filter cap across the divider
 #elif defined(AGN_BOARD_RAK4631)
   #define AGN_VBAT_PIN PIN_A0             // WisBlock base routes VBAT/divider to A0
 #elif defined(AGN_BOARD_PROMICRO)
@@ -344,14 +349,20 @@ struct __attribute__((packed)) BattStore { uint32_t magic; float scale; };
 #ifndef AGN_VBAT_MV_SCALE
   #define AGN_VBAT_MV_SCALE 0.0f
 #endif
+#ifndef AGN_VBAT_EN_ON
+  #define AGN_VBAT_EN_ON LOW              // XIAO's VBAT_ENABLE is active-low
+#endif
+#ifndef AGN_VBAT_SETTLE_US
+  #define AGN_VBAT_SETTLE_US 200
+#endif
 static float    batt_scale   = AGN_VBAT_MV_SCALE;    // mV per ADC count; 0 = uncalibrated
 static uint16_t batt_last_mv = 0;       // refreshed ~60 s; heartbeat prints this
 
 static uint16_t batt_raw() {
 #ifdef AGN_VBAT_PIN
   #ifdef AGN_VBAT_EN
-    pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, LOW);
-    delayMicroseconds(200);              // divider settle
+    pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, AGN_VBAT_EN_ON);
+    delayMicroseconds(AGN_VBAT_SETTLE_US);  // divider settle
   #endif
     uint32_t acc = 0;
   #if defined(ESP32)
@@ -362,7 +373,11 @@ static uint16_t batt_raw() {
     for (uint8_t i = 0; i < 8; i++) acc += analogRead(AGN_VBAT_PIN);
   #endif
   #ifdef AGN_VBAT_EN
-    pinMode(AGN_VBAT_EN, INPUT);         // disconnect divider — it drains the cell
+  #if AGN_VBAT_EN_ON == LOW
+    pinMode(AGN_VBAT_EN, INPUT);         // active-low enable: floating pin = divider off
+  #else
+    pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, LOW);   // active-high gate: drive it off again
+  #endif
   #endif
     return (uint16_t)(acc / 8);
 #else
