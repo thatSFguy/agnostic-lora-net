@@ -43,7 +43,7 @@ jobs:
 
       # Build output is tee'd so the size-report step below can parse pio's
       # RAM:/Flash: lines (the same numbers a local `pio run` prints).
-      - name: Build firmware (RAK4631 + XIAO nRF52840 + Pro Micro + T1000-E)
+      - name: Build firmware (RAK4631 + XIAO nRF52840 + Pro Micro + T1000-E + Wio Tracker L1)
         run: |
           set -o pipefail
           pio run -e wiscore_rak4631 -e xiao_nrf52 -e promicro -e tracker_t1000_e -e wio_tracker_l1 2>&1 | tee build_nrf52.log

@@ -85,8 +85,8 @@ extern "C" {
 #define WIRE_INTERFACES_COUNT   (2)
 #define PIN_WIRE_SDA            (D14)   // P0.06 (OLED SDA)
 #define PIN_WIRE_SCL            (D15)   // P0.05 (OLED SCL)
-#define PIN_WIRE1_SDA           (D18)   // P1.12 (Grove SDA)
-#define PIN_WIRE1_SCL           (D17)   // P1.11 (Grove SCL)
+#define PIN_WIRE1_SDA           (D17)   // P1.11 (Grove SDA)
+#define PIN_WIRE1_SCL           (D18)   // P1.12 (Grove SCL)
 static const uint8_t SDA = PIN_WIRE_SDA;
 static const uint8_t SCL = PIN_WIRE_SCL;
 
@@ -94,7 +94,8 @@ static const uint8_t SCL = PIN_WIRE_SCL;
 #define PIN_SERIAL1_TX          (D6)
 #define PIN_SERIAL1_RX          (D7)
 
-// Analog inputs (unused; the core expects the symbols).
+// Analog inputs (unused placeholders: this firmware reads the battery on PIN_VBAT
+// (D16); the D0..D5 pins mapped here are GNSS/LoRa control lines, not SAADC inputs).
 #define PIN_A0                  (0)
 #define PIN_A1                  (1)
 #define PIN_A2                  (2)

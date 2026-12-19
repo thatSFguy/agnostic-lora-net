@@ -373,7 +373,11 @@ static uint16_t batt_raw() {
     for (uint8_t i = 0; i < 8; i++) acc += analogRead(AGN_VBAT_PIN);
   #endif
   #ifdef AGN_VBAT_EN
-    pinMode(AGN_VBAT_EN, INPUT);         // disconnect divider — it drains the cell
+  #if AGN_VBAT_EN_ON == LOW
+    pinMode(AGN_VBAT_EN, INPUT);         // active-low enable: floating pin = divider off
+  #else
+    pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, LOW);   // active-high gate: drive it off again
+  #endif
   #endif
     return (uint16_t)(acc / 8);
 #else

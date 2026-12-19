@@ -43,7 +43,8 @@ and Web Bluetooth need a Chromium browser).
 Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · Seeed Wio Tracker L1 / L1 Pro ·
 XIAO ESP32-S3 + Wio-SX1262 · Heltec V4 · LilyGo T-LoRa V2.1-1.6. The RAK, the XIAO nRF52 and the Pro Micro have the most
 bench time. The T1000-E, the Wio Tracker L1 and the ESP32 boards build clean but have had little hardware time, and the
-Heltec V4 has not been run with Bluetooth.
+Heltec V4 has not been run with Bluetooth. The Wio Tracker L1 entry covers the standard L1 and L1 Pro; the L1 Pro 1W
+is a different board (a 1 W PA, no RXEN line) and is not supported.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page

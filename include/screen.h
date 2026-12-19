@@ -44,7 +44,8 @@ public:
 #if defined(ESP32)
         Wire.begin(AGN_SCREEN_SDA, AGN_SCREEN_SCL);
 #else
-        Wire.begin();   // nRF52: pins come from the variant's PIN_WIRE_SDA/SCL
+        Wire.setPins(AGN_SCREEN_SDA, AGN_SCREEN_SCL);   // nRF52 core: pins before begin
+        Wire.begin();
 #endif
         Wire.beginTransmission(AGN_SCREEN_ADDR);
         present_ = Wire.endTransmission() == 0;

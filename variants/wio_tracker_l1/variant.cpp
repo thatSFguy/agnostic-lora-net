@@ -52,6 +52,10 @@ void initVariant() {
     pinMode(BAT_READ, OUTPUT);
     digitalWrite(BAT_READ, LOW);
 
+    // Buzzer off (D12, P1.00) — a floating pin can make it whine.
+    pinMode(D12, OUTPUT);
+    digitalWrite(D12, LOW);
+
     // LED off at boot (active HIGH on this board).
     pinMode(PIN_LED1, OUTPUT);
     digitalWrite(PIN_LED1, LOW);
