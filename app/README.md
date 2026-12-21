@@ -47,6 +47,16 @@ Windows ("insufficient resources"); a fix is in but untested for that reason.
 
 ## Build
 
+GitHub does it: every push to `main` that changes `app/` runs the tests on Linux and Windows and
+builds the installers and the Windows test tools. Fetch them with
+
+```
+gh run download <run id> -n installers-windows     # or installers-linux, test-tools-windows
+```
+
+A local build is only needed for `cargo tauri dev`, and its `src-tauri/target` grows to many GB;
+`cargo clean` in `src-tauri` empties it.
+
 Once per machine: Rust from https://rustup.rs, the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`), and
 on Linux the system libraries:
 

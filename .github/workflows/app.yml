@@ -1,4 +1,5 @@
-# Builds the desktop app (app/). "Run workflow" on GitHub, or
+# Tests and builds the desktop app (app/), so no computer needs a local build. Every change to app/
+# on main or in a pull request runs it for Linux and Windows. "Run workflow" on GitHub, or
 #   gh workflow run app.yml -f platform=windows
 # builds installers and keeps them as a downloadable artifact of the run. A tag like app-v0.1.0
 # builds all three systems and attaches the installers to a draft release named after it.
@@ -6,7 +7,11 @@ name: Desktop app
 
 on:
   push:
+    branches: [main]
     tags: ["app-v*"]
+    paths: ["app/**", ".github/workflows/app.yml"]   # GitHub ignores this filter for tags
+  pull_request:
+    paths: ["app/**", ".github/workflows/app.yml"]
   workflow_dispatch:
     inputs:
       platform:
@@ -23,7 +28,7 @@ jobs:
     steps:
       - id: pick
         env:
-          WANT: ${{ inputs.platform || 'all' }}
+          WANT: ${{ inputs.platform || (github.ref_type == 'tag' && 'all') || 'changed' }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
@@ -33,7 +38,8 @@ jobs:
               "macos": {"name": "macos", "platform": "macos-latest", "args": "--target universal-apple-darwin"},
           }
           want = os.environ["WANT"]
-          pick = list(all_.values()) if want == "all" else [all_[want]]
+          groups = {"all": list(all_), "changed": ["linux", "windows"]}
+          pick = [all_[n] for n in groups.get(want, [want])]
           print("matrix=" + json.dumps({"include": pick}))
           PY
 
@@ -90,3 +96,16 @@ jobs:
             app/src-tauri/target/**/release/bundle/deb/*.deb
             app/src-tauri/target/**/release/bundle/appimage/*.AppImage
           if-no-files-found: warn
+
+      # `cargo test` above has already built these (app/src-tauri/examples).
+      - name: Windows test tools
+        if: matrix.name == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-tools-windows
+          path: |
+            app/src-tauri/target/debug/examples/read.exe
+            app/src-tauri/target/debug/examples/cmd.exe
+            app/src-tauri/target/debug/examples/ble.exe
+            app/src-tauri/target/debug/examples/gw.exe
+          if-no-files-found: error
