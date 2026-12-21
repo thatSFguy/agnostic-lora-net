@@ -73,7 +73,7 @@ On the Pro Micro nRF52840 Supermini, SWDIO/SWCLK are usually two small pads on t
 **underside** (sometimes silkscreened `D`/`C`), with GND and 3V3 available on the
 castellated edge. **Pad location varies by clone revision** — photograph the underside
 and cross-check against <https://github.com/joaquimorg/PromicroMeshtastic> (the board
-`url` in `boards/promicro_nrf52840.json`) before soldering.
+`url` in `boards/generic-promicro-nrf52840.json`) before soldering.
 
 Power the target from USB, not from the probe's 3V3, and connect the probe's 3V3 pin as
 a **reference only** — or power from the probe with USB unplugged. Do not drive both.
@@ -123,7 +123,7 @@ Use the **stock nice!nano bootloader**, not the OTAFix one:
 Take the `.hex` (full image: MBR + SoftDevice + bootloader), **not** the `.uf2` — the
 UF2 needs a working bootloader to accept it, which is the thing you do not have.
 
-This matches `boards/promicro_nrf52840.json`: SoftDevice `s140` `6.1.1` (fwid `0x00B6`),
+This matches `boards/generic-promicro-nrf52840.json`: SoftDevice `s140` `6.1.1` (fwid `0x00B6`),
 bootloader `settings_addr 0xFF000`. The board's UF2 drive label is `NICENANO`.
 
 **Do not reflash the OTAFix bootloader.** ALN firmware never uses BLE OTA DFU — the only
