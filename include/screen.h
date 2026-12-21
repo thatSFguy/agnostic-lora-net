@@ -26,10 +26,14 @@ using ScreenDriver = U8G2_SH1106_128X64_NONAME_F_HW_I2C;
 using ScreenDriver = U8G2_SSD1306_128X64_NONAME_F_HW_I2C;
 #endif
 
-// Whether the button connects its pin to ground or to the supply does not matter: at rest the pin
+// AGN_SCREEN_BUTTON_LOW: the button connects its pin to ground and the board has its own pull-up.
+// Without it, whether the button connects its pin to ground or to the supply does not matter: at rest the pin
 // follows the chip's own pull resistor, pressed it does not.
 inline bool screen_button() {
-#if defined(AGN_SCREEN_BUTTON)
+#if defined(AGN_SCREEN_BUTTON_LOW)
+    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLUP);
+    return digitalRead(AGN_SCREEN_BUTTON) == LOW;
+#elif defined(AGN_SCREEN_BUTTON)
     pinMode(AGN_SCREEN_BUTTON, INPUT_PULLUP);   delayMicroseconds(20); const int up   = digitalRead(AGN_SCREEN_BUTTON);
     pinMode(AGN_SCREEN_BUTTON, INPUT_PULLDOWN); delayMicroseconds(20); const int down = digitalRead(AGN_SCREEN_BUTTON);
     return up == down;

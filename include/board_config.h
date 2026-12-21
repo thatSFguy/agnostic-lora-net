@@ -153,6 +153,7 @@
 #  define AGN_SCREEN_SDA D14
 #  define AGN_SCREEN_SCL D15
 #  define AGN_SCREEN_BUTTON D13
+#  define AGN_SCREEN_BUTTON_LOW         // pull-up on the board (Meshtastic and MeshCore add none)
 #  define AGN_SCREEN_ADDR 0x3D
 #  define AGN_SCREEN_SH1106
 
