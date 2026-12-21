@@ -337,6 +337,12 @@ static void rf_save(const RadioCfg& c) {
   #define AGN_VBAT_PIN PIN_A0             // WisBlock base routes VBAT/divider to A0
 #elif defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840)
   #define AGN_VBAT_PIN BATTERY_PIN        // faketec variant names it BATTERY_PIN (17)
+#elif defined(AGN_BOARD_HELTEC_V3_ESP32S3)
+  #define AGN_VBAT_PIN 1                  // 390k/100k divider
+  #define AGN_VBAT_EN  37
+  #define AGN_VBAT_EN_AUTO                // on-level differs by board revision (V3.2 inverted it)
+  #define AGN_VBAT_SETTLE_US 10000        // high-resistance divider
+  #define AGN_VBAT_MV_SCALE 4.9f          // read in calibrated mV, so usable without `batt cal`
 #elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
   #define AGN_VBAT_PIN 35                 // half the battery voltage
   #define AGN_VBAT_MV_SCALE 2.0f          // read in calibrated mV, so usable without `batt cal`
@@ -361,7 +367,14 @@ static uint16_t batt_last_mv = 0;       // refreshed ~60 s; heartbeat prints thi
 static uint16_t batt_raw() {
 #ifdef AGN_VBAT_PIN
   #ifdef AGN_VBAT_EN
-    pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, AGN_VBAT_EN_ON);
+  #ifdef AGN_VBAT_EN_AUTO
+    // Left alone, the pin is held at its off level by the board: the other one is on.
+    pinMode(AGN_VBAT_EN, INPUT); delayMicroseconds(100);
+    const int en_on = !digitalRead(AGN_VBAT_EN);
+  #else
+    const int en_on = AGN_VBAT_EN_ON;
+  #endif
+    pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, en_on);
     delayMicroseconds(AGN_VBAT_SETTLE_US);  // divider settle
   #endif
     uint32_t acc = 0;
@@ -373,8 +386,8 @@ static uint16_t batt_raw() {
     for (uint8_t i = 0; i < 8; i++) acc += analogRead(AGN_VBAT_PIN);
   #endif
   #ifdef AGN_VBAT_EN
-  #if AGN_VBAT_EN_ON == LOW
-    pinMode(AGN_VBAT_EN, INPUT);         // active-low enable: floating pin = divider off
+  #if defined(AGN_VBAT_EN_AUTO) || AGN_VBAT_EN_ON == LOW
+    pinMode(AGN_VBAT_EN, INPUT);         // floating pin = divider off
   #else
     pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, LOW);   // active-high gate: drive it off again
   #endif

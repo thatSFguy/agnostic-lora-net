@@ -41,9 +41,9 @@ and Web Bluetooth need a Chromium browser).
 
 **1. Get boards.** Two or more of: RAK4631 · Seeed XIAO nRF52840 + Wio-SX1262 ·
 Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · Seeed Wio Tracker L1 / L1 Pro ·
-XIAO ESP32-S3 + Wio-SX1262 · Heltec V4 · LilyGo T-LoRa V2.1-1.6. The RAK, the XIAO nRF52 and the Pro Micro have the most
+XIAO ESP32-S3 + Wio-SX1262 · Heltec V3 · Heltec V4 · LilyGo T-LoRa V2.1-1.6. The RAK, the XIAO nRF52 and the Pro Micro have the most
 bench time. The T1000-E, the Wio Tracker L1 and the ESP32 boards build clean but have had little hardware time, and the
-Heltec V4 has not been run with Bluetooth. The Wio Tracker L1 entry covers the standard L1 and L1 Pro; the L1 Pro 1W
+Heltec V4 has not been run with Bluetooth. **The Heltec V3 has not been run on a real board yet.** The Wio Tracker L1 entry covers the standard L1 and L1 Pro; the L1 Pro 1W
 is a different board (a 1 W PA, no RXEN line) and is not supported.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
@@ -222,7 +222,7 @@ sleeping repeater, a per-host airtime budget, firmware update over more than one
 ## Layout
 
 ```
-platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
+platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · heltec-v3-esp32s3 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
 boards/ · variants/       board definitions and vendored pin maps
 include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
@@ -256,6 +256,7 @@ pio run  -e generic-promicro-nrf52840     # Pro Micro nRF52840 + SX1262
 pio run  -e seeed-t1000e-nrf52840         # Seeed SenseCAP T1000-E (nRF52840 + Semtech LR1110)
 pio run  -e seeed-wiotrackerl1-nrf52840   # Seeed Wio Tracker L1 / L1 Pro (nRF52840 + Wio-SX1262)
 pio run  -e seeed-xiaowio-esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
+pio run  -e heltec-v3-esp32s3             # Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262, screen)
 pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
 pio run  -e lilygo-tlorav21-esp32         # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
 ```
@@ -265,7 +266,7 @@ Semtech **LR1110** (the radio HAL selects RadioLib's LR1110 class with
 `AGN_RADIO_LR1110`). Per-board pins, TCXO voltage, RF switch and power enable live in
 `include/board_config.h`.
 
-The **ESP32-S3 targets** (Heltec V4, XIAO ESP32-S3) have Bluetooth through NimBLE
+The **ESP32-S3 targets** (Heltec V3, Heltec V4, XIAO ESP32-S3) have Bluetooth through NimBLE
 (`include/ble_compat.h`, the same PIN pairing as the nRF52 boards), and keep their settings on the ESP32 LittleFS. The Heltec's SX1262 sits
 behind a front-end module whose control lines differ between board revisions: **check it
 on first flash** (see the note in `include/board_config.h`).
@@ -299,7 +300,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | eight, listed above; a status screen on the T-LoRa and the Wio Tracker L1 |
+| Boards | many, including displays and ESP32 Bluetooth | nine, listed above; a status screen on the T-LoRa, the Wio Tracker L1 and the Heltec V3 |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured
