@@ -17,7 +17,7 @@
 #if !defined(AGN_BOARD_RAK4631) && !defined(AGN_BOARD_XIAO) && \
     !defined(AGN_BOARD_PROMICRO) && !defined(AGN_BOARD_T1000) && \
     !defined(AGN_BOARD_HELTEC_V4) && !defined(AGN_BOARD_XIAO_S3) && \
-    !defined(AGN_BOARD_TLORA_V21)
+    !defined(AGN_BOARD_TLORA_V21) && !defined(AGN_BOARD_WIO_L1)
 #  define AGN_BOARD_RAK4631   // default (also used by the host compile-check env)
 #endif
 
@@ -129,6 +129,29 @@
 #  define LORA_SPI_MOSI  9
 #  define LORA_RXEN      38
 #  define LORA_TCXO_VOLTAGE 1.8f
+
+#elif defined(AGN_BOARD_WIO_L1)
+// Seeed Wio Tracker L1 / L1 Pro (same signal board: nRF52840 + Wio-SX1262).
+// 1.8 V TCXO on DIO3, DIO2 RF switch + an RXEN line on D5 (P1.08); no FEM.
+// Pins from Meshtastic's seeed_wio_tracker_L1 variant (also confirmed by the
+// Zephyr wio_tracker_l1 board DTS). The L1 Pro 1W is a DIFFERENT board (no
+// RXEN, a 1 W PA, LORA_PWR_EN on P0.14) — do not use this block for it.
+#  define LORA_SPI_NSS   D4    // P1.14
+#  define LORA_DIO1      D1    // P0.07
+#  define LORA_NRST      D2    // P1.07
+#  define LORA_BUSY      D3    // P1.10
+#  define LORA_SPI_SCK   D8    // P0.30
+#  define LORA_SPI_MISO  D9    // P0.03
+#  define LORA_SPI_MOSI  D10   // P0.28
+#  define LORA_RXEN      D5    // P1.08 (LORA_SW)
+#  define LORA_TCXO_VOLTAGE 1.8f
+// Status screen: 1.3" SH1106 128x64 on I2C addr 0x3D (D14 SDA / D15 SCL), lit by the
+// user button (D13, P0.08). The pinout is the one the Zephyr board DTS uses.
+#  define AGN_SCREEN_SDA D14
+#  define AGN_SCREEN_SCL D15
+#  define AGN_SCREEN_BUTTON D13
+#  define AGN_SCREEN_ADDR 0x3D
+#  define AGN_SCREEN_SH1106
 
 #elif defined(AGN_BOARD_TLORA_V21)
 // LilyGo T-LoRa V2.1-1.6 (T3 V1.6.1): classic ESP32 (PICO-D4, 4 MB) + SX1276, 0.96" screen,

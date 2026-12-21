@@ -40,10 +40,11 @@ No toolchain needed. Flashing and setup run in the browser (Chrome or Edge; Web 
 and Web Bluetooth need a Chromium browser).
 
 **1. Get boards.** Two or more of: RAK4631 · Seeed XIAO nRF52840 + Wio-SX1262 ·
-Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · XIAO ESP32-S3 + Wio-SX1262 ·
-Heltec V4 · LilyGo T-LoRa V2.1-1.6. The RAK, the XIAO nRF52 and the Pro Micro have the most
-bench time. The T1000-E and the ESP32 boards build clean but have had little hardware time, and the
-Heltec V4 has not been run with Bluetooth.
+Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · Seeed Wio Tracker L1 / L1 Pro ·
+XIAO ESP32-S3 + Wio-SX1262 · Heltec V4 · LilyGo T-LoRa V2.1-1.6. The RAK, the XIAO nRF52 and the Pro Micro have the most
+bench time. The T1000-E, the Wio Tracker L1 and the ESP32 boards build clean but have had little hardware time, and the
+Heltec V4 has not been run with Bluetooth. The Wio Tracker L1 entry covers the standard L1 and L1 Pro; the L1 Pro 1W
+is a different board (a 1 W PA, no RXEN line) and is not supported.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page
@@ -221,7 +222,7 @@ sleeping repeater, a per-host airtime budget, firmware update over more than one
 ## Layout
 
 ```
-platformio.ini            envs: wiscore_rak4631 · xiao_nrf52 · promicro · tracker_t1000_e · heltec_v4 · xiao_esp32s3 · tlora_v21 · native
+platformio.ini            envs: wiscore_rak4631 · xiao_nrf52 · promicro · tracker_t1000_e · wio_tracker_l1 · heltec_v4 · xiao_esp32s3 · tlora_v21 · native
 boards/ · variants/       board definitions and vendored pin maps
 include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
@@ -253,6 +254,7 @@ pio run  -e wiscore_rak4631      # RAK4631
 pio run  -e xiao_nrf52           # Seeed XIAO nRF52840 + Wio-SX1262
 pio run  -e promicro             # Pro Micro nRF52840 + SX1262
 pio run  -e tracker_t1000_e      # Seeed SenseCAP T1000-E (nRF52840 + Semtech LR1110)
+pio run  -e wio_tracker_l1       # Seeed Wio Tracker L1 / L1 Pro (nRF52840 + Wio-SX1262)
 pio run  -e xiao_esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
 pio run  -e heltec_v4            # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
 pio run  -e tlora_v21            # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
@@ -297,7 +299,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | seven, listed above; a status screen on the T-LoRa only |
+| Boards | many, including displays and ESP32 Bluetooth | eight, listed above; a status screen on the T-LoRa and the Wio Tracker L1 |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured
