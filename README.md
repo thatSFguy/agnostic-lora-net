@@ -2,19 +2,15 @@
 
 [![build](https://github.com/thatSFguy/agnostic-lora-net/actions/workflows/build.yml/badge.svg)](https://github.com/thatSFguy/agnostic-lora-net/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/thatSFguy/agnostic-lora-net)](https://github.com/thatSFguy/agnostic-lora-net/releases/latest)
-[![status: alpha](https://img.shields.io/badge/status-alpha-orange)](#project-status--alpha)
+[![status: alpha](https://img.shields.io/badge/status-alpha-blue)](#project-status)
 MIT licensed.
 
-> ⚠️ **Alpha, and feature-frozen by intent.** This is a single-maintainer project
-> built for **my own use**, developed in the open under the MIT license. Everything
-> below is measured on real hardware, but APIs and the wire format can still change,
-> and there is **no stability or support guarantee**.
+> **Alpha, and ready to try.** It runs on real hardware, and the numbers below
+> were measured on it. Alpha means the radio format can still change between versions, so
+> update all your nodes together.
 >
-> **Scope is intentionally closed.** The feature set covers what I need, and the design
-> goal from here is **security and the smallest possible attack surface**, not new
-> functionality. **I am not taking feature requests.** You are very welcome to **use it,
-> fork it, and build on it** — and **new-board PRs are welcome _after you've tested them
-> on the hardware yourself_** (see [Contributing](#contributing)).
+> **If you flash a board, please [say how it went](https://github.com/thatSFguy/agnostic-lora-net/issues/new/choose).**
+> Working, partly working or not at all: each report helps the next person with that board.
 
 A **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
 an RNode.** Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
@@ -39,19 +35,30 @@ well one way and badly the other is used in the good direction, not discarded.
 No toolchain needed. Flashing and setup run in the browser (Chrome or Edge; Web Serial
 and Web Bluetooth need a Chromium browser).
 
-**1. Get boards.** Two or more of: RAK4631 · Seeed XIAO nRF52840 + Wio-SX1262 ·
-Pro Micro nRF52840 + SX1262 · SenseCAP T1000-E · Seeed Wio Tracker L1 / L1 Pro ·
-SenseCAP Solar Node P1 / P1-Pro · XIAO ESP32-S3 + Wio-SX1262 · Heltec V4 · LilyGo T-LoRa V2.1-1.6. The RAK, the XIAO nRF52 and the Pro Micro have the most
-bench time. The T1000-E, the Wio Tracker L1 and the ESP32 boards build clean but have had little hardware time, and the
-Heltec V4 has not been run with Bluetooth. **The SenseCAP Solar Node has not been run on a real board yet.** The Wio Tracker L1 entry covers the standard L1 and L1 Pro; the L1 Pro 1W
-is a different board (a 1 W PA, no RXEN line) and is not supported.
+**1. Get boards.** Two or more, in any mix:
+
+| Board | How far it has been tried |
+|---|---|
+| RAK4631 | the most tested |
+| Seeed XIAO nRF52840 + Wio-SX1262 | the most tested |
+| Pro Micro nRF52840 + SX1262 | the most tested |
+| Seeed XIAO ESP32-S3 + Wio-SX1262 | tested on the bench, Bluetooth included |
+| LilyGo T-LoRa V2.1-1.6 | tested on the bench |
+| Seeed Wio Tracker L1 / L1 Pro (not the L1 Pro 1W, a different board) | run by its contributor |
+| SenseCAP T1000-E | little hardware time: **reports welcome** |
+| Heltec V4 | little hardware time, Bluetooth not tried: **reports welcome** |
+| Heltec V3 | new, pins checked against MeshCore's: **first report wanted** |
+| SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
+
+Flashed one of these? **[Tell me how it went](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml)**,
+also when it simply worked. I do not own every board, so your report is what moves it up this list.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page
 reboots the board into its bootloader), ② pick the bootloader port that appears
 and flash. ESP32 boards flash on the same page via ESP Web Tools. (UF2
 drag-and-drop is the fallback for nRF52.) Flash **every node with the same
-version**: the wire format is still alpha and changes between releases.
+version**: the radio format can still change between releases.
 
 **3. Set the node up (same page).** The *Set up* step talks to the node over USB.
 Decide what the node is:
@@ -222,7 +229,7 @@ sleeping repeater, a per-host airtime budget, firmware update over more than one
 ## Layout
 
 ```
-platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · seeed-solar-nrf52840 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
+platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · seeed-solar-nrf52840 · heltec-v3-esp32s3 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
 boards/ · variants/       board definitions and vendored pin maps
 include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
@@ -257,6 +264,7 @@ pio run  -e seeed-t1000e-nrf52840         # Seeed SenseCAP T1000-E (nRF52840 + S
 pio run  -e seeed-wiotrackerl1-nrf52840   # Seeed Wio Tracker L1 / L1 Pro (nRF52840 + Wio-SX1262)
 pio run  -e seeed-solar-nrf52840          # Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840 + Wio-SX1262)
 pio run  -e seeed-xiaowio-esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
+pio run  -e heltec-v3-esp32s3             # Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262, screen)
 pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
 pio run  -e lilygo-tlorav21-esp32         # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
 ```
@@ -266,7 +274,7 @@ Semtech **LR1110** (the radio HAL selects RadioLib's LR1110 class with
 `AGN_RADIO_LR1110`). Per-board pins, TCXO voltage, RF switch and power enable live in
 `include/board_config.h`.
 
-The **ESP32-S3 targets** (Heltec V4, XIAO ESP32-S3) have Bluetooth through NimBLE
+The **ESP32-S3 targets** (Heltec V3, Heltec V4, XIAO ESP32-S3) have Bluetooth through NimBLE
 (`include/ble_compat.h`, the same PIN pairing as the nRF52 boards), and keep their settings on the ESP32 LittleFS. The Heltec's SX1262 sits
 behind a front-end module whose control lines differ between board revisions: **check it
 on first flash** (see the note in `include/board_config.h`).
@@ -300,7 +308,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | nine, listed above; a status screen on the T-LoRa and the Wio Tracker L1 |
+| Boards | many, including displays and ESP32 Bluetooth | ten, listed above; a status screen on the T-LoRa, the Wio Tracker L1 and the Heltec V3 |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured
@@ -438,34 +446,31 @@ exposes a USB node on the LAN, and `hostlib/` adds an encrypted session layer on
 The wire contract is in [`docs/tcp-bridge.md`](docs/tcp-bridge.md), with worked examples
 in [`docs/INTEGRATING-AGNOSTIC-LORA-NET.md`](docs/INTEGRATING-AGNOSTIC-LORA-NET.md).
 
-## Project status — Alpha
+## Project status
 
-This is **alpha software**, built and maintained by one person in the open, **for that
-person's own use**. What that means in practice:
+Alpha: it works, and it is still changing. It is built in the open by one
+person, for their own mesh first.
 
-- **It runs, and the numbers are real** — the capabilities and measurements above are
-  validated on actual hardware, not aspirational. But coverage is bench-scale (a handful
-  of nodes), not field-hardened at fleet scale.
-- **The wire format isn't frozen.** The on-air frame format, console grammar, controller
-  protocol, and web/controller APIs can change between commits. There are no compatibility
-  promises across versions yet — expect to reflash the whole mesh together.
-- **The feature set _is_ closed.** This is feature-complete for what I need, and **I am not
-  taking feature requests** — feature issues will be closed. From here the work is
-  **hardening and attack-surface reduction**, not new functionality. See
-  [What's left](#whats-left) for the few security/robustness items still in flight.
-- **Board support is the one open lane.** New-board PRs are welcome — but only ones the
-  **submitter has tested on the real board** (see [Contributing](#contributing)).
-- **Free to use, no support guarantee.** Use it, fork it, run your own mesh. Bug reports
-  are welcome; there's no SLA, and best-effort is the promise.
+- **What has been tried.** The capabilities and measurements above come from real hardware, on
+  a mesh of a handful of nodes. Larger networks are untried, and I would like to hear about them.
+- **Update your nodes together.** The radio format, the console commands and the controller
+  protocol can still change between versions.
+- **Feedback is the most useful thing you can give.** Use the
+  [issue forms](https://github.com/thatSFguy/agnostic-lora-net/issues/new/choose): a board report
+  after flashing, or a bug report when something is off.
+- **Boards grow, features do not.** Popular boards are being added; ask for yours with the board
+  request form. The feature set is complete for what I need, and the work from here is hardening
+  ([What's left](#whats-left)), so feature requests are not taken. Forks are welcome.
+- **Support is best effort.** I read every issue and fix what I can.
 
 ## Contributing
 
-This project is **closed to feature requests and feature PRs** — it's feature-complete for
-my use, and the design priority now is security and a minimal attack surface. The one place
-contributions are genuinely welcome is **new board support**, plus bug fixes, security
-reports, and docs/test improvements that don't grow the feature set.
+The easiest contribution is a **[board report](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml)**:
+flash a board and say how it went. Bug fixes, new boards, security reports, and docs or test
+improvements are welcome too. Feature requests and feature PRs are not taken
+([CONTRIBUTING.md](CONTRIBUTING.md) says why).
 
-**New-board PRs — the rule is: you must have tested it on the real board.**
+**New-board PRs: please test on the real board first.**
 
 - **What a board PR adds:** a variant under `variants/` + a `board_config.h` block + a
   `platformio.ini` env. The radio HAL is the only chip-specific seam — keep the change

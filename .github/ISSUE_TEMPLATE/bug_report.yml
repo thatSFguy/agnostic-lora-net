@@ -1,0 +1,59 @@
+name: Bug report
+description: Something does not work as the documentation says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Just flashed a board and want to say how it went? Use the **Board report** form instead.
+        Security problem? Please report it [privately](https://github.com/thatSFguy/agnostic-lora-net/security/policy).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen?
+      placeholder: |
+        1.
+        2.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where is the problem?
+      multiple: true
+      options:
+        - Firmware on the node
+        - Web page (flashing, setup, remote management)
+        - Controller (agnctl)
+        - Desktop app
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: boards
+    attributes:
+      label: Board(s)
+      placeholder: RAK4631 and Heltec V4
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: The setup page shows it after connecting, and so does the `info` command.
+      placeholder: 0.18.0-102-g33fb32b
+  - type: input
+    id: host
+    attributes:
+      label: Phone or computer, and the app used
+      placeholder: Android 15 with Sideband; Windows 11 with Chrome
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Console output (`info`, or `trace on` while it happens), or the program's messages. Remove Bluetooth PINs and controller keys first.
+      render: text

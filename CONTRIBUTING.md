@@ -1,21 +1,25 @@
 # Contributing
 
-This is a single-maintainer project built for **my own use**, shared under the MIT license
-so others can use, fork, and build on it. Please read the posture before opening anything:
+This is a one-person project, built for my own mesh first and shared under the MIT license so
+others can use, fork and build on it.
 
-> **The scope is closed.** The feature set covers what I need, and the design goal from here
-> is **security and the smallest possible attack surface** — not new functionality.
-> **I am not taking feature requests, and I won't merge feature PRs.** Feature issues will
-> be closed with a pointer to this file. None of this is unfriendly — you're very welcome to
-> fork and take it wherever you like.
+## What helps most
 
-## What contributions *are* welcome
+1. **Board reports.** Flashed a board? Say how it went with the
+   [board report form](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml),
+   also when everything worked. I do not own every supported board, so these reports are how a
+   board goes from "should work" to "works".
+2. **Bug reports and bug fixes**, for behaviour that doesn't match the docs.
+3. **New board support.** Ask for a popular board with the
+   [board request form](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_request.yml),
+   or send a PR; see the rules below.
+4. **Security reports**: see [SECURITY.md](SECURITY.md). Please don't open a public issue for a
+   vulnerability.
+5. **Docs and host-test improvements.**
 
-1. **New board support** — the one open lane. See the rule below.
-2. **Bug fixes** — for behaviour that doesn't match the docs.
-3. **Security reports** — see [SECURITY.md](SECURITY.md). Please don't open a public issue
-   for a vulnerability.
-4. **Docs and host-test improvements** — as long as they don't grow the feature surface.
+**Features are the exception.** The feature set covers what I need, and the goal from here is
+security and a small attack surface, so feature requests and feature PRs are closed with a
+pointer to this file. You're very welcome to fork and take it wherever you like.
 
 ## New boards must be at least as good as a Pro Micro
 
@@ -30,8 +34,9 @@ hardware is equal or better on each of these:
 | LoRa radio | SX1262 class, hardware channel activity detection, TCXO |
 | Host links | native USB and Bluetooth LE |
 
-So no nRF52832, classic ESP32 with an SX1276, or similar. There is one exception, made by the
-maintainer: the LilyGo T-LoRa V2.1-1.6 (`lilygo-tlorav21-esp32`). It is not a precedent.
+So no nRF52832, classic ESP32 with an SX1276, or similar. There are two exceptions, made by the
+maintainer: the LilyGo T-LoRa V2.1-1.6 (`lilygo-tlorav21-esp32`) and the Heltec V3
+(`heltec-v3-esp32s3`), whose USB goes through a serial chip. They are not precedents.
 
 ## New-board PRs: you must have tested it on the real board
 
@@ -40,6 +45,9 @@ that don't show up at compile time. So the rule is simple:
 
 - **A board PR must come from someone who has the board in hand and has run it.**
   Untested board PRs will not be merged.
+- **Boards the maintainer adds** may ship before anyone has run them. Their pins are checked
+  against MeshCore's definition, and the README marks them "first report wanted" until a
+  board report comes in.
 - **Say what you tested and what you didn't.** At minimum confirm: it boots, it joins the
   mesh, and it sends/receives over LoRa. Call out anything you couldn't verify (TX power,
   FEM/RF-switch, sleep) so the gaps are on the record. The

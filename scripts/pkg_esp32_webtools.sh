@@ -3,14 +3,14 @@
 # manifest, so the in-browser flasher (web/index.html) can flash them over Web Serial.
 # Parts go at the standard Arduino-ESP32 flash offsets:
 #   bootloader 0x0 (0) on the S3 and 0x1000 (4096) on the classic ESP32, partition table 0x8000 (32768), boot_app0 0xe000 (57344), app 0x10000 (65536).
-# Run AFTER `pio run -e seeed-xiaowio-esp32s3 -e heltec-v4-esp32s3 -e lilygo-tlorav21-esp32`.
+# Run AFTER `pio run -e seeed-xiaowio-esp32s3 -e heltec-v3-esp32s3 -e heltec-v4-esp32s3 -e lilygo-tlorav21-esp32`.
 # Usage: bash scripts/pkg_esp32_webtools.sh [outdir]   (default outdir = current dir)
 set -e
 OUT=${1:-.}
 mkdir -p "$OUT"
 BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -1)
 echo "boot_app0: $BOOT_APP0"
-for b in seeed-xiaowio-esp32s3:ESP32-S3:0 heltec-v4-esp32s3:ESP32-S3:0 lilygo-tlorav21-esp32:ESP32:4096; do
+for b in seeed-xiaowio-esp32s3:ESP32-S3:0 heltec-v3-esp32s3:ESP32-S3:0 heltec-v4-esp32s3:ESP32-S3:0 lilygo-tlorav21-esp32:ESP32:4096; do
   IFS=: read -r env chip boot <<< "$b"; name=agn-$env
   cp ".pio/build/$env/bootloader.bin" "$OUT/$name-bootloader.bin"
   cp ".pio/build/$env/partitions.bin" "$OUT/$name-partitions.bin"

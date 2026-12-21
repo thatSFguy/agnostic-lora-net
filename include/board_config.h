@@ -18,7 +18,7 @@
     !defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840) && !defined(AGN_BOARD_SEEED_T1000E_NRF52840) && \
     !defined(AGN_BOARD_HELTEC_V4_ESP32S3) && !defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3) && \
     !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840) && \
-    !defined(AGN_BOARD_SEEED_SOLAR_NRF52840)
+    !defined(AGN_BOARD_SEEED_SOLAR_NRF52840) && !defined(AGN_BOARD_HELTEC_V3_ESP32S3)
 #  if defined(ARDUINO) && !defined(AGN_COMPILE_CHECK)
 #    error "No known AGN_BOARD_* for this env: check the -DAGN_BOARD_ flag in platformio.ini"
 #  endif
@@ -117,6 +117,27 @@
 #  ifndef LORA_FEM_TX_EN
 #    define LORA_FEM_TX_EN     46
 #  endif
+
+#elif defined(AGN_BOARD_HELTEC_V3_ESP32S3)
+// Heltec WiFi LoRa 32 V3. ESP32-S3 + SX1262, 1.8 V TCXO on DIO3, antenna switch on DIO2, no
+// front-end module. USB through a CP2102 serial chip on UART0. Pins from Meshtastic's and
+// MeshCore's heltec_v3 variants.
+#  define LORA_SPI_NSS   8
+#  define LORA_DIO1      14
+#  define LORA_NRST      12
+#  define LORA_BUSY      13
+#  define LORA_SPI_SCK   9
+#  define LORA_SPI_MOSI  10
+#  define LORA_SPI_MISO  11
+#  define LORA_TCXO_VOLTAGE 1.8f
+#  define LORA_VEXT_EN         36       // supply of the screen
+#  define LORA_VEXT_ON_LEVEL   LOW
+#  define AGN_USB_UART                  // no native USB: a closed port cannot be noticed
+#  define AGN_SCREEN_SDA 17
+#  define AGN_SCREEN_SCL 18
+#  define AGN_SCREEN_RST 21
+#  define AGN_SCREEN_BUTTON 0           // PRG, also the start-up pin: do not hold it while powering on
+#  define AGN_SCREEN_BUTTON_LOW         // pull-up on the board
 
 #elif defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3)
 // Seeed XIAO ESP32-S3 + the Wio-SX1262 expansion kit (Meshtastic: "Seeed Xiao ESP32-S3", variant

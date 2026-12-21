@@ -1,0 +1,44 @@
+name: Board request
+description: Ask for a board that is not supported yet.
+title: "board: "
+labels: ["board"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Popular boards that MeshCore already supports come first. The hardware must be at least as good as a
+        Pro Micro nRF52840 with an SX1262 ([details](https://github.com/thatSFguy/agnostic-lora-net/blob/main/CONTRIBUTING.md#new-boards-must-be-at-least-as-good-as-a-pro-micro)).
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      description: Name, and a link to the product page.
+    validations:
+      required: true
+  - type: input
+    id: chips
+    attributes:
+      label: Processor and LoRa chip
+      placeholder: nRF52840 + SX1262
+  - type: dropdown
+    id: meshcore
+    attributes:
+      label: Does MeshCore support it?
+      options: ["Yes", "No", "I don't know"]
+    validations:
+      required: true
+  - type: dropdown
+    id: test
+    attributes:
+      label: Can you test it?
+      options:
+        - I have one and will flash a test build
+        - I have one and can send a tested pull request
+        - I do not have one
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Pin maps, revisions, or what you want to use it for.

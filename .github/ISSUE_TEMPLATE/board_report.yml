@@ -1,0 +1,76 @@
+name: "Board report: I flashed it"
+description: Say how a board did, good or bad. This is the most useful feedback there is.
+title: "board report: "
+labels: ["board"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying it. "It all works" is just as useful as a problem.
+        Only the first two questions are required.
+  - type: dropdown
+    id: board
+    attributes:
+      label: Board
+      options:
+        - RAK4631
+        - Seeed XIAO nRF52840 + Wio-SX1262
+        - Pro Micro nRF52840 + SX1262
+        - Seeed Wio Tracker L1 / L1 Pro
+        - SenseCAP Solar Node P1 / P1-Pro
+        - SenseCAP T1000-E
+        - Seeed XIAO ESP32-S3 + Wio-SX1262
+        - Heltec V3
+        - Heltec V4
+        - LilyGo T-LoRa V2.1-1.6
+        - Another one (name it below)
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go?
+      options:
+        - Everything I tried works
+        - Some things work
+        - It does not start, or the radio does not work
+        - I could not flash it
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: The setup page shows it after connecting, and so does the `info` command.
+      placeholder: 0.18.0-102-g33fb32b
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      description: Tick what you tried and saw working.
+      options:
+        - label: It starts, and the setup page connects over USB
+        - label: It hears another node, and that node hears it
+        - label: Bluetooth pairs with a phone or computer
+        - label: Messages go through (Sideband, the web client or another Reticulum app)
+        - label: The battery voltage is right, or right after `batt cal`
+        - label: The screen shows its status (boards with a screen)
+        - label: A firmware update over LoRa installed (nRF52 boards)
+  - type: textarea
+    id: problems
+    attributes:
+      label: What does not work, or was confusing?
+      description: What you did, what you expected and what happened. Things you did not try are worth a word too.
+  - type: input
+    id: revision
+    attributes:
+      label: Board revision, and anything added to it
+      placeholder: "V3.2, stock antenna, 3000 mAh battery"
+  - type: textarea
+    id: info
+    attributes:
+      label: Output of `info`
+      description: |
+        Type `info` in the setup page's console and paste the result. It shows node ids and signal levels, but no PIN or key.
+        Please do not paste your Bluetooth PIN or a controller key anywhere in this form.
+      render: text

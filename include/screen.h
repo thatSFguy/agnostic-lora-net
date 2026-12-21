@@ -45,6 +45,16 @@ inline bool screen_button() {
 class Screen {
 public:
     void begin() {
+#if defined(LORA_VEXT_EN)                 // this rail feeds the screen; the radio starts later
+        pinMode(LORA_VEXT_EN, OUTPUT);
+        digitalWrite(LORA_VEXT_EN, LORA_VEXT_ON_LEVEL);
+        delay(20);
+#endif
+#if defined(AGN_SCREEN_RST)
+        pinMode(AGN_SCREEN_RST, OUTPUT);
+        digitalWrite(AGN_SCREEN_RST, LOW);  delay(10);
+        digitalWrite(AGN_SCREEN_RST, HIGH); delay(10);
+#endif
 #if defined(ESP32)
         Wire.begin(AGN_SCREEN_SDA, AGN_SCREEN_SCL);
 #else
