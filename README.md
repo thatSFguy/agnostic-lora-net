@@ -222,7 +222,7 @@ sleeping repeater, a per-host airtime budget, firmware update over more than one
 ## Layout
 
 ```
-platformio.ini            envs: wiscore_rak4631 · xiao_nrf52 · promicro · tracker_t1000_e · wio_tracker_l1 · heltec_v4 · xiao_esp32s3 · tlora_v21 · native
+platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
 boards/ · variants/       board definitions and vendored pin maps
 include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
@@ -250,14 +250,14 @@ PlatformIO (`nordicnrf52` + Adafruit nRF52 core + RadioLib 7.x; host `g++` for t
 ```bash
 pio test -e native               # 202 host unit tests for lib/mesh (no hardware)
 node test_web/run.mjs            # the web page in a real browser, against a simulated mesh (Node 22+, Chrome)
-pio run  -e wiscore_rak4631      # RAK4631
-pio run  -e xiao_nrf52           # Seeed XIAO nRF52840 + Wio-SX1262
-pio run  -e promicro             # Pro Micro nRF52840 + SX1262
-pio run  -e tracker_t1000_e      # Seeed SenseCAP T1000-E (nRF52840 + Semtech LR1110)
-pio run  -e wio_tracker_l1       # Seeed Wio Tracker L1 / L1 Pro (nRF52840 + Wio-SX1262)
-pio run  -e xiao_esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
-pio run  -e heltec_v4            # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
-pio run  -e tlora_v21            # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
+pio run  -e rak-4631-nrf52840             # RAK4631
+pio run  -e seeed-xiaowio-nrf52840        # Seeed XIAO nRF52840 + Wio-SX1262
+pio run  -e generic-promicro-nrf52840     # Pro Micro nRF52840 + SX1262
+pio run  -e seeed-t1000e-nrf52840         # Seeed SenseCAP T1000-E (nRF52840 + Semtech LR1110)
+pio run  -e seeed-wiotrackerl1-nrf52840   # Seeed Wio Tracker L1 / L1 Pro (nRF52840 + Wio-SX1262)
+pio run  -e seeed-xiaowio-esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
+pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
+pio run  -e lilygo-tlorav21-esp32         # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
 ```
 
 Most boards carry an SX1262, so one firmware covers them. The **T1000-E** carries a

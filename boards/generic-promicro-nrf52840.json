@@ -14,7 +14,7 @@
     ],
     "usb_product": "ProMicro nRF52840",
     "mcu": "nrf52840",
-    "variant": "promicro",
+    "variant": "generic-promicro-nrf52840",
     "variants_dir": "variants",
     "bsp": { "name": "adafruit" },
     "softdevice": {

@@ -6,15 +6,17 @@
 const $ = id => document.getElementById(id);
 // Firmware is served same-origin from ./fw/ (the Pages deploy + refresh_web_fw.sh stage it
 // there; the agnctl dashboard serves /fw/ itself).
-const BOARD_FILE = { rak:'agn-rak', xiao:'agn-xiao', promicro:'agn-promicro', wio:'agn-wio' };
-// ESP32-S3 boards don't use the nRF52 serial-DFU path — they flash via ESP Web Tools
-// (Web Serial). Map board -> the ESP Web Tools manifest basename under ./fw/.
-const ESP32_MANIFEST = { 'xiao-s3':'agn-xiao-s3', 'heltec-v4':'agn-heltec-v4', 'tlora-v21':'agn-tlora-v21' };
+// A board's files are called agn-<board>, <board> being its value in the list (the PlatformIO env).
+const boardFile = board => 'agn-'+board;
+// ESP32 boards don't use the nRF52 serial-DFU path: they flash via ESP Web Tools (Web Serial),
+// from the manifest under ./fw/.
+const isEsp32 = board => /-esp32(s3)?$/.test(board);
 const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e', NUS_RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e', NUS_TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
 function log(m) { const el=$('log'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
-// Save a UF2 under a name that says which release it is: agn-rak-v0.18.0-74-gabc1234.uf2. The
-// file on the server keeps its fixed name. From another site neither the version nor the name
+// Save a UF2 under a name that says which release it is:
+// agn-rak-4631-nrf52840-v0.18.0-74-gabc1234.uf2. The file on the server keeps its fixed name.
+// From another site neither the version nor the name
 // can be had; the browser then saves it as it is called there.
 async function saveUf2(base, file) {
   let v = '';
@@ -62,11 +64,11 @@ async function doFlash() {
   $('flashBoard').textContent = $('board').selectedOptions[0].text;
 
   // ESP32-S3 boards: hand off to ESP Web Tools (point its install button at the manifest).
-  if (board in ESP32_MANIFEST) {
+  if (isEsp32(board)) {
     setStep(2);
     $('nrfFlash').classList.add('hide');
     $('espFlash').classList.remove('hide');
-    $('espBtn').setAttribute('manifest', fwBaseUrl() + ESP32_MANIFEST[board] + '.manifest.json');
+    $('espBtn').setAttribute('manifest', fwBaseUrl() + boardFile(board) + '.manifest.json');
     return;
   }
 
@@ -75,13 +77,13 @@ async function doFlash() {
   $('nrfFlash').classList.remove('hide');
   setStep(2); $('uf2Fallback').classList.add('hide'); $('bootPick').classList.add('hide');
   $('prog').style.width='0';
-  $('dlUf2').onclick = () => saveUf2(fwBaseUrl(), BOARD_FILE[board]);
+  $('dlUf2').onclick = () => saveUf2(fwBaseUrl(), boardFile(board));
 
   if (!('serial' in navigator)) { flashFail('Web Serial not supported — use Chrome/Edge, or the UF2 fallback.'); return; }
   let dfu;
   try {
     $('flashState').textContent='fetching firmware…';
-    const r = await fetch(fwBaseUrl()+BOARD_FILE[board]+'.dfu.json');
+    const r = await fetch(fwBaseUrl()+boardFile(board)+'.dfu.json');
     if (!r.ok) throw new Error('HTTP '+r.status);
     dfu = await r.json();
     log('firmware: '+dfu.app_size+' B');

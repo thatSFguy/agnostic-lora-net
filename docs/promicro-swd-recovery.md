@@ -137,10 +137,10 @@ Once the `NICENANO` drive returns:
 
 ```bash
 # from Windows Explorer, drag onto the NICENANO drive:
-web/fw/agn-promicro.uf2
+web/fw/agn-generic-promicro-nrf52840.uf2
 ```
 
-Or serial DFU: `pio run -e promicro -t upload`.
+Or serial DFU: `pio run -e generic-promicro-nrf52840 -t upload`.
 
 Then confirm on the console: node ID, `nbrs=`, and per `docs/hardware-bringup.md` treat
 the RXEN / POWER_EN RF-switch wiring as the prime suspect if it comes up but hears

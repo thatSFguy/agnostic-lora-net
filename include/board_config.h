@@ -14,18 +14,18 @@
 // MeshCore's and Meshtastic's board definitions.
 #pragma once
 
-#if !defined(AGN_BOARD_RAK4631) && !defined(AGN_BOARD_XIAO) && \
-    !defined(AGN_BOARD_PROMICRO) && !defined(AGN_BOARD_T1000) && \
-    !defined(AGN_BOARD_HELTEC_V4) && !defined(AGN_BOARD_XIAO_S3) && \
-    !defined(AGN_BOARD_TLORA_V21) && !defined(AGN_BOARD_WIO_L1)
-#  define AGN_BOARD_RAK4631   // default (also used by the host compile-check env)
+#if !defined(AGN_BOARD_RAK_4631_NRF52840) && !defined(AGN_BOARD_SEEED_XIAOWIO_NRF52840) && \
+    !defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840) && !defined(AGN_BOARD_SEEED_T1000E_NRF52840) && \
+    !defined(AGN_BOARD_HELTEC_V4_ESP32S3) && !defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3) && \
+    !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840)
+#  define AGN_BOARD_RAK_4631_NRF52840   // default (also used by the host compile-check env)
 #endif
 
 // ---------------------------------------------------------------------------
 // Per-board radio wiring + the analog quirks (radio chip, TCXO voltage, RXEN,
 // power-enable, front-end module).
 // ---------------------------------------------------------------------------
-#if defined(AGN_BOARD_RAK4631)
+#if defined(AGN_BOARD_RAK_4631_NRF52840)
 // RAK WisBlock RAK4631. MeshCore defines no TCXO voltage here -> RadioLib default
 // 1.6 V (with a 0.0 V crystal fallback in the HAL). DIO2 RF switch, no RXEN.
 #  define LORA_SPI_NSS   42   // P1.10
@@ -37,7 +37,7 @@
 #  define LORA_SPI_MISO  45   // P1.13
 #  define LORA_TCXO_VOLTAGE 1.6f
 
-#elif defined(AGN_BOARD_XIAO)
+#elif defined(AGN_BOARD_SEEED_XIAOWIO_NRF52840)
 // Seeed XIAO nRF52840 + Wio-SX1262. SX1262 on the XIAO's default SPI bus, 1.8 V
 // TCXO, DIO2 RF switch + an RXEN LNA line. (MeshCore: xiao_nrf52.)
 #  define LORA_SPI_NSS   D4
@@ -50,7 +50,7 @@
 #  define LORA_RXEN      D5
 #  define LORA_TCXO_VOLTAGE 1.8f
 
-#elif defined(AGN_BOARD_PROMICRO)
+#elif defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840)
 // Pro Micro nRF52840 ("faketec") + SX1262. 1.8 V TCXO, DIO2 RF switch, RXEN, and a
 // radio power-enable pin. (MeshCore: promicro.)
 #  define LORA_SPI_NSS   13
@@ -64,7 +64,7 @@
 #  define LORA_POWER_EN  21   // must be driven HIGH to power the radio module
 #  define LORA_TCXO_VOLTAGE 1.8f
 
-#elif defined(AGN_BOARD_T1000)
+#elif defined(AGN_BOARD_SEEED_T1000E_NRF52840)
 // Seeed SenseCAP T1000-E. nRF52840 + Semtech LR1110 (NOT an SX1262). 1.6 V TCXO on
 // the LR1110's DIO3; the RX/TX path is switched inside the radio (no external RXEN).
 // Pins are raw nRF GPIOs from Meshtastic's tracker-t1000-e variant.
@@ -78,7 +78,7 @@
 #  define LORA_SPI_MISO  40   // P1.08
 #  define LORA_TCXO_VOLTAGE 1.6f
 
-#elif defined(AGN_BOARD_HELTEC_V4)
+#elif defined(AGN_BOARD_HELTEC_V4_ESP32S3)
 // Heltec WiFi LoRa 32 V4. ESP32-S3 + SX1262 behind a GC1109/KCT8103L front-end
 // module (FEM). 1.8 V TCXO on DIO3, antenna switch on the SX1262's DIO2. VEXT
 // (active-low) powers the OLED rail + LoRa antenna boost; the FEM is powered and
@@ -114,7 +114,7 @@
 #    define LORA_FEM_TX_EN     46
 #  endif
 
-#elif defined(AGN_BOARD_XIAO_S3)
+#elif defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3)
 // Seeed XIAO ESP32-S3 + the Wio-SX1262 expansion kit (Meshtastic: "Seeed Xiao ESP32-S3", variant
 // seeed_xiao_s3). NOTE: unlike the nRF XIAO, the ESP32-S3 kit does NOT route the radio to the
 // D1-D5 header pads — it uses the board's lower GPIO bank (38-42). Pins below are taken verbatim
@@ -130,7 +130,7 @@
 #  define LORA_RXEN      38
 #  define LORA_TCXO_VOLTAGE 1.8f
 
-#elif defined(AGN_BOARD_WIO_L1)
+#elif defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840)
 // Seeed Wio Tracker L1 / L1 Pro (same signal board: nRF52840 + Wio-SX1262).
 // 1.8 V TCXO on DIO3, DIO2 RF switch + an RXEN line on D5 (P1.08); no FEM.
 // Pins from Meshtastic's seeed_wio_tracker_L1 variant (also confirmed by the
@@ -153,7 +153,7 @@
 #  define AGN_SCREEN_ADDR 0x3D
 #  define AGN_SCREEN_SH1106
 
-#elif defined(AGN_BOARD_TLORA_V21)
+#elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
 // LilyGo T-LoRa V2.1-1.6 (T3 V1.6.1): classic ESP32 (PICO-D4, 4 MB) + SX1276, 0.96" screen,
 // USB through a CH9102 serial chip. An exception to the board baseline in CONTRIBUTING.md.
 // The SX1276 has no BUSY line and signals on DIO0 (receive, transmit and scan done), which is

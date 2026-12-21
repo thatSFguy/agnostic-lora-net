@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const types = { '.html': 'text/html', '.js': 'text/javascript' };
 const server = http.createServer((q, s) => {
   const p = decodeURIComponent(q.url.split('?')[0]);
-  if (p === '/fw/agn-promicro.app.bin') return s.end(IMAGE);
+  if (p === '/fw/agn-generic-promicro-nrf52840.app.bin') return s.end(IMAGE);
   const f = path.join(ROOT, 'web', p === '/' ? 'index.html' : path.normalize(p));
   fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }); s.end(e ? '' : d); });
 });
@@ -111,14 +111,14 @@ const tests = {
     await fresh();
     const saved = v => ev(`(async () => { const f = window.fetch, c = HTMLAnchorElement.prototype.click; let n;
       window.fetch = async () => new Response(${JSON.stringify(v)}, {status: ${v ? 200 : 404}}); HTMLAnchorElement.prototype.click = function(){ n = [this.download, this.getAttribute('href')]; };
-      try { await saveUf2('./fw/', 'agn-rak'); } finally { window.fetch = f; HTMLAnchorElement.prototype.click = c; } return n; })()`);
-    assert.deepEqual(await saved('0.18.0-73-g916cf56\n'), ['agn-rak-v0.18.0-73-g916cf56.uf2', './fw/agn-rak.uf2']);
-    assert.deepEqual(await saved(''), ['agn-rak.uf2', './fw/agn-rak.uf2']);
+      try { await saveUf2('./fw/', 'agn-rak-4631-nrf52840'); } finally { window.fetch = f; HTMLAnchorElement.prototype.click = c; } return n; })()`);
+    assert.deepEqual(await saved('0.18.0-73-g916cf56\n'), ['agn-rak-4631-nrf52840-v0.18.0-73-g916cf56.uf2', './fw/agn-rak-4631-nrf52840.uf2']);
+    assert.deepEqual(await saved(''), ['agn-rak-4631-nrf52840.uf2', './fw/agn-rak-4631-nrf52840.uf2']);
   },
   async 'an ESP32-S3 board with firmware without Bluetooth can be set up in both roles'() {
     await fresh(); mesh.hasBle = false; mesh.kiss = mesh.kissSaved = false; await click('mode-flash');
-    await ev(`board.value = 'xiao-s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-xiao-s3\.manifest\.json$/);
-    await ev(`board.value = 'tlora-v21'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-tlora-v21\.manifest\.json$/);
+    await ev(`board.value = 'seeed-xiaowio-esp32s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-seeed-xiaowio-esp32s3\.manifest\.json$/);
+    await ev(`board.value = 'lilygo-tlorav21-esp32'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-lilygo-tlorav21-esp32\.manifest\.json$/);
     await ev('setStep(3)'); await click('provConnectUsb'); await until(`advstate.textContent.includes('No Bluetooth')`, 8000);
     assert.deepEqual(await ev(`['enable', 'disable', 'newpin', 'setbtn'].map(i => document.getElementById(i).disabled)`), [true, true, true, true]);
     await click('role_companion'); await until(`provMsg.className === 'ok' && provMsg.textContent.includes('Set up as a companion') && provMsg.textContent.includes('over USB')`, 9000);

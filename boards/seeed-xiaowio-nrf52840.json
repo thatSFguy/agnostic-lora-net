@@ -13,7 +13,7 @@
     ],
     "usb_product": "XIAO nRF52840",
     "mcu": "nrf52840",
-    "variant": "xiao_nrf52",
+    "variant": "seeed-xiaowio-nrf52840",
     "variants_dir": "variants",
     "bsp": { "name": "adafruit" },
     "softdevice": {

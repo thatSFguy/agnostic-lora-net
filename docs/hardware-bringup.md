@@ -33,12 +33,12 @@ The UF2 drag-drop path below avoids USB-serial entirely if you prefer.
 
 ```bash
 PIO=~/.platformio/penv/bin/pio
-$PIO run -e wiscore_rak4631          # -> .pio/build/wiscore_rak4631/firmware.{hex,zip}
+$PIO run -e rak-4631-nrf52840          # -> .pio/build/rak-4631-nrf52840/firmware.{hex,zip}
 ```
 
 Node IDs auto-derive from each chip's FICR, so **two RAKs already get distinct IDs** —
 no per-board config needed. (To pin one explicitly:
-`PLATFORMIO_BUILD_FLAGS="-DAGN_NODE_ID=0x0000000A" $PIO run -e wiscore_rak4631`.)
+`PLATFORMIO_BUILD_FLAGS="-DAGN_NODE_ID=0x0000000A" $PIO run -e rak-4631-nrf52840`.)
 
 ## 2. Flash (pick one)
 
@@ -46,7 +46,7 @@ no per-board config needed. (To pin one explicitly:
 PlatformIO's 1200-bps touch do it, then:
 
 ```bash
-$PIO run -e wiscore_rak4631 -t upload --upload-port /dev/ttyACM0
+$PIO run -e rak-4631-nrf52840 -t upload --upload-port /dev/ttyACM0
 ```
 
 **B. UF2 drag-drop (from Windows, no serial needed).** Convert the build to UF2 once,
@@ -55,9 +55,9 @@ double-tap RST so the RAK mounts as a USB drive, and copy:
 ```bash
 # nRF52840 UF2 family id = 0xADA52840
 UF2=~/.platformio/packages/framework-arduinoadafruitnrf52/tools/uf2conv/uf2conv.py
-python3 "$UF2" .pio/build/wiscore_rak4631/firmware.hex -c -f 0xADA52840 \
-        -o /mnt/c/Users/<you>/Downloads/agn-rak.uf2
-# then in Windows Explorer, drag agn-rak.uf2 onto the RAK's bootloader drive
+python3 "$UF2" .pio/build/rak-4631-nrf52840/firmware.hex -c -f 0xADA52840 \
+        -o /mnt/c/Users/<you>/Downloads/agn-rak-4631-nrf52840.uf2
+# then in Windows Explorer, drag agn-rak-4631-nrf52840.uf2 onto the RAK's bootloader drive
 ```
 
 Flash **both** RAK4631s the same way.
@@ -68,7 +68,7 @@ Open a serial monitor on each board (separate terminals; the second board may be
 `/dev/ttyACM1`):
 
 ```bash
-$PIO device monitor -e wiscore_rak4631 -p /dev/ttyACM0
+$PIO device monitor -e rak-4631-nrf52840 -p /dev/ttyACM0
 ```
 
 ## 4. What success looks like
@@ -102,13 +102,13 @@ radio up, listening...
 
 ## 6. Step 2 — add a 3rd node for multi-hop + ARQ
 
-Once the pair works, flash the XIAO nRF52 (`xiao_nrf52` env) or Pro Micro
-(`promicro` env) as node C and build one node with a data destination so it
+Once the pair works, flash the XIAO nRF52 (`seeed-xiaowio-nrf52840` env) or Pro Micro
+(`generic-promicro-nrf52840` env) as node C and build one node with a data destination so it
 originates traffic:
 
 ```bash
 # Make node A send to node C's ID every 30 s
-PLATFORMIO_BUILD_FLAGS="-DAGN_DATA_DEST=0x<C-node-id>" $PIO run -e wiscore_rak4631 -t upload
+PLATFORMIO_BUILD_FLAGS="-DAGN_DATA_DEST=0x<C-node-id>" $PIO run -e rak-4631-nrf52840 -t upload
 ```
 
 To force a *real* multi-hop (A→B→C) rather than A talking to C directly, separate A

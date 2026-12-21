@@ -46,12 +46,12 @@ jobs:
       - name: Build firmware (RAK4631 + XIAO nRF52840 + Pro Micro + T1000-E + Wio Tracker L1)
         run: |
           set -o pipefail
-          pio run -e wiscore_rak4631 -e xiao_nrf52 -e promicro -e tracker_t1000_e -e wio_tracker_l1 2>&1 | tee build_nrf52.log
+          pio run -e rak-4631-nrf52840 -e seeed-xiaowio-nrf52840 -e generic-promicro-nrf52840 -e seeed-t1000e-nrf52840 -e seeed-wiotrackerl1-nrf52840 2>&1 | tee build_nrf52.log
 
       - name: Build ESP32 firmware (XIAO ESP32-S3 + Heltec V4 + T-LoRa V2.1)
         run: |
           set -o pipefail
-          pio run -e xiao_esp32s3 -e heltec_v4 -e tlora_v21 2>&1 | tee build_esp32.log
+          pio run -e seeed-xiaowio-esp32s3 -e heltec-v4-esp32s3 -e lilygo-tlorav21-esp32 2>&1 | tee build_esp32.log
 
       # Size budget gate (docs/size-budget.md): emits a per-board flash/RAM
       # table into the job summary and fails the build if any board exceeds
@@ -59,30 +59,22 @@ jobs:
       - name: Firmware size report + budget check
         run: python scripts/size_report.py build_nrf52.log build_esp32.log
 
-      - name: Package UF2s
+      # Files are named agn-<board>, where <board> is the PlatformIO env (see CONTRIBUTING.md).
+      - name: Package UF2s and DFU JSON (for the in-browser web flasher)
         run: |
           UF2CONV=$(find ~/.platformio/packages -name uf2conv.py | head -1)
-          python "$UF2CONV" .pio/build/wiscore_rak4631/firmware.hex -c -f 0xADA52840 -o agn-rak.uf2
-          python "$UF2CONV" .pio/build/xiao_nrf52/firmware.hex     -c -f 0xADA52840 -o agn-xiao.uf2
-          python "$UF2CONV" .pio/build/promicro/firmware.hex       -c -f 0xADA52840 -o agn-promicro.uf2
-          python "$UF2CONV" .pio/build/wio_tracker_l1/firmware.hex  -c -f 0xADA52840 -o agn-wio.uf2
-          ls -la agn-rak.uf2 agn-xiao.uf2 agn-promicro.uf2 agn-wio.uf2
-
-      - name: Package DFU JSON (for the in-browser web flasher)
-        run: |
-          python scripts/mk_dfu_json.py .pio/build/wiscore_rak4631/firmware.zip agn-rak.dfu.json
-          python scripts/mk_dfu_json.py .pio/build/xiao_nrf52/firmware.zip      agn-xiao.dfu.json
-          python scripts/mk_dfu_json.py .pio/build/promicro/firmware.zip        agn-promicro.dfu.json
-          python scripts/mk_dfu_json.py .pio/build/wio_tracker_l1/firmware.zip  agn-wio.dfu.json
+          for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840; do
+            python "$UF2CONV" ".pio/build/$b/firmware.hex" -c -f 0xADA52840 -o "agn-$b.uf2"
+            python scripts/mk_dfu_json.py ".pio/build/$b/firmware.zip" "agn-$b.dfu.json"
+          done
+          ls -la agn-*
 
       # The application image alone (no loader), which is what a node receives over LoRa.
       - name: Package application images (firmware update over LoRa)
         run: |
-          cp .pio/build/wiscore_rak4631/app.bin agn-rak.app.bin
-          cp .pio/build/xiao_nrf52/app.bin      agn-xiao.app.bin
-          cp .pio/build/promicro/app.bin        agn-promicro.app.bin
-          cp .pio/build/tracker_t1000_e/app.bin agn-t1000.app.bin
-          cp .pio/build/wio_tracker_l1/app.bin  agn-wio.app.bin
+          for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-t1000e-nrf52840; do
+            cp ".pio/build/$b/app.bin" "agn-$b.app.bin"
+          done
 
       - name: Package ESP32 (parts + ESP Web Tools manifest)
         run: bash scripts/pkg_esp32_webtools.sh
@@ -98,74 +90,20 @@ jobs:
           name: firmware-uf2
           path: |
             version.txt
-            agn-rak.uf2
-            agn-xiao.uf2
-            agn-promicro.uf2
-            agn-wio.uf2
-            agn-rak.dfu.json
-            agn-xiao.dfu.json
-            agn-promicro.dfu.json
-            agn-wio.dfu.json
-            agn-rak.app.bin
-            agn-xiao.app.bin
-            agn-promicro.app.bin
-            agn-t1000.app.bin
-            agn-wio.app.bin
-            agn-xiao-s3.manifest.json
-            agn-xiao-s3-bootloader.bin
-            agn-xiao-s3-partitions.bin
-            agn-xiao-s3-bootapp0.bin
-            agn-xiao-s3.bin
-            agn-heltec-v4.manifest.json
-            agn-heltec-v4-bootloader.bin
-            agn-heltec-v4-partitions.bin
-            agn-heltec-v4-bootapp0.bin
-            agn-heltec-v4.bin
-            agn-tlora-v21.manifest.json
-            agn-tlora-v21-bootloader.bin
-            agn-tlora-v21-partitions.bin
-            agn-tlora-v21-bootapp0.bin
-            agn-tlora-v21.bin
+            agn-*
+          if-no-files-found: error
 
-      # People keep these files: the name says which release it is.
-      - name: Name the release's UF2s (tag builds only)
+      # People keep these files: every name says which release it is.
+      - name: Name the release's files (tag builds only)
         if: startsWith(github.ref, 'refs/tags/v')
-        run: for b in rak xiao promicro wio; do cp agn-$b.uf2 "agn-$b-${GITHUB_REF_NAME}.uf2"; done
+        run: bash scripts/release_files.sh "$GITHUB_REF_NAME" . release
 
       - name: Release (tag builds only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            version.txt
-            agn-rak-${{ github.ref_name }}.uf2
-            agn-xiao-${{ github.ref_name }}.uf2
-            agn-promicro-${{ github.ref_name }}.uf2
-            agn-wio-${{ github.ref_name }}.uf2
-            agn-rak.dfu.json
-            agn-xiao.dfu.json
-            agn-promicro.dfu.json
-            agn-wio.dfu.json
-            agn-rak.app.bin
-            agn-xiao.app.bin
-            agn-promicro.app.bin
-            agn-t1000.app.bin
-            agn-wio.app.bin
-            agn-xiao-s3.manifest.json
-            agn-xiao-s3-bootloader.bin
-            agn-xiao-s3-partitions.bin
-            agn-xiao-s3-bootapp0.bin
-            agn-xiao-s3.bin
-            agn-heltec-v4.manifest.json
-            agn-heltec-v4-bootloader.bin
-            agn-heltec-v4-partitions.bin
-            agn-heltec-v4-bootapp0.bin
-            agn-heltec-v4.bin
-            agn-tlora-v21.manifest.json
-            agn-tlora-v21-bootloader.bin
-            agn-tlora-v21-partitions.bin
-            agn-tlora-v21-bootapp0.bin
-            agn-tlora-v21.bin
+          files: release/*
+          fail_on_unmatched_files: true
           generate_release_notes: true
 
   # Host-side session library for custom (Path B) apps — pure Python, no

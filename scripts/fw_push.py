@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bench tool: stage a firmware image into a node's slot B over USB and install it.
 
-    python3 scripts/fw_push.py /dev/ttyACM0 .pio/build/promicro/app.bin [--no-install]
+    python3 scripts/fw_push.py /dev/ttyACM0 .pio/build/generic-promicro-nrf52840/app.bin [--no-install]
 
 The image is app.bin from the build folder (the application alone, without the loader).
 Over the air the same `fw put` / `fw install` steps will be driven by the mesh.

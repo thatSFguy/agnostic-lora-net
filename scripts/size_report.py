@@ -8,7 +8,7 @@ from the .elf -- keeps this report bit-identical to what every developer sees
 locally, including PlatformIO's ESP32-specific flash accounting.
 
 Usage (CI):
-    pio run -e wiscore_rak4631 ... 2>&1 | tee build.log
+    pio run -e rak-4631-nrf52840 ... 2>&1 | tee build.log
     python scripts/size_report.py build.log [more.log ...]
 
 Behaviour:
@@ -31,13 +31,13 @@ BUDGET_MD = os.path.join(os.path.dirname(__file__), "..", "docs", "size-budget.m
 # pio marks the start of each env with "Processing <env> (...)" and prints e.g.
 #   RAM:   [==        ]  26.9% (used 67020 bytes from 248832 bytes)
 #   Flash: [====      ]  35.6% (used 290084 bytes from 815104 bytes)
-RE_ENV = re.compile(r"Processing ([A-Za-z0-9_]+) \(")
+RE_ENV = re.compile(r"Processing ([A-Za-z0-9_-]+) \(")
 RE_SIZE = re.compile(
     r"(RAM|Flash):\s+\[[^\]]*\]\s+[0-9.]+% \(used (\d+) bytes from (\d+) bytes\)"
 )
 # Budget rows in docs/size-budget.md:
 #   | env | flash budget | ram budget | baseline flash | baseline ram | date |
-RE_BUDGET_ROW = re.compile(r"^\|\s*`?([A-Za-z0-9_]+)`?\s*\|(.*)\|\s*$")
+RE_BUDGET_ROW = re.compile(r"^\|\s*`?([A-Za-z0-9_-]+)`?\s*\|(.*)\|\s*$")
 
 
 def parse_logs(paths):
@@ -95,6 +95,10 @@ def main(argv):
         return 2
     usage = parse_logs(argv[1:])
     budgets = parse_budgets(BUDGET_MD)
+
+    if not budgets:
+        print("size_report: no budget rows found in docs/size-budget.md")
+        return 1
 
     rows = []
     failures = []

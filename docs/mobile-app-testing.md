@@ -85,7 +85,7 @@ Reference for the framing and demux: [`tcp-bridge.md`](tcp-bridge.md) §2 and
 
 ## 1. Hardware prep (once)
 
-1. Flash the node(s) the phone(s) will attach to: `agn-rak.uf2` / `agn-xiao.uf2`.
+1. Flash the node(s) the phone(s) will attach to: `agn-rak-4631-nrf52840.uf2` / `agn-seeed-xiaowio-nrf52840.uf2`.
 2. Enable BLE + set a PIN — the web page (`web/index.html`) over USB (Connect → Enable BLE → note PIN),
    or console `ble on` + `blepin <6 digits>`.
 3. Pair the phone with the node in the OS Bluetooth settings using that PIN. The node

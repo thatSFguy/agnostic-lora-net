@@ -17,14 +17,14 @@ numbers here (+10%) to arm the check for that board.
 
 | env | flash budget (bytes) | RAM budget (bytes) | baseline flash | baseline RAM | baseline version |
 |---|---|---|---|---|---|
-| `wiscore_rak4631` | 344064 | 86016 | 290084 | 67020 | v0.15.0 |
-| `xiao_nrf52` | 345088 | 87040 | 290556 | 67140 | v0.15.0 |
-| `promicro` | 344064 | 87040 | 290244 | 67140 | v0.15.0 |
-| `wio_tracker_l1` | 382976 | 95232 | 347964 | 86276 | 0.18.0-85-gdc3efa7 |
-| `tracker_t1000_e` | TBD | TBD | — | — | — |
-| `heltec_v4` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
-| `xiao_esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
-| `tlora_v21` | 912384 | 115712 | 829169 | 105008 | v0.18.0-73 |
+| `rak-4631-nrf52840` | 344064 | 86016 | 290084 | 67020 | v0.15.0 |
+| `seeed-xiaowio-nrf52840` | 345088 | 87040 | 290556 | 67140 | v0.15.0 |
+| `generic-promicro-nrf52840` | 344064 | 87040 | 290244 | 67140 | v0.15.0 |
+| `seeed-wiotrackerl1-nrf52840` | 382976 | 95232 | 347964 | 86276 | 0.18.0-85-gdc3efa7 |
+| `seeed-t1000e-nrf52840` | TBD | TBD | — | — | — |
+| `heltec-v4-esp32s3` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
+| `seeed-xiaowio-esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
+| `lilygo-tlorav21-esp32` | 912384 | 115712 | 829169 | 105008 | v0.18.0-73 |
 
 Baselines were captured from the `main` CI build of v0.15.0
 (commit `0fa0a37`, run 28237078384, 2026-06-26).
@@ -53,10 +53,10 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
-- 2026-12: `wio_tracker_l1` added (Seeed Wio Tracker L1 / L1 Pro, nRF52840 + Wio-SX1262).
+- 2026-12: `seeed-wiotrackerl1-nrf52840` added (Seeed Wio Tracker L1 / L1 Pro, nRF52840 + Wio-SX1262).
   Numbers with the status screen (U8g2, SH1106): 347964 flash, 86276 RAM — in line with the
   XIAO nRF52840 plus the screen, same MCU and radio; budgets are baseline + 10% (382976 / 95232).
-- 2026-12: `tlora_v21` added (LilyGo T-LoRa V2.1-1.6, classic ESP32). It carries the Bluetooth
+- 2026-12: `lilygo-tlorav21-esp32` added (LilyGo T-LoRa V2.1-1.6, classic ESP32). It carries the Bluetooth
   stack and the screen library (U8g2 2.36.18, with a 1 kB picture buffer). The chip has 4 MB of
   flash, of which one program slot is 1.25 MB: 63% used.
 - 2026-12: ESP32-S3 budgets raised for Bluetooth, at the operator's request: flash to 720896
@@ -66,30 +66,30 @@ Baselines were captured from the `main` CI build of v0.15.0
 - 2026-07: budgets introduced (handoff plan Task 0), baselined at v0.15.0.
 - 2026-12: ESP32-S3 RAM budgets raised 75776 -> 79872 (+4 KiB), baselines unchanged.
   The Reticulum edge tables for `kiss auto` (`rns_edge`: 32 destination bindings, 8
-  pinned links, 16 reverse entries, about 2.3 kB) put `heltec_v4` 28 bytes and
-  `xiao_esp32s3` 656 bytes over. Compatibility work; both boards use about 23% of
+  pinned links, 16 reverse entries, about 2.3 kB) put `heltec-v4-esp32s3` 28 bytes and
+  `seeed-xiaowio-esp32s3` 656 bytes over. Compatibility work; both boards use about 23% of
   chip RAM. The nRF52 boards stayed inside their budgets, with 2 to 3 kB left.
-- 2026-12: nRF52 RAM budgets raised by 4 KiB each (`wiscore_rak4631` 73728 -> 77824,
-  `xiao_nrf52` and `promicro` 74752 -> 78848), baselines unchanged. The Reticulum fan-out
+- 2026-12: nRF52 RAM budgets raised by 4 KiB each (`rak-4631-nrf52840` 73728 -> 77824,
+  `seeed-xiaowio-nrf52840` and `generic-promicro-nrf52840` 74752 -> 78848), baselines unchanged. The Reticulum fan-out
   queue (`rns_fanout`, 1.0 kB) and the announce replay store (`rns_replay`, 8 announces,
   2.3 kB) put the three boards 0.5 to 1.4 kB over. Compatibility work; the boards use
   30 to 32% of chip RAM. The same change adds about 7.6 kB of flash, which leaves the
   nRF52 boards about 8.5 kB under their flash budgets.
 - 2026-12: ESP32-S3 RAM budgets raised 79872 -> 83968 (+4 KiB), baselines unchanged.
-  The reassembly pool (`sar_pool`, 1.7 kB) put `heltec_v4` 1036 bytes and `xiao_esp32s3`
+  The reassembly pool (`sar_pool`, 1.7 kB) put `heltec-v4-esp32s3` 1036 bytes and `seeed-xiaowio-esp32s3`
   1648 bytes over on CI, which reads about 4 kB more ESP32 RAM than a local build; that
   commit went in with a failing size check. Both boards use about 25% of chip RAM. The
   send slots that followed (`sar_out`) replace the old tunnel queue and add about 0.1 kB
   of RAM and 2.8 kB of flash, leaving the nRF52 boards about 3 kB under their flash
   budgets.
 - 2026-12: nRF52 flash budgets raised by 16 KiB each at the operator's request
-  (`wiscore_rak4631` and `promicro` 319488 -> 335872, `xiao_nrf52` 320512 -> 336896),
+  (`rak-4631-nrf52840` and `generic-promicro-nrf52840` 319488 -> 335872, `seeed-xiaowio-nrf52840` 320512 -> 336896),
   baselines unchanged, to make room for RNode emulation over BLE and what follows it. The
   boards had 1.2 to 2.2 kB left. The BLE work itself came out smaller than the room it
   freed: folding eight copies of the save routine into one (`store_save`) left the boards
   about 1.9 kB smaller than before, at 39% of chip flash.
 - 2026-12: RAM budgets raised by 4 KiB on every armed board at the operator's request
-  (`wiscore_rak4631` 77824 -> 81920, `xiao_nrf52` and `promicro` 78848 -> 82944, ESP32-S3
+  (`rak-4631-nrf52840` 77824 -> 81920, `seeed-xiaowio-nrf52840` and `generic-promicro-nrf52840` 78848 -> 82944, ESP32-S3
   83968 -> 88064), baselines unchanged. The send slots (`sar_out`) went from 4 packets of
   768 bytes to 10 of 512 (3.3 -> 5.5 kB): a Reticulum resource sends windows of up to 10
   packets, and over BLE the node cannot make the host wait, so the fifth packet of a
@@ -97,13 +97,13 @@ Baselines were captured from the `main` CI build of v0.15.0
   and now use 32 to 34% of chip RAM. The ESP32 boards were inside their budget locally but
   CI reads about 4 kB more there.
 - 2026-12: RAM budgets raised by 4 KiB on the nRF52 boards at the operator's request
-  (`wiscore_rak4631` 81920 -> 86016, `xiao_nrf52` and `promicro` 82944 -> 87040),
+  (`rak-4631-nrf52840` 81920 -> 86016, `seeed-xiaowio-nrf52840` and `generic-promicro-nrf52840` 82944 -> 87040),
   baselines unchanged. The Reticulum fan-out queue and the announce replay store took
   packets of up to 256 bytes; a phone's announce with a long name is longer, was dropped
   by its own node and so never reached the rest of the mesh. Both now take the Reticulum
   MTU of 500 bytes (+0.7 kB and +2.0 kB). The boards use 34 to 36% of chip RAM.
 - 2026-12: flash budgets raised by 8 KiB on the nRF52 boards at the operator's request
-  (`wiscore_rak4631` and `promicro` 335872 -> 344064, `xiao_nrf52` 336896 -> 345088),
+  (`rak-4631-nrf52840` and `generic-promicro-nrf52840` 335872 -> 344064, `seeed-xiaowio-nrf52840` 336896 -> 345088),
   baselines unchanged. The boards had 52 to 760 bytes left, and noticing a neighbour that
   no longer hears us (0.4 kB) put two of them over. The boards use 41% of chip flash; the
   hard limit is the 393216-byte loader slot.

@@ -31,7 +31,7 @@ hardware is equal or better on each of these:
 | Host links | native USB and Bluetooth LE |
 
 So no nRF52832, classic ESP32 with an SX1276, or similar. There is one exception, made by the
-maintainer: the LilyGo T-LoRa V2.1-1.6 (`tlora_v21`). It is not a precedent.
+maintainer: the LilyGo T-LoRa V2.1-1.6 (`lilygo-tlorav21-esp32`). It is not a precedent.
 
 ## New-board PRs: you must have tested it on the real board
 
@@ -47,6 +47,18 @@ that don't show up at compile time. So the rule is simple:
 - **What a board PR contains:** a variant under `variants/` + an `include/board_config.h`
   block + a `platformio.ini` env. The radio HAL is the only chip-specific seam — keep the
   change confined to that seam and the board glue.
+
+## Board names
+
+Every board has one name, `<manufacturer>-<model>-<mcu>`: `rak-4631-nrf52840`,
+`heltec-v4-esp32s3`. Lowercase letters and digits, hyphens only between the three parts;
+`generic` when there is no single manufacturer. The radio is left out unless the same board is
+sold with different ones.
+
+The name is used unchanged for the PlatformIO env, the files in `boards/` and `variants/`, the
+board lists of the web flasher and the controller, and the size budget. In C++ it becomes
+`AGN_BOARD_HELTEC_V4_ESP32S3`. Firmware files are called `agn-<name>`, and on the release page
+they end in the version: `agn-heltec-v4-esp32s3-v0.19.0.bin` (`scripts/release_files.sh`).
 
 ## Keep the core portable and unchanged
 

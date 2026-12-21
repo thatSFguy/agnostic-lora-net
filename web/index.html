@@ -146,13 +146,13 @@
     <p class="hint">Pick the board and connect it over USB.</p>
     <div class="row">
       <select id="board">
-        <option value="rak">RAK4631 (WisBlock)</option>
-        <option value="xiao">XIAO nRF52840 + Wio-SX1262</option>
-        <option value="promicro">Pro Micro nRF52840 (“faketec”)</option>
-        <option value="wio">Wio Tracker L1 / L1 Pro (nRF52840)</option>
-        <option value="xiao-s3">Seeed XIAO ESP32-S3 kit (with Wio-SX1262)</option>
-        <option value="heltec-v4">Heltec WiFi LoRa 32 V4 (ESP32-S3)</option>
-        <option value="tlora-v21">LilyGo T-LoRa V2.1-1.6 (ESP32, with screen)</option>
+        <option value="rak-4631-nrf52840">RAK4631 (WisBlock)</option>
+        <option value="seeed-xiaowio-nrf52840">XIAO nRF52840 + Wio-SX1262</option>
+        <option value="generic-promicro-nrf52840">Pro Micro nRF52840 (“faketec”)</option>
+        <option value="seeed-wiotrackerl1-nrf52840">Wio Tracker L1 / L1 Pro (nRF52840)</option>
+        <option value="seeed-xiaowio-esp32s3">Seeed XIAO ESP32-S3 kit (with Wio-SX1262)</option>
+        <option value="heltec-v4-esp32s3">Heltec WiFi LoRa 32 V4 (ESP32-S3)</option>
+        <option value="lilygo-tlorav21-esp32">LilyGo T-LoRa V2.1-1.6 (ESP32, with screen)</option>
       </select>
       <label class="row" style="margin:0"><input type="checkbox" id="isBoot"> already in bootloader</label>
     </div>
@@ -162,7 +162,7 @@
     <details style="margin:6px 0 12px">
       <summary class="hint" style="cursor:pointer;margin:0">Other boards and firmware source</summary>
       <p class="hint">The SenseCAP T1000-E is not on this page yet: build and flash it with
-        <code>pio run -e tracker_t1000_e -t upload</code>. Firmware is served from <code>./fw/</code>
+        <code>pio run -e seeed-t1000e-nrf52840 -t upload</code>. Firmware is served from <code>./fw/</code>
         next to this page; to use another copy, give its base URL here.</p>
       <div class="row">
         <input type="text" id="fwBase" value="" placeholder="firmware source (blank = ./fw/)" style="flex:1">
@@ -508,11 +508,11 @@
       has the update loader; tried on hardware over one hop, on the Pro Micro only.</p>
     <div class="row"><span class="lab">Image for</span>
       <select id="rem_fw_board">
-        <option value="agn-promicro">Pro Micro nRF52840</option>
-        <option value="agn-rak">RAK4631</option>
-        <option value="agn-xiao">XIAO nRF52840</option>
-        <option value="agn-wio">Wio Tracker L1 / L1 Pro</option>
-        <option value="agn-t1000">SenseCAP T1000-E</option>
+        <option value="agn-generic-promicro-nrf52840">Pro Micro nRF52840</option>
+        <option value="agn-rak-4631-nrf52840">RAK4631</option>
+        <option value="agn-seeed-xiaowio-nrf52840">XIAO nRF52840</option>
+        <option value="agn-seeed-wiotrackerl1-nrf52840">Wio Tracker L1 / L1 Pro</option>
+        <option value="agn-seeed-t1000e-nrf52840">SenseCAP T1000-E</option>
       </select>
       <span class="hint" style="margin:0">or a file:</span>
       <input type="file" id="rem_fw_file" accept=".bin"></div>

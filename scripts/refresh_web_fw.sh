@@ -4,13 +4,13 @@
 # Run from the repo root:  bash scripts/refresh_web_fw.sh
 set -e
 PIO=~/.platformio/penv/bin/pio
-$PIO run -e wiscore_rak4631 -e xiao_nrf52 -e promicro -e tracker_t1000_e -e wio_tracker_l1 -e heltec_v4 -e xiao_esp32s3 -e tlora_v21
+$PIO run -e rak-4631-nrf52840 -e seeed-xiaowio-nrf52840 -e generic-promicro-nrf52840 -e seeed-t1000e-nrf52840 -e seeed-wiotrackerl1-nrf52840 -e heltec-v4-esp32s3 -e seeed-xiaowio-esp32s3 -e lilygo-tlorav21-esp32
 UF2CONV=$(find ~/.platformio/packages -name uf2conv.py | head -1)
 mkdir -p web/fw
 
 # nRF52 boards: UF2 (double-tap-reset bootloader) + .dfu.json (in-browser serial DFU).
-for b in wiscore_rak4631:agn-rak xiao_nrf52:agn-xiao promicro:agn-promicro tracker_t1000_e:agn-t1000 wio_tracker_l1:agn-wio; do
-  env=${b%%:*}; name=${b##*:}
+for env in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-t1000e-nrf52840 seeed-wiotrackerl1-nrf52840; do
+  name=agn-$env
   python3 "$UF2CONV" .pio/build/$env/firmware.hex -c -f 0xADA52840 -o web/fw/$name.uf2
   python3 scripts/mk_dfu_json.py .pio/build/$env/firmware.zip web/fw/$name.dfu.json
   cp .pio/build/$env/app.bin web/fw/$name.app.bin      # application alone: sent over LoRa
@@ -26,4 +26,4 @@ printf '%s' "$V" > web/fw/version.txt
 echo "web/fw/version.txt = $V"
 
 echo "web/fw/ refreshed — open http://localhost:8000/web/ and set firmware source to ./fw/"
-echo "note: ESP32 boards flash in-browser via ESP Web Tools; T1000-E flashes via 'pio run -e tracker_t1000_e -t upload'."
+echo "note: ESP32 boards flash in-browser via ESP Web Tools; T1000-E flashes via 'pio run -e seeed-t1000e-nrf52840 -t upload'."

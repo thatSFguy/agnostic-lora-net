@@ -325,19 +325,19 @@ static void rf_save(const RadioCfg& c) {
 // hardcoded — one scale factor (mV per ADC count) is calibrated against a real
 // meter (`batt cal <measured_mV>`, typed into the map app at install time) and
 // persisted. Single-point suffices: a resistive divider is linear through zero.
-#if defined(AGN_BOARD_XIAO)
+#if defined(AGN_BOARD_SEEED_XIAOWIO_NRF52840)
   #define AGN_VBAT_PIN PIN_VBAT
   #define AGN_VBAT_EN  VBAT_ENABLE        // drive LOW to connect the divider
-#elif defined(AGN_BOARD_WIO_L1)
+#elif defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840)
   #define AGN_VBAT_PIN PIN_VBAT           // D16 (P0.31, AIN7); 10k/20k divider (2:1)
   #define AGN_VBAT_EN  BAT_READ           // BAT_CTL (P0.04): drive HIGH to connect
   #define AGN_VBAT_EN_ON HIGH
   #define AGN_VBAT_SETTLE_US 5000         // 100 nF filter cap across the divider
-#elif defined(AGN_BOARD_RAK4631)
+#elif defined(AGN_BOARD_RAK_4631_NRF52840)
   #define AGN_VBAT_PIN PIN_A0             // WisBlock base routes VBAT/divider to A0
-#elif defined(AGN_BOARD_PROMICRO)
+#elif defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840)
   #define AGN_VBAT_PIN BATTERY_PIN        // faketec variant names it BATTERY_PIN (17)
-#elif defined(AGN_BOARD_TLORA_V21)
+#elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
   #define AGN_VBAT_PIN 35                 // half the battery voltage
   #define AGN_VBAT_MV_SCALE 2.0f          // read in calibrated mV, so usable without `batt cal`
 #elif defined(PIN_VBAT)
