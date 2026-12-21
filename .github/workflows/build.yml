@@ -43,10 +43,10 @@ jobs:
 
       # Build output is tee'd so the size-report step below can parse pio's
       # RAM:/Flash: lines (the same numbers a local `pio run` prints).
-      - name: Build firmware (RAK4631 + XIAO nRF52840 + Pro Micro + T1000-E + Wio Tracker L1)
+      - name: Build firmware (RAK4631 + XIAO nRF52840 + Pro Micro + T1000-E + Wio Tracker L1 + SenseCAP Solar)
         run: |
           set -o pipefail
-          pio run -e rak-4631-nrf52840 -e seeed-xiaowio-nrf52840 -e generic-promicro-nrf52840 -e seeed-t1000e-nrf52840 -e seeed-wiotrackerl1-nrf52840 2>&1 | tee build_nrf52.log
+          pio run -e rak-4631-nrf52840 -e seeed-xiaowio-nrf52840 -e generic-promicro-nrf52840 -e seeed-t1000e-nrf52840 -e seeed-wiotrackerl1-nrf52840 -e seeed-solar-nrf52840 2>&1 | tee build_nrf52.log
 
       - name: Build ESP32 firmware (XIAO ESP32-S3 + Heltec V4 + T-LoRa V2.1)
         run: |
@@ -63,7 +63,7 @@ jobs:
       - name: Package UF2s and DFU JSON (for the in-browser web flasher)
         run: |
           UF2CONV=$(find ~/.platformio/packages -name uf2conv.py | head -1)
-          for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840; do
+          for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-solar-nrf52840; do
             python "$UF2CONV" ".pio/build/$b/firmware.hex" -c -f 0xADA52840 -o "agn-$b.uf2"
             python scripts/mk_dfu_json.py ".pio/build/$b/firmware.zip" "agn-$b.dfu.json"
           done
@@ -72,7 +72,7 @@ jobs:
       # The application image alone (no loader), which is what a node receives over LoRa.
       - name: Package application images (firmware update over LoRa)
         run: |
-          for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-t1000e-nrf52840; do
+          for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-solar-nrf52840 seeed-t1000e-nrf52840; do
             cp ".pio/build/$b/app.bin" "agn-$b.app.bin"
           done
 

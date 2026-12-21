@@ -4,12 +4,12 @@
 # Run from the repo root:  bash scripts/refresh_web_fw.sh
 set -e
 PIO=~/.platformio/penv/bin/pio
-$PIO run -e rak-4631-nrf52840 -e seeed-xiaowio-nrf52840 -e generic-promicro-nrf52840 -e seeed-t1000e-nrf52840 -e seeed-wiotrackerl1-nrf52840 -e heltec-v4-esp32s3 -e seeed-xiaowio-esp32s3 -e lilygo-tlorav21-esp32
+$PIO run -e rak-4631-nrf52840 -e seeed-xiaowio-nrf52840 -e generic-promicro-nrf52840 -e seeed-t1000e-nrf52840 -e seeed-wiotrackerl1-nrf52840 -e seeed-solar-nrf52840 -e heltec-v4-esp32s3 -e seeed-xiaowio-esp32s3 -e lilygo-tlorav21-esp32
 UF2CONV=$(find ~/.platformio/packages -name uf2conv.py | head -1)
 mkdir -p web/fw
 
 # nRF52 boards: UF2 (double-tap-reset bootloader) + .dfu.json (in-browser serial DFU).
-for env in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-t1000e-nrf52840 seeed-wiotrackerl1-nrf52840; do
+for env in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-t1000e-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-solar-nrf52840; do
   name=agn-$env
   python3 "$UF2CONV" .pio/build/$env/firmware.hex -c -f 0xADA52840 -o web/fw/$name.uf2
   python3 scripts/mk_dfu_json.py .pio/build/$env/firmware.zip web/fw/$name.dfu.json

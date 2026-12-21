@@ -21,6 +21,7 @@ numbers here (+10%) to arm the check for that board.
 | `seeed-xiaowio-nrf52840` | 345088 | 87040 | 290556 | 67140 | v0.15.0 |
 | `generic-promicro-nrf52840` | 344064 | 87040 | 290244 | 67140 | v0.15.0 |
 | `seeed-wiotrackerl1-nrf52840` | 382976 | 95232 | 347964 | 86276 | 0.18.0-85-gdc3efa7 |
+| `seeed-solar-nrf52840` | 370688 | 93184 | 336252 | 84532 | v0.18.0+ (2026-12-21) |
 | `seeed-t1000e-nrf52840` | TBD | TBD | — | — | — |
 | `heltec-v4-esp32s3` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
 | `seeed-xiaowio-esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
@@ -53,6 +54,7 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
+- 2026-12: `seeed-solar-nrf52840` added (Seeed SenseCAP Solar Node P1 / P1-Pro). Budgets are baseline + 10%.
 - 2026-12: `seeed-wiotrackerl1-nrf52840` added (Seeed Wio Tracker L1 / L1 Pro, nRF52840 + Wio-SX1262).
   Numbers with the status screen (U8g2, SH1106): 347964 flash, 86276 RAM — in line with the
   XIAO nRF52840 plus the screen, same MCU and radio; budgets are baseline + 10% (382976 / 95232).

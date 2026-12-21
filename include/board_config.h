@@ -17,7 +17,8 @@
 #if !defined(AGN_BOARD_RAK_4631_NRF52840) && !defined(AGN_BOARD_SEEED_XIAOWIO_NRF52840) && \
     !defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840) && !defined(AGN_BOARD_SEEED_T1000E_NRF52840) && \
     !defined(AGN_BOARD_HELTEC_V4_ESP32S3) && !defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3) && \
-    !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840)
+    !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840) && \
+    !defined(AGN_BOARD_SEEED_SOLAR_NRF52840)
 #  if defined(ARDUINO) && !defined(AGN_COMPILE_CHECK)
 #    error "No known AGN_BOARD_* for this env: check the -DAGN_BOARD_ flag in platformio.ini"
 #  endif
@@ -156,6 +157,19 @@
 #  define AGN_SCREEN_BUTTON_LOW         // pull-up on the board (Meshtastic and MeshCore add none)
 #  define AGN_SCREEN_ADDR 0x3D
 #  define AGN_SCREEN_SH1106
+
+#elif defined(AGN_BOARD_SEEED_SOLAR_NRF52840)
+// Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840 + Wio-SX1262). 1.8 V TCXO, DIO2 RF switch
+// + an RXEN line. MeshCore (sensecap_solar) and Meshtastic (seeed_solar_node) agree on these.
+#  define LORA_SPI_NSS   D4    // P0.04
+#  define LORA_DIO1      D1    // P0.03
+#  define LORA_NRST      D2    // P0.28
+#  define LORA_BUSY      D3    // P0.29
+#  define LORA_SPI_SCK   D8    // P1.13
+#  define LORA_SPI_MISO  D9    // P1.14
+#  define LORA_SPI_MOSI  D10   // P1.15
+#  define LORA_RXEN      D5    // P0.05
+#  define LORA_TCXO_VOLTAGE 1.8f
 
 #elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
 // LilyGo T-LoRa V2.1-1.6 (T3 V1.6.1): classic ESP32 (PICO-D4, 4 MB) + SX1276, 0.96" screen,
