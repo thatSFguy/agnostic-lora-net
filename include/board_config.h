@@ -18,7 +18,10 @@
     !defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840) && !defined(AGN_BOARD_SEEED_T1000E_NRF52840) && \
     !defined(AGN_BOARD_HELTEC_V4_ESP32S3) && !defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3) && \
     !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840)
-#  define AGN_BOARD_RAK_4631_NRF52840   // default (also used by the host compile-check env)
+#  if defined(ARDUINO) && !defined(AGN_COMPILE_CHECK)
+#    error "No known AGN_BOARD_* for this env: check the -DAGN_BOARD_ flag in platformio.ini"
+#  endif
+#  define AGN_BOARD_RAK_4631_NRF52840   // for the compile-check env
 #endif
 
 // ---------------------------------------------------------------------------
