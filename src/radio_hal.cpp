@@ -198,6 +198,12 @@ int16_t RadioHal::configure() {
     // traffic, this RF-switch wiring is the first thing to revisit.
     radio_.setRfSwitchPins(LORA_RXEN, RADIOLIB_NC);
 #endif
+#if defined(LORA_SX1262_RX_PATCH)
+    // MeshCore sets bit 0 of register 0x8B5 on the RAK3401 for better reception with its
+    // amplifier. Undocumented, so a failure here is not fatal.
+    { uint8_t r = 0;
+      if (radio_.readRegister(0x8B5, &r, 1) == RADIOLIB_ERR_NONE) { r |= 0x01; radio_.writeRegister(0x8B5, &r, 1); } }
+#endif
 
     // Wire the radio's IRQ line -> our ISR, then arm continuous receive. (SX126x
     // raises it on DIO1; the LR1110 names the same hook setIrqAction.)

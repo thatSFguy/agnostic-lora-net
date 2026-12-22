@@ -333,8 +333,14 @@ static void rf_save(const RadioCfg& c) {
   #define AGN_VBAT_EN  BAT_READ           // BAT_CTL (P0.04): drive HIGH to connect
   #define AGN_VBAT_EN_ON HIGH
   #define AGN_VBAT_SETTLE_US 5000         // 100 nF filter cap across the divider
-#elif defined(AGN_BOARD_RAK_4631_NRF52840)
+#elif defined(AGN_BOARD_RAK_4631_NRF52840) || defined(AGN_BOARD_RAK_3401_NRF52840)
   #define AGN_VBAT_PIN PIN_A0             // WisBlock base routes VBAT/divider to A0
+#elif defined(AGN_BOARD_HELTEC_T114_NRF52840)
+  #define AGN_VBAT_PIN 4                  // P0.04 (AIN2): 4.9:1 divider
+  #define AGN_VBAT_EN  6                  // drive HIGH to connect the divider
+  #define AGN_VBAT_EN_ON HIGH
+  #define AGN_VBAT_SETTLE_US 10000        // MeshCore waits 10 ms
+  #define AGN_VBAT_MV_SCALE 4.3066f       // 3600 mV / 4096 x 4.9, so usable without `batt cal`
 #elif defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840)
   #define AGN_VBAT_PIN BATTERY_PIN        // faketec variant names it BATTERY_PIN (17)
 #elif defined(AGN_BOARD_HELTEC_V3_ESP32S3)

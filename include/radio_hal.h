@@ -30,7 +30,18 @@ typedef LR1110 AgnRadio;
 #elif defined(AGN_RADIO_SX1276)
 typedef SX1276 AgnRadio;   // T-LoRa V2.1-1.6
 #else
+#  if defined(LORA_SX1262_RX_PATCH)
+// The register access RadioLib keeps protected, for the RAK3401's reception patch.
+class AgnSX1262 : public SX1262 {
+public:
+    using SX1262::SX1262;
+    using SX126x::readRegister;
+    using SX126x::writeRegister;
+};
+typedef AgnSX1262 AgnRadio;
+#  else
 typedef SX1262 AgnRadio;   // default: RAK4631 / XIAO / Pro Micro / Heltec V4
+#  endif
 #endif
 
 // ISR placement attribute: ESP32/ESP8266 want the handler in IRAM; nRF52 et al.

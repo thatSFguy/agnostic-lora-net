@@ -18,7 +18,8 @@
     !defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840) && !defined(AGN_BOARD_SEEED_T1000E_NRF52840) && \
     !defined(AGN_BOARD_HELTEC_V4_ESP32S3) && !defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3) && \
     !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840) && \
-    !defined(AGN_BOARD_SEEED_SOLAR_NRF52840) && !defined(AGN_BOARD_HELTEC_V3_ESP32S3)
+    !defined(AGN_BOARD_SEEED_SOLAR_NRF52840) && !defined(AGN_BOARD_HELTEC_V3_ESP32S3) && \
+    !defined(AGN_BOARD_HELTEC_T114_NRF52840) && !defined(AGN_BOARD_RAK_3401_NRF52840)
 #  if defined(ARDUINO) && !defined(AGN_COMPILE_CHECK)
 #    error "No known AGN_BOARD_* for this env: check the -DAGN_BOARD_ flag in platformio.ini"
 #  endif
@@ -191,6 +192,36 @@
 #  define LORA_SPI_MOSI  D10   // P1.15
 #  define LORA_RXEN      D5    // P0.05
 #  define LORA_TCXO_VOLTAGE 1.8f
+
+#elif defined(AGN_BOARD_HELTEC_T114_NRF52840)
+// Heltec Mesh Node T114. nRF52840 + SX1262, 1.8 V TCXO, DIO2 RF switch. MeshCore and Meshtastic
+// agree on these pins. MeshCore also drives P1.05 (37) high as a radio supply; Meshtastic uses
+// that pin as the GPS UART input and runs the radio without it, so it is left alone here.
+#  define LORA_SPI_NSS   24   // P0.24
+#  define LORA_DIO1      20   // P0.20
+#  define LORA_NRST      25   // P0.25
+#  define LORA_BUSY      17   // P0.17
+#  define LORA_SPI_SCK   19   // P0.19
+#  define LORA_SPI_MISO  23   // P0.23
+#  define LORA_SPI_MOSI  22   // P0.22
+#  define LORA_TCXO_VOLTAGE 1.8f
+
+#elif defined(AGN_BOARD_RAK_3401_NRF52840)
+// RAK3401 + RAK13302: SX1262 behind a SKY66122 amplifier (about 1 W out at the SX1262's 22 dBm,
+// MeshCore's setting). 1.8 V TCXO; DIO2 drives the amplifier's TX/RX line. The radio is on the
+// WisBlock SPI1 pins. Pins and setup from MeshCore's rak3401 variant.
+#  define LORA_SPI_NSS   26   // P0.26
+#  define LORA_DIO1      10   // P0.10
+#  define LORA_NRST      4    // P0.04
+#  define LORA_BUSY      9    // P0.09
+#  define LORA_SPI_SCK   3    // P0.03
+#  define LORA_SPI_MISO  29   // P0.29
+#  define LORA_SPI_MOSI  30   // P0.30
+#  define LORA_TCXO_VOLTAGE 1.8f
+#  define LORA_VEXT_EN        34      // WisBlock IO2: the 3V3_S rail and the amplifier's 5 V boost
+#  define LORA_VEXT_ON_LEVEL  HIGH
+#  define LORA_POWER_EN       21      // WisBlock IO3: amplifier enable (CSD + CPS)
+#  define LORA_SX1262_RX_PATCH        // register 0x8B5 bit 0, for better reception (MeshCore)
 
 #elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
 // LilyGo T-LoRa V2.1-1.6 (T3 V1.6.1): classic ESP32 (PICO-D4, 4 MB) + SX1276, 0.96" screen,

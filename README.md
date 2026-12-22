@@ -49,9 +49,14 @@ and Web Bluetooth need a Chromium browser).
 | Heltec V4 | little hardware time, Bluetooth not tried: **reports welcome** |
 | Heltec V3 | new, pins checked against MeshCore's: **first report wanted** |
 | SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
+| Heltec T114 (screen not used yet) | new, pins checked against MeshCore's: **first report wanted** |
+| RAK3401 + RAK13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
 
 Flashed one of these? **[Tell me how it went](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml)**,
 also when it simply worked. I do not own every board, so your report is what moves it up this list.
+
+The RAK3401's amplifier turns the radio's 22 dBm into about 1 W, more than many regions allow with
+a gain antenna. Its power setting is what goes into the amplifier, so lower it if you need to.
 
 **2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page
@@ -229,7 +234,7 @@ sleeping repeater, a per-host airtime budget, firmware update over more than one
 ## Layout
 
 ```
-platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · seeed-solar-nrf52840 · heltec-v3-esp32s3 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
+platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · seeed-solar-nrf52840 · heltec-t114-nrf52840 · rak-3401-nrf52840 · heltec-v3-esp32s3 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
 boards/ · variants/       board definitions and vendored pin maps
 include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
@@ -263,6 +268,8 @@ pio run  -e generic-promicro-nrf52840     # Pro Micro nRF52840 + SX1262
 pio run  -e seeed-t1000e-nrf52840         # Seeed SenseCAP T1000-E (nRF52840 + Semtech LR1110)
 pio run  -e seeed-wiotrackerl1-nrf52840   # Seeed Wio Tracker L1 / L1 Pro (nRF52840 + Wio-SX1262)
 pio run  -e seeed-solar-nrf52840          # Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840 + Wio-SX1262)
+pio run  -e heltec-t114-nrf52840          # Heltec Mesh Node T114 (nRF52840 + SX1262)
+pio run  -e rak-3401-nrf52840             # RAK3401 + RAK13302 1 W radio (nRF52840 + SX1262)
 pio run  -e seeed-xiaowio-esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
 pio run  -e heltec-v3-esp32s3             # Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262, screen)
 pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
@@ -308,7 +315,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | ten, listed above; a status screen on the T-LoRa, the Wio Tracker L1 and the Heltec V3 |
+| Boards | many, including displays and ESP32 Bluetooth | twelve, listed above; a status screen on the T-LoRa, the Wio Tracker L1 and the Heltec V3 |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured

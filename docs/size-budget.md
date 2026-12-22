@@ -22,6 +22,8 @@ numbers here (+10%) to arm the check for that board.
 | `generic-promicro-nrf52840` | 344064 | 87040 | 290244 | 67140 | v0.15.0 |
 | `seeed-wiotrackerl1-nrf52840` | 382976 | 95232 | 347964 | 86276 | 0.18.0-85-gdc3efa7 |
 | `seeed-solar-nrf52840` | 370688 | 93184 | 336252 | 84532 | v0.18.0+ (2026-12-21) |
+| `heltec-t114-nrf52840` | 369664 | 93184 | 335616 | 84428 | v0.18.0+ (2026-12-21) |
+| `rak-3401-nrf52840` | 370688 | 93184 | 336524 | 84428 | v0.18.0+ (2026-12-21) |
 | `seeed-t1000e-nrf52840` | TBD | TBD | — | — | — |
 | `heltec-v4-esp32s3` | 720896 | 104448 | 428945 | 68000 | v0.15.0 |
 | `heltec-v3-esp32s3` | 811008 | 111616 | 736425 | 101260 | v0.18.0+ (2026-12-21) |
@@ -55,6 +57,8 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
+- 2026-12: `heltec-t114-nrf52840` (Heltec Mesh Node T114, screen not used yet) and `rak-3401-nrf52840`
+  (RAK3401 + RAK13302 1 W radio) added. Budgets are baseline + 10%.
 - 2026-12: `seeed-solar-nrf52840` added (Seeed SenseCAP Solar Node P1 / P1-Pro). Budgets are baseline + 10%.
 - 2026-12: `heltec-v3-esp32s3` added (Heltec WiFi LoRa 32 V3), with the screen library.
   Budgets are baseline + 10%.

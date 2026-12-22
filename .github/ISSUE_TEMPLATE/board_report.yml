@@ -19,6 +19,8 @@ body:
         - Seeed Wio Tracker L1 / L1 Pro
         - SenseCAP Solar Node P1 / P1-Pro
         - SenseCAP T1000-E
+        - Heltec T114
+        - RAK3401 + RAK13302 1 W
         - Seeed XIAO ESP32-S3 + Wio-SX1262
         - Heltec V3
         - Heltec V4
