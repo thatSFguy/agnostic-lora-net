@@ -57,7 +57,9 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
-- 2026-12: `heltec-t114-nrf52840` (Heltec Mesh Node T114, screen not used yet) and `rak-3401-nrf52840`
+- 2026-12: `heltec-t114-nrf52840` gets its colour screen (U8g2 drawing into a 4 kB buffer, sent
+  over SPI1): about 9 kB flash and 5 kB RAM over its baseline, inside the budget, which is unchanged.
+- 2026-12: `heltec-t114-nrf52840` (Heltec Mesh Node T114) and `rak-3401-nrf52840`
   (RAK3401 + RAK13302 1 W radio) added. Budgets are baseline + 10%.
 - 2026-12: `seeed-solar-nrf52840` added (Seeed SenseCAP Solar Node P1 / P1-Pro). Budgets are baseline + 10%.
 - 2026-12: `heltec-v3-esp32s3` added (Heltec WiFi LoRa 32 V3), with the screen library.

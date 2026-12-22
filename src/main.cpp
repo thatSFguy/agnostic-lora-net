@@ -145,7 +145,7 @@ static inline void led_on()  { digitalWrite(LED_BUILTIN, LED_STATE_ON); }
 static inline void led_off() { digitalWrite(LED_BUILTIN, !LED_STATE_ON); }
 #endif
 
-#ifdef AGN_SCREEN_SDA
+#ifdef AGN_SCREEN
 static Screen screen;
 #endif
 
@@ -4264,7 +4264,7 @@ void setup() {
                            ble_pin, (int)ble_advertising, ble_inited ? "up" : "lazy"); Serial.println(m); }
 #endif
 
-#ifdef AGN_SCREEN_SDA
+#ifdef AGN_SCREEN
     screen.begin();
     Serial.println(screen.present() ? "screen: found" : "screen: none");
     screen.message("agnostic LoRa net", AGN_FW_VERSION);
@@ -4294,7 +4294,7 @@ void setup() {
                 lastp = millis();
                 char m[64];
                 snprintf(m, sizeof(m), "RADIO INIT FAILED: %d", (int)st);
-#ifdef AGN_SCREEN_SDA
+#ifdef AGN_SCREEN
                 screen.message("RADIO FAILED", m + 19);
 #endif
                 Serial.println(m);
@@ -4348,7 +4348,7 @@ static void lowbatt_cutoff() {
     }
 #endif
     radio.sleep();
-#ifdef AGN_SCREEN_SDA
+#ifdef AGN_SCREEN
     screen.on(false);
 #endif
     for (;;) {
@@ -4362,7 +4362,7 @@ static void lowbatt_cutoff() {
     }
 }
 
-#ifdef AGN_SCREEN_SDA
+#ifdef AGN_SCREEN
 // Once a second while lit: a minute after a start (not on a node set to sleep) or a button press.
 static void screen_tick() {
     static uint32_t next_ms = 3000;                  // the start-up message stays a moment
@@ -4556,7 +4556,7 @@ static void agn_loop_once() {
     fwx_tick();
 #endif
 
-#ifdef AGN_SCREEN_SDA
+#ifdef AGN_SCREEN
     screen_tick();
 #endif
 

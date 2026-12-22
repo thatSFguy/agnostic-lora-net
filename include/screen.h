@@ -1,6 +1,7 @@
-// screen.h: the small status screen (SSD1306 or SH1106, 128x64, I2C) of boards that define
-// AGN_SCREEN_SDA. AGN_SCREEN_SH1106 picks the SH1106 driver (a 1.3" panel), AGN_SCREEN_ADDR
-// its I2C address (default 0x3C).
+// screen.h: the status screen of boards that define AGN_SCREEN. Most have a small OLED (SSD1306
+// or SH1106, 128x64, I2C) and define AGN_SCREEN_SDA; AGN_SCREEN_SH1106 picks the SH1106 driver (a
+// 1.3" panel), AGN_SCREEN_ADDR its I2C address (default 0x3C). AGN_SCREEN_ST7789 is the colour
+// screen of screen_st7789.h instead.
 //
 // Shows the lines of lib/mesh/status_lines.h. Drawing goes to a buffer; the buffer goes out one
 // eighth at a time, one per loop pass (about 3 ms each), so the radio is never kept waiting. The
@@ -8,7 +9,27 @@
 #pragma once
 #include <Arduino.h>
 #include "board_config.h"
-#if defined(AGN_SCREEN_SDA)
+#if defined(AGN_SCREEN)
+// AGN_SCREEN_BUTTON_LOW: the button connects its pin to ground and the board has its own pull-up.
+// Without it, whether the button connects its pin to ground or to the supply does not matter: at rest the pin
+// follows the chip's own pull resistor, pressed it does not.
+inline bool screen_button() {
+#if defined(AGN_SCREEN_BUTTON_LOW)
+    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLUP);
+    return digitalRead(AGN_SCREEN_BUTTON) == LOW;
+#elif defined(AGN_SCREEN_BUTTON)
+    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLUP);   delayMicroseconds(20); const int up   = digitalRead(AGN_SCREEN_BUTTON);
+    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLDOWN); delayMicroseconds(20); const int down = digitalRead(AGN_SCREEN_BUTTON);
+    return up == down;
+#else
+    return false;
+#endif
+}
+#endif
+
+#if defined(AGN_SCREEN_ST7789)
+#include "screen_st7789.h"
+#elif defined(AGN_SCREEN_SDA)
 #include <U8g2lib.h>
 // Through a macro: PlatformIO scans includes without looking at #if, and would build the I2C
 // library for every board. It does not build for all of them.
@@ -25,22 +46,6 @@ using ScreenDriver = U8G2_SH1106_128X64_NONAME_F_HW_I2C;
 #else
 using ScreenDriver = U8G2_SSD1306_128X64_NONAME_F_HW_I2C;
 #endif
-
-// AGN_SCREEN_BUTTON_LOW: the button connects its pin to ground and the board has its own pull-up.
-// Without it, whether the button connects its pin to ground or to the supply does not matter: at rest the pin
-// follows the chip's own pull resistor, pressed it does not.
-inline bool screen_button() {
-#if defined(AGN_SCREEN_BUTTON_LOW)
-    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLUP);
-    return digitalRead(AGN_SCREEN_BUTTON) == LOW;
-#elif defined(AGN_SCREEN_BUTTON)
-    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLUP);   delayMicroseconds(20); const int up   = digitalRead(AGN_SCREEN_BUTTON);
-    pinMode(AGN_SCREEN_BUTTON, INPUT_PULLDOWN); delayMicroseconds(20); const int down = digitalRead(AGN_SCREEN_BUTTON);
-    return up == down;
-#else
-    return false;
-#endif
-}
 
 class Screen {
 public:

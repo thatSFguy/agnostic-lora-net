@@ -29,14 +29,18 @@ extern "C" {
 #define LED_BLUE                PIN_LED1
 #define LED_STATE_ON            (0)
 
-// User button on P1.10, active LOW. Unused by this firmware.
+// User button on P1.10, active LOW. Lights the screen (board_config.h).
 #define PIN_BUTTON1             (42)
 
-// SPI0: the SX1262 bus.
-#define SPI_INTERFACES_COUNT    (1)
+// SPI: the SX1262 bus. SPI1: the screen, which sends nothing back; pin 0 is mapped to no pin,
+// so SPI1 leaves MISO unconnected.
+#define SPI_INTERFACES_COUNT    (2)
 #define PIN_SPI_MISO            (23)
 #define PIN_SPI_MOSI            (22)
 #define PIN_SPI_SCK             (19)
+#define PIN_SPI1_MISO           (0)
+#define PIN_SPI1_MOSI           (41)
+#define PIN_SPI1_SCK            (40)
 
 // I2C on the header. Unused by this firmware; the core builds Wire from these.
 #define WIRE_INTERFACES_COUNT   (1)

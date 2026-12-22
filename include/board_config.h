@@ -205,6 +205,16 @@
 #  define LORA_SPI_MISO  23   // P0.23
 #  define LORA_SPI_MOSI  22   // P0.22
 #  define LORA_TCXO_VOLTAGE 1.8f
+// 1.14" colour screen, ST7789 240x135, on its own SPI bus (SPI1). Pins from MeshCore's and
+// Meshtastic's T114 variants, which agree. Its supply and backlight are switched, both on when low.
+#  define AGN_SCREEN_ST7789
+#  define AGN_TFT_CS     11   // P0.11
+#  define AGN_TFT_DC     12   // P0.12
+#  define AGN_TFT_RST     2   // P0.02
+#  define AGN_TFT_VDD     3   // P0.03, low = supply on
+#  define AGN_TFT_LEDA   15   // P0.15, low = backlight on
+#  define AGN_SCREEN_BUTTON 42           // P1.10, the user button
+#  define AGN_SCREEN_BUTTON_LOW          // pull-up on the board (MeshCore reads it active-low, INPUT)
 
 #elif defined(AGN_BOARD_RAK_3401_NRF52840)
 // RAK3401 + RAK13302: SX1262 behind a SKY66122 amplifier (about 1 W out at the SX1262's 22 dBm,
@@ -269,4 +279,9 @@
 #endif
 #ifndef LORA_DEFAULT_TX_POWER_DBM
 #  define LORA_DEFAULT_TX_POWER_DBM PHY_TX_POWER_DBM
+#endif
+
+// A board with a status screen: a small I2C OLED (AGN_SCREEN_SDA) or a colour ST7789 on SPI.
+#if defined(AGN_SCREEN_SDA) || defined(AGN_SCREEN_ST7789)
+#  define AGN_SCREEN
 #endif
