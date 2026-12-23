@@ -182,8 +182,33 @@ pub fn parse(text: &str) -> Option<NodeInfo> {
 // ---- Streaming: lines a gateway node prints at any time ----
 
 /// A node's status reply, heard through the gateway (`telem_print_status` in `src/main.cpp`):
-/// `[loc] <id> cell=…`, then `[status] <id> fw= up=Nmin sf= pwr= batt=NmV/N%|? role= ble= name=`,
+/// `[loc] <id> cell=…`, from 0.19.0-6 `[set] <id> lowbatt=<cut>/<resume>|off beacon=<s>|auto sleep=0|1`,
+/// then `[status] <id> fw= up=Nmin sf= pwr= batt=NmV/N%|? role= ble= name=`,
 /// then one `  nbr <id> q_rx= q_tx= [rssi= snr=]` line per neighbour.
+/// The settings a status reply carries since firmware 0.19.0-6 (`[set]`); a field is None when
+/// the node did not say.
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+pub struct Settings {
+    /// Low-battery cut-off and resume, mV; (0, 0) = off
+    pub lowbatt: Option<(u32, u32)>,
+    /// Beacon interval, s; 0 = automatic
+    pub beacon_s: Option<u32>,
+    pub sleep: Option<bool>,
+}
+
+/// `[set] <id> lowbatt=3300/3600|off beacon=120|auto sleep=0|1`
+fn parse_set(t: &str) -> Settings {
+    Settings {
+        lowbatt: kv(t, "lowbatt").and_then(|v| {
+            if v == "off" { return Some((0, 0)); }
+            let mut p = v.split('/');
+            Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+        }),
+        beacon_s: kv(t, "beacon").and_then(|v| if v == "auto" { Some(0) } else { v.parse().ok() }),
+        sleep: kv(t, "sleep").map(|v| v == "1"),
+    }
+}
+
 #[derive(Serialize, Debug, Clone, PartialEq, Default)]
 pub struct RemoteStatus {
     pub id: String,
@@ -197,6 +222,8 @@ pub struct RemoteStatus {
     pub ble: Option<bool>,
     pub name: Option<String>,
     pub cell: Option<String>,
+    /// None from firmware before 0.19.0-6
+    pub settings: Option<Settings>,
     pub nbrs: Vec<Neighbor>,
 }
 
@@ -256,6 +283,8 @@ pub struct Stream {
     cur: Option<RemoteStatus>,
     /// `[loc]` comes just before `[status]`
     loc: Option<(String, Option<String>)>,
+    /// and `[set]` between them
+    set: Option<(String, Settings)>,
 }
 
 impl Stream {
@@ -292,6 +321,11 @@ impl Stream {
             if is_id(id) {
                 self.loc = Some((id.to_ascii_uppercase(), kv(t, "cell").filter(|c| *c != "none").map(str::to_string)));
             }
+        } else if let Some(rest) = t.strip_prefix("[set] ") {
+            let id = rest.split_whitespace().next().unwrap_or("");
+            if is_id(id) {
+                self.set = Some((id.to_ascii_uppercase(), parse_set(t)));
+            }
         } else if let Some(rest) = t.strip_prefix("[status] ") {
             let id = rest.split_whitespace().next().unwrap_or("");
             if !is_id(id) {
@@ -312,6 +346,10 @@ impl Stream {
                 Some((lid, c)) if lid == id => c,
                 _ => None,
             };
+            let settings = match self.set.take() {
+                Some((sid, s)) if sid == id => Some(s),
+                _ => None,
+            };
             self.cur = Some(RemoteStatus {
                 fw: kv(t, "fw").map(str::to_string),
                 up_min: kv(t, "up").and_then(|v| v.trim_end_matches("min").parse().ok()),
@@ -323,6 +361,7 @@ impl Stream {
                 ble: kv(t, "ble").map(|v| v == "1"),
                 name: t.find(" name=").map(|i| t[i + 6..].trim().to_string()).filter(|s| !s.is_empty()),
                 cell,
+                settings,
                 nbrs: Vec::new(),
                 id,
             });
@@ -454,6 +493,29 @@ mod tests {
         assert_eq!(n.batt_mv, None);
         assert!(n.batt_note.is_some());
         assert_eq!(parse("[hb] up=4s node=0558031D77264158D2CA4C64D8828AB4\nunknown cmd: x\n"), None);
+    }
+
+    #[test]
+    fn status_with_settings() {
+        let mut st = Stream::default();
+        let mut ev = Vec::new();
+        for l in [
+            "[loc] 182EE698E679FC9A46DF08DF42DBC271 cell=none",
+            "[set] 182EE698E679FC9A46DF08DF42DBC271 lowbatt=3300/3600 beacon=auto sleep=1",
+            "[status] 182EE698E679FC9A46DF08DF42DBC271 fw=0.19.0-6-g1 up=3min sf=7 pwr=22 batt=? role=repeater ble=0 name=MagMountNode",
+            "[set] 3B48E8AD5DA138D6DCB1038046AAA9F5 lowbatt=off beacon=120 sleep=0",
+            "[status] 3B48E8AD5DA138D6DCB1038046AAA9F5 fw=0.19.0-6-g1 up=3min sf=7 pwr=22 batt=? role=repeater ble=0 name=SeeedProDev",
+            "[status] 0558031D77264158D2CA4C64D8828AB4 fw=0.18.0 up=3min sf=7 pwr=22 batt=? role=repeater ble=0 name=Old",
+        ] {
+            ev.extend(st.line(l));
+        }
+        ev.extend(st.flush());
+        let s: Vec<_> = ev.into_iter().filter_map(|e| if let Event::Status(s) = e { Some(s) } else { None }).collect();
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[0].name.as_deref(), Some("MagMountNode"));
+        assert_eq!(s[0].settings, Some(Settings { lowbatt: Some((3300, 3600)), beacon_s: Some(0), sleep: Some(true) }));
+        assert_eq!(s[1].settings, Some(Settings { lowbatt: Some((0, 0)), beacon_s: Some(120), sleep: Some(false) }));
+        assert_eq!(s[2].settings, None, "firmware before 0.19.0-6 sends no [set]");
     }
 
     #[test]

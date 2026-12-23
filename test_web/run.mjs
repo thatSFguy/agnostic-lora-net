@@ -159,6 +159,8 @@ const tests = {
     assert.match(await ev(`document.querySelector('.rem_who').textContent`), /name not read yet/);
     await click('rem_read'); await until('!remReading && !!remNodes.get(rem_target.value).read', 20000);
     assert.match(await text('rem_info'), /NameSolar Rept.*Battery4061 mV \(90%\).*Running for7 h 30 min.*TX power22 dBm/);
+    assert.match(await text('rem_info'), /Low-battery cut-off3250 mV, resume 3550 mV.*Beacon intervalautomatic.*Sleepon/);
+    assert.equal(await ev(`rem_cut.value + '/' + rem_res.value`), '3250/3550');   // the node's own, not the defaults
     assert.equal(await ev(`rem_name.value + ' ' + rem_pwr.value`), 'Solar Rept 22');
     assert.equal(await ev(`document.querySelector('.rem_who').textContent`), 'Solar Rept (0558031D…)');
     await fresh({ keep: true }); mesh.nodes[SOLAR].dropStatus = 99; await connect();

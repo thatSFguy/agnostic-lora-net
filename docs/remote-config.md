@@ -145,6 +145,20 @@ cell is neither encrypted nor signed: anyone in range can read it.
 Consoles and the controller see `[loc] <id> cell=G22RD5` (or `cell=none`) in `info` and
 before every `[status]` line; `battdump` prints it for nodes that have one.
 
+### 3.4 Settings in the status reply
+
+Since v0.19.0-6 a status reply also carries the settings it did not show before: the
+low-battery cut-off and resume level, the beacon interval and sleep (7 bytes after the cell,
+whose 4 bytes are then always sent, zero for none; `lib/mesh/telemetry.h`). They cost
+nothing unasked: a node sends a status reply only to a status query, at most once per
+cool-down. The gateway prints them before `[status]`:
+
+    [set] <id> lowbatt=3300/3600|off beacon=120|auto sleep=0|1
+
+The desktop app and the set-up page fill their setting fields from it. A node with older
+firmware sends no `[set]` line; readers older than it ignore the extra bytes. The room they
+take can leave one neighbour fewer in a reply that was already full.
+
 This means **no new radio code** is needed for remote config — only the signed-control
 envelope and key handling. The risky part isn't applying a setting; it's applying a
 *critical* one network-wide. That's §4.

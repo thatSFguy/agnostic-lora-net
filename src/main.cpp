@@ -2121,6 +2121,18 @@ static void telem_print_status(node_id_t origin, const mesh::TelemMsg& m) {
     if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
     Serial.println(line);
+    if (m.has_settings) {   // `[set] <id> lowbatt=<cut>/<resume>|off beacon=<s>|auto sleep=0|1`
+        char lb[16], bc[8];
+        if (m.cut_mv) snprintf(lb, sizeof(lb), "%u/%u", (unsigned)m.cut_mv, (unsigned)m.resume_mv);
+        else snprintf(lb, sizeof(lb), "off");
+        if (m.beacon_s) snprintf(bc, sizeof(bc), "%u", (unsigned)m.beacon_s);
+        else snprintf(bc, sizeof(bc), "auto");
+        snprintf(line, sizeof(line), "[set] %s lowbatt=%s beacon=%s sleep=%u", orighx, lb, bc, m.sleep ? 1u : 0u);
+#ifdef AGN_BLE
+        if (ble_connected && !ble_rnode_on()) bleuart.println(line);
+#endif
+        Serial.println(line);
+    }
     const char* role = (m.flags & (mesh::TELEM_FLAG_COMPANION | mesh::TELEM_FLAG_BLE)) ? "companion" : "repeater";
     unsigned ble = (m.flags & mesh::TELEM_FLAG_BLE) ? 1u : 0u;
     // `name=` is LAST because a friendly name may contain spaces (controller captures to EOL).
@@ -2182,7 +2194,7 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
                 uint8_t nn = 0;
                 // One frame: a reply that does not fit is never sent, so list what fits.
                 const uint8_t room = mesh::telem_reply_room(AGN_FW_VERSION, node_name, my_cell,
-                                                            MAX_PAYLOAD - HEADER_BYTES);
+                                                            MAX_PAYLOAD - HEADER_BYTES, true);
                 if (router) {
                     const mesh::NeighborTable& nt = router->neighbors();
                     for (uint8_t i = 0; i < mesh::MAX_NEIGHBORS && nn < room; i++) {
@@ -2207,10 +2219,13 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
 #ifdef AGN_BLE
                 if (ble_advertising) flags |= mesh::TELEM_FLAG_BLE;   // proof-of-config: report advertising state
 #endif
+                mesh::TelemSettings set;            // what the reply does not otherwise show
+                set.cut_mv = pwr_cut_mv; set.resume_mv = pwr_resume_mv;
+                set.beacon_s = (uint16_t)(net_beacon_cfg / 1000); set.sleep = pwr_sleep;
                 uint16_t rlen = mesh::telem_build_reply(batt_last_mv, pp1,
                         (uint16_t)((millis() - boot_ms) / 60000u),
                         radio.config().power_dbm, radio.config().sf, flags, AGN_FW_VERSION,
-                        node_name, nbrs, nn, my_cell, r, sizeof(r));
+                        node_name, nbrs, nn, my_cell, &set, r, sizeof(r));
                 if (rlen) send_loc_unicast(net.src, r, rlen, PKT_TELEM);
             }
         }

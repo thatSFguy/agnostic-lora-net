@@ -407,7 +407,9 @@ function renderDetail() {
     ${nb ? `<table><thead><tr><th>Node</th><th>It hears</th><th>Hears it</th><th>Signal</th></tr></thead><tbody>${nb}</tbody></table>
       <p class="note">"Signal": how this node hears the neighbour; "there": how the neighbour hears it. "Hears it" and "there" come from the neighbour's own report. "One way": one side does not hear the other.</p>`
       : '<p class="muted">None reported yet.</p>'}`;
-  const key = [v.id, v.acl, !!(gw && gw.key_pub), gw && gw.running].join('|');
+  // redrawn when the node reports other settings (a fresh reply after a Set), not while typing
+  const key = [v.id, v.acl, !!(gw && gw.key_pub), gw && gw.running,
+    JSON.stringify(v.status && v.status.settings || null), v.status && v.status.name].join('|');
   if (key !== setKey || !$('#settings')) {
     el.innerHTML = `<div id="dinfo">${info}</div><div id="settings">${settingsHtml(v)}</div>`;
     setKey = key; bindSettings(v);
@@ -447,16 +449,23 @@ function settingsHtml(v) {
     <p><button class="primary" id="approve">Approve this node</button></p>
     <p class="note">Approve only nodes you or someone you trust put up. The node must also trust this key (its <code>ctrlkey</code>), or it ignores the commands.</p>`;
   const s = v.status || {};
+  // beacon, cut-off and sleep: in the node's reply since firmware 0.19.0-6 (`settings`)
+  const st = s.settings || {}, lb = st.lowbatt, old = 'this node does not report it (firmware before 0.19.0-6)';
+  const lbOn = !!(lb && lb[0]);
+  const lbNow = !lb ? old : lbOn ? `on, ${lb[0]} mV, resume ${lb[1]} mV` : 'off';
+  const bcNow = st.beacon_s == null ? old : st.beacon_s ? `${st.beacon_s} s` : 'automatic';
+  const slNow = st.sleep == null ? old : st.sleep ? 'on' : 'off';
   return `<h2>Settings <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· one at a time, each signed and confirmed by the node</span></h2>
     <div class="set">
       <span class="lab">Name</span><span class="ins"><input type="text" id="s-name" maxlength="20" value="${esc(s.name || '')}"></span><button data-send="name">Set</button>
       <span class="lab">Transmit power</span><span class="ins"><input type="number" id="s-power" min="-9" max="22" step="1" value="${esc(s.power_dbm ?? '')}" style="width:5.5em"> dBm</span><button data-send="power">Set</button>
       <span class="hint">Lowering it is on trial for 60 s: keep it, or the node goes back. Power set here holds while this app runs; 6 h after the app last reaches the node, it returns to its saved power.</span>
-      <span class="lab">Beacon interval</span><span class="ins"><input type="number" id="s-beacon" min="0" max="600" placeholder="automatic" style="width:7em"> s</span><button data-send="beacon">Set</button>
-      <span class="hint">Empty or 0 = automatic; otherwise 5 to 600 s.</span>
-      <span class="lab">Low-battery cut-off</span><span class="ins"><input type="number" id="s-cut" min="2800" max="4000" step="50" value="3300" style="width:5.5em">mV · resume<input type="number" id="s-res" min="2950" max="4300" step="50" value="3600" style="width:5.5em">mV<button data-send="lowbatt" data-val="0">Turn off</button></span><button data-send="lowbatt" data-val="1">Turn on</button>
-      <span class="hint">Below the cut-off the node stops sending until the battery reaches the resume level (cut-off + 300 mV unless you change it). A node does not report this setting over the air, so the fields show the usual values, not the node's.</span>
-      <span class="lab">Sleep</span><span class="ins"><select id="s-sleep"><option value="0">off</option><option value="1">on: the processor sleeps between radio events</option></select></span><button data-send="sleep">Set</button>
+      <span class="lab">Beacon interval</span><span class="ins"><input type="number" id="s-beacon" min="0" max="600" placeholder="automatic" value="${st.beacon_s ? st.beacon_s : ''}" style="width:7em"> s</span><button data-send="beacon">Set</button>
+      <span class="hint">Now: ${esc(bcNow)}. Empty or 0 = automatic; otherwise 5 to 600 s.</span>
+      <span class="lab">Low-battery cut-off</span><span class="ins"><input type="number" id="s-cut" min="2800" max="4000" step="50" value="${lbOn ? lb[0] : 3300}" style="width:5.5em">mV · resume<input type="number" id="s-res" min="2950" max="4300" step="50" value="${lbOn ? lb[1] : 3600}" style="width:5.5em">mV<button data-send="lowbatt" data-val="0">Turn off</button></span><button data-send="lowbatt" data-val="1">Turn on</button>
+      <span class="hint">Now: ${esc(lbNow)}. Below the cut-off the node stops sending until the battery reaches the resume level (cut-off + 300 mV unless you change it).</span>
+      <span class="lab">Sleep</span><span class="ins"><select id="s-sleep"><option value="0">off</option><option value="1"${st.sleep ? ' selected' : ''}>on: the processor sleeps between radio events</option></select></span><button data-send="sleep">Set</button>
+      <span class="hint">Now: ${esc(slNow)}.</span>
       <span class="lab">Location</span><span class="ins"><input type="text" id="s-loc" placeholder="none" value="${esc(locDraft[v.id] ?? s.cell ?? '')}" style="width:11em"><button id="locpick" title="Click a spot on the map to fill this in">Pick on map</button>${placed[v.id] ? '<button class="link" id="locfrommap" title="The 1 km cell around where you placed it on the map">from its map place</button>' : ''}</span><button data-send="loc">Set</button>
       <span class="hint" id="locwhere"></span>
       <span class="hint">A 1 km map cell (6 characters), or type latitude, longitude. The node broadcasts the cell to everyone in range. Empty = none.</span>

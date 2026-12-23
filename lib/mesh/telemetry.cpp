@@ -19,8 +19,15 @@ uint16_t telem_build_query(node_id_t target, uint8_t* out, uint16_t cap) {
     return 17;
 }
 
-uint8_t telem_reply_room(const char* fw, const char* name, uint32_t cell, uint16_t cap) {
-    uint16_t fixed = 12 + (cell_ok(cell) ? CELL_BYTES : 0);
+// Bytes after the neighbour list: the cell, and the settings after it.
+static uint16_t reply_tail(uint32_t cell, bool with_settings) {
+    if (with_settings) return CELL_BYTES + TELEM_SETTINGS_BYTES;
+    return cell_ok(cell) ? CELL_BYTES : 0;
+}
+
+uint8_t telem_reply_room(const char* fw, const char* name, uint32_t cell, uint16_t cap,
+                         bool with_settings) {
+    uint16_t fixed = 12 + reply_tail(cell, with_settings);
     for (uint8_t i = 0; fw && fw[i] && i < TELEM_FW_MAX; i++) fixed++;
     for (uint8_t i = 0; name && name[i] && i < TELEM_NAME_MAX; i++) fixed++;
     if (cap < fixed) return 0;
@@ -33,13 +40,22 @@ uint16_t telem_build_reply(uint16_t mv, uint8_t pct_plus1, uint16_t uptime_min,
                            const char* fw, const char* name,
                            const TelemNbr* nbrs, uint8_t n_nbrs, uint32_t cell,
                            uint8_t* out, uint16_t cap) {
+    return telem_build_reply(mv, pct_plus1, uptime_min, power_dbm, sf, flags, fw, name,
+                             nbrs, n_nbrs, cell, nullptr, out, cap);
+}
+
+uint16_t telem_build_reply(uint16_t mv, uint8_t pct_plus1, uint16_t uptime_min,
+                           int8_t power_dbm, uint8_t sf, uint8_t flags,
+                           const char* fw, const char* name,
+                           const TelemNbr* nbrs, uint8_t n_nbrs, uint32_t cell,
+                           const TelemSettings* set, uint8_t* out, uint16_t cap) {
     uint8_t fw_len = 0;
     while (fw && fw[fw_len] && fw_len < TELEM_FW_MAX) fw_len++;
     uint8_t name_len = 0;
     while (name && name[name_len] && name_len < TELEM_NAME_MAX) name_len++;
     if (n_nbrs > TELEM_NBR_MAX) n_nbrs = TELEM_NBR_MAX;
     uint16_t need = (uint16_t)(10 + fw_len + 1 + name_len + 1 + n_nbrs * 21 +
-                               (cell_ok(cell) ? CELL_BYTES : 0));
+                               reply_tail(cell, set != nullptr));
     if (cap < need) return 0;
     uint8_t* p = out;
     *p++ = TELEM_REPLY;
@@ -61,7 +77,15 @@ uint16_t telem_build_reply(uint16_t mv, uint8_t pct_plus1, uint16_t uptime_min,
         *p++ = (uint8_t)nbrs[i].snr;
         put_u16(p, (uint16_t)nbrs[i].rssi); p += 2;
     }
-    if (cell_ok(cell)) cell_write(p, cell);
+    if (set) {
+        cell_write(p, cell_ok(cell) ? cell : 0); p += CELL_BYTES;   // zero = none
+        put_u16(p, set->cut_mv); p += 2;
+        put_u16(p, set->resume_mv); p += 2;
+        put_u16(p, set->beacon_s); p += 2;
+        *p++ = set->sleep ? 1 : 0;
+    } else if (cell_ok(cell)) {
+        cell_write(p, cell);
+    }
     return need;
 }
 
@@ -104,7 +128,15 @@ bool telem_parse(const uint8_t* msg, uint16_t len, TelemMsg* out) {
                 out->nbrs[i].snr  = (int8_t)*p++;
                 out->nbrs[i].rssi = (int16_t)get_u16(p); p += 2;
             }
-            if ((uint16_t)(p - msg) + CELL_BYTES <= len) out->cell = cell_read(p);
+            if ((uint16_t)(p - msg) + CELL_BYTES <= len) { out->cell = cell_read(p); p += CELL_BYTES;
+                if ((uint16_t)(p - msg) + TELEM_SETTINGS_BYTES <= len) {
+                    out->has_settings = true;
+                    out->cut_mv    = get_u16(p); p += 2;
+                    out->resume_mv = get_u16(p); p += 2;
+                    out->beacon_s  = get_u16(p); p += 2;
+                    out->sleep     = (*p & 1) != 0;
+                }
+            }
             return true;
         }
         default:

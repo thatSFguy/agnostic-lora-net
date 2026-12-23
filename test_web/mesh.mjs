@@ -55,6 +55,7 @@ export class Mesh {
     else if (c === 'status') { this.say('status query sent'); if (!n) return; if (n.dropStatus > 0) { n.dropStatus--; return; }
       // the nbr line is what the far node hears: it must not be taken for our own measurement
       this.say(`[loc] ${a} cell=${n.cell || 'none'}`);
+      this.say(`[set] ${a} lowbatt=3250/3550 beacon=auto sleep=1`);
       this.say(`[status] ${a} fw=0.18.0-56-gabc up=450min sf=7 pwr=22 batt=4061mV/90% role=repeater ble=0 name=${n.name}`, `  nbr ${SOLAR} q_rx=100 q_tx=100 rssi=-13 snr=12`); }
     else if (c === 'ctrlsend') this.signed(Buffer.from(a, 'hex'));
     else if (c === 'fwquery') { if (!n) return; const f = n.fw, total = Math.ceil(f.size / 192), miss = [];

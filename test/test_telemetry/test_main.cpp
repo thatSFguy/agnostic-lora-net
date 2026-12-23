@@ -132,6 +132,45 @@ static void test_reply_with_location_and_room() {
     }
 }
 
+static void test_reply_with_settings() {
+    TelemNbr nbrs[TELEM_NBR_MAX];
+    for (uint8_t i = 0; i < TELEM_NBR_MAX; i++) nbrs[i] = { nid_from_u32(i + 1u), 90, 80, 5, -90 };
+    const char* fw = "0.19.0-6-gabcdef"; const char* name = "a name of 20 letters";
+    const uint16_t frame = 255 - 41;
+    TelemSettings set; set.cut_mv = 3300; set.resume_mv = 3600; set.beacon_s = 120; set.sleep = true;
+    uint8_t b[255]; TelemMsg m;
+    for (uint32_t cell : { 0u, 0x80858694u }) {
+        uint8_t k = telem_reply_room(fw, name, cell, frame, true);
+        TEST_ASSERT_TRUE(k <= telem_reply_room(fw, name, cell, frame));
+        uint16_t n = telem_build_reply(1, 1, 1, 10, 9, 0, fw, name, nbrs, k, cell, &set, b, frame);
+        TEST_ASSERT_TRUE(n > 0);
+        TEST_ASSERT_EQUAL_UINT16(0, telem_build_reply(1, 1, 1, 10, 9, 0, fw, name, nbrs, (uint8_t)(k + 1), cell, &set, b, frame));
+        TEST_ASSERT_TRUE(telem_parse(b, n, &m));
+        TEST_ASSERT_EQUAL_UINT8(k, m.n_nbrs);
+        TEST_ASSERT_EQUAL_UINT32(cell, m.cell);
+        TEST_ASSERT_TRUE(m.has_settings);
+        TEST_ASSERT_EQUAL_UINT16(3300, m.cut_mv);
+        TEST_ASSERT_EQUAL_UINT16(3600, m.resume_mv);
+        TEST_ASSERT_EQUAL_UINT16(120, m.beacon_s);
+        TEST_ASSERT_TRUE(m.sleep);
+        // a reader of the layout before: the cell, the settings after it ignored
+        TEST_ASSERT_TRUE(telem_parse(b, (uint16_t)(n - TELEM_SETTINGS_BYTES), &m));
+        TEST_ASSERT_FALSE(m.has_settings);
+        TEST_ASSERT_EQUAL_UINT32(cell, m.cell);
+    }
+    // no settings given: as before, and the reader says so
+    uint16_t n = telem_build_reply(1, 1, 1, 10, 9, 0, "x", "", nbrs, 1, 0, nullptr, b, sizeof(b));
+    TEST_ASSERT_TRUE(telem_parse(b, n, &m));
+    TEST_ASSERT_FALSE(m.has_settings);
+    // all off
+    TelemSettings off;
+    n = telem_build_reply(1, 1, 1, 10, 9, 0, "x", "", nbrs, 1, 0, &off, b, sizeof(b));
+    TEST_ASSERT_TRUE(telem_parse(b, n, &m));
+    TEST_ASSERT_TRUE(m.has_settings);
+    TEST_ASSERT_EQUAL_UINT16(0, m.cut_mv);
+    TEST_ASSERT_FALSE(m.sleep);
+}
+
 static void test_cache_upsert_and_eviction() {
     TelemCache c;
     c.upsert(nid_from_u32(0xAAAA0001u), 4000, 81, 0, 1000);
@@ -164,6 +203,7 @@ int main(int, char**) {
     RUN_TEST(test_cell_text_and_bytes);
     RUN_TEST(test_batt_with_location);
     RUN_TEST(test_reply_with_location_and_room);
+    RUN_TEST(test_reply_with_settings);
     RUN_TEST(test_query_roundtrip);
     RUN_TEST(test_reply_roundtrip);
     RUN_TEST(test_parse_rejects_malformed);
