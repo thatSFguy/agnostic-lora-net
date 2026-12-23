@@ -68,7 +68,15 @@ public:
 #endif
         Wire.beginTransmission(AGN_SCREEN_ADDR);
         present_ = Wire.endTransmission() == 0;
-        if (!present_) return;
+        if (!present_) {
+            // Nothing answered: let go of the pins. The reset pin goes low: on a Heltec V4 with a
+            // colour screen instead of the OLED it is the backlight, which would stay lit.
+            Wire.end();
+#if defined(AGN_SCREEN_RST)
+            digitalWrite(AGN_SCREEN_RST, LOW);
+#endif
+            return;
+        }
         g_.setBusClock(400000);
         g_.setI2CAddress(AGN_SCREEN_ADDR << 1);
         g_.begin();

@@ -272,7 +272,7 @@ pio run  -e heltec-t114-nrf52840          # Heltec Mesh Node T114 (nRF52840 + SX
 pio run  -e rak-3401-nrf52840             # RAK3401 + RAK13302 1 W radio (nRF52840 + SX1262)
 pio run  -e seeed-xiaowio-esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
 pio run  -e heltec-v3-esp32s3             # Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262, screen)
-pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)
+pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262, OLED if fitted)
 pio run  -e lilygo-tlorav21-esp32         # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
 ```
 
@@ -293,6 +293,9 @@ frames it hears, corrects its carrier and remembers the value (`trim=` in `info`
 screen shows the node's name, how many nodes it reaches, signal, traffic, the Bluetooth PIN
 while a phone can pair, battery and uptime. It goes off after a
 minute; the button on GPIO 12 lights it again. On a node set to sleep it only comes on by the button.
+
+The **Heltec V4** is sold with the V3's OLED, with a colour screen or with none. It looks for the
+OLED at start-up and shows the page if one answers. The colour screen is not used yet.
 
 The **Heltec T114** shows the same page on its colour screen, with the name in cyan. The user
 button lights it again. While the screen is off, its supply and backlight are switched off. The setup
@@ -320,7 +323,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | twelve, listed above; a status screen on the T-LoRa, the Wio Tracker L1, the Heltec V3 and the T114 |
+| Boards | many, including displays and ESP32 Bluetooth | twelve, listed above; a status screen on the T-LoRa, the Wio Tracker L1, the Heltec V3 and V4 and the T114 |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured

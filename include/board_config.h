@@ -119,6 +119,16 @@
 #    define LORA_FEM_TX_EN     46
 #  endif
 
+// Screen: some V4s have the V3's 0.96" OLED (MeshCore's heltec_v4_oled pins), some a colour
+// screen, some none. Screen::begin() looks for the OLED at start-up and leaves it alone if
+// nothing answers. On a colour-screen V4 these pins are its display clock (17), reset (18) and
+// backlight (21); the look costs a flicker. The colour screen itself is not driven.
+#  define AGN_SCREEN_SDA 17
+#  define AGN_SCREEN_SCL 18
+#  define AGN_SCREEN_RST 21
+#  define AGN_SCREEN_BUTTON 0           // PRG, also the start-up pin: do not hold it while powering on
+#  define AGN_SCREEN_BUTTON_LOW         // pull-up on the board
+
 #elif defined(AGN_BOARD_HELTEC_V3_ESP32S3)
 // Heltec WiFi LoRa 32 V3. ESP32-S3 + SX1262, 1.8 V TCXO on DIO3, antenna switch on DIO2, no
 // front-end module. USB through a CP2102 serial chip on UART0. Pins from Meshtastic's and

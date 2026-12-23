@@ -57,6 +57,8 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
+- 2026-12: `heltec-v4-esp32s3` looks for the V3's OLED at start-up (U8g2 added): 711797 / 720896
+  flash, 100692 / 104448 RAM, inside the budget, which is unchanged.
 - 2026-12: `heltec-t114-nrf52840` gets its colour screen (U8g2 drawing into a 4 kB buffer, sent
   over SPI1): about 9 kB flash and 5 kB RAM over its baseline, inside the budget, which is unchanged.
 - 2026-12: `heltec-t114-nrf52840` (Heltec Mesh Node T114) and `rak-3401-nrf52840`
