@@ -313,7 +313,7 @@ prov.onLine = t => {
   else if (/^KISS off \(persisted\)/.test(t)) { kissPaused = kissSaved = false; pausedNodes.delete(provNodeId); mark('ck-kiss','','off'); }
   // repeater power: `sleep on …|sleep off`, `lowbatt off …|lowbatt cut=…mV resume=…mV (…)`
   if ((m=t.match(/^sleep (on|off)/))) { $('sleep_val').textContent = m[1]; pwrPill(); }
-  if ((m=t.match(/^lowbatt cut=(\d+)mV resume=(\d+)mV/))) { $('lb_val').textContent = m[1]+' mV, resume '+m[2]+' mV'
+  if ((m=t.match(/^lowbatt cut=(\d+)mV resume=(\d+)mV/))) { lbFill($('lb_cut'), $('lb_res'), m[1], m[2]); $('lb_val').textContent = m[1]+' mV, resume '+m[2]+' mV'
       + (/NOT calibrated/.test(t) ? ' (inactive: calibrate the battery first)' : ''); pwrPill(); }
   else if (/^lowbatt off/.test(t)) { $('lb_val').textContent = 'off'; pwrPill(); }
   roleShow();
@@ -467,6 +467,12 @@ $('kiss_on').onclick=()=>{ if(needConn()) kissOn(); };
 $('kiss_off').onclick=()=>{ if(needConn()) act('Turning Reticulum mode off','kiss off',/^KISS off/,()=>'Reticulum mode off'); };
 $('sleep_on').onclick=()=>{ if(needConn()) act('Turning sleep on','sleep on',/^sleep on/,()=>'Sleep on'); };
 $('sleep_off').onclick=()=>{ if(needConn()) act('Turning sleep off','sleep off',/^sleep off/,()=>'Sleep off'); };
+// Low-battery cut-off fields: 3300 mV and resume at cut + 300 until the node reports its own, so
+// turning it on is one click. The resume level follows the cut level until it is typed in.
+function lbPair(cut, res){ res.addEventListener('input',()=>{ res.dataset.own='1'; });
+  cut.addEventListener('input',()=>{ const c=+cut.value; if(!res.dataset.own && c>=2800 && c<=4000) res.value=c+300; }); }
+function lbFill(cut, res, c, r){ cut.value=c; res.value=r; delete res.dataset.own; }
+lbPair($('lb_cut'), $('lb_res'));
 $('lb_set').onclick=()=>{ if(!needConn())return; const c=+$('lb_cut').value, r=+$('lb_res').value;
   if(!(c>=2800&&c<=4000)){ say('bad','✗ The cut level must be 2800 to 4000 mV'); return; }
   act('Low-battery cut-off','lowbatt '+c+(r>0?' '+r:''),/^lowbatt |^usage: lowbatt/); };

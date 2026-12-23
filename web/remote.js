@@ -223,6 +223,7 @@ $('rem_lb_set').onclick = () => { const t = remTarget(); if (!t) return;
   const cut = Math.round(+$('rem_cut').value || 0), res = Math.round(+$('rem_res').value || 0);
   if (cut < 2800 || cut > 4000 || (res !== 0 && res < cut + 150)) { rlog('✗ cut-off: 2800 to 4000 mV; resume empty or at least cut-off + 150 mV'); return; }
   ctrlSet(t, 6, valU16(cut, res)); };
+lbPair($('rem_cut'), $('rem_res'));
 $('rem_lb_off').onclick = () => { const t = remTarget(); if (t) ctrlSet(t, 6, valU16(0, 0)); };
 $('rem_loc_set').onclick = () => { const t = remTarget(); if (!t) return; const c = locCell($('rem_loc').value);
   if (!c) { rlog('✗ location: ' + LOC_BAD); return; }

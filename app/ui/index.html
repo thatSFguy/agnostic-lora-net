@@ -454,8 +454,8 @@ function settingsHtml(v) {
       <span class="hint">Lowering it is on trial for 60 s: keep it, or the node goes back. Power set here holds while this app runs; 6 h after the app last reaches the node, it returns to its saved power.</span>
       <span class="lab">Beacon interval</span><span class="ins"><input type="number" id="s-beacon" min="0" max="600" placeholder="automatic" style="width:7em"> s</span><button data-send="beacon">Set</button>
       <span class="hint">Empty or 0 = automatic; otherwise 5 to 600 s.</span>
-      <span class="lab">Low-battery cut-off</span><span class="ins"><input type="number" id="s-cut" min="2800" max="4000" placeholder="off" style="width:5.5em">mV · resume<input type="number" id="s-res" placeholder="auto" style="width:5.5em">mV</span><button data-send="lowbatt">Set</button>
-      <span class="hint">Empty = off. Below the cut-off the node stops sending until the battery reaches the resume level.</span>
+      <span class="lab">Low-battery cut-off</span><span class="ins"><input type="number" id="s-cut" min="2800" max="4000" step="50" value="3300" style="width:5.5em">mV · resume<input type="number" id="s-res" min="2950" max="4300" step="50" value="3600" style="width:5.5em">mV<button data-send="lowbatt" data-val="0">Turn off</button></span><button data-send="lowbatt" data-val="1">Turn on</button>
+      <span class="hint">Below the cut-off the node stops sending until the battery reaches the resume level (cut-off + 300 mV unless you change it). A node does not report this setting over the air, so the fields show the usual values, not the node's.</span>
       <span class="lab">Sleep</span><span class="ins"><select id="s-sleep"><option value="0">off</option><option value="1">on: the processor sleeps between radio events</option></select></span><button data-send="sleep">Set</button>
       <span class="lab">Location</span><span class="ins"><input type="text" id="s-loc" placeholder="none" value="${esc(locDraft[v.id] ?? s.cell ?? '')}" style="width:11em"><button id="locpick" title="Click a spot on the map to fill this in">Pick on map</button>${placed[v.id] ? '<button class="link" id="locfrommap" title="The 1 km cell around where you placed it on the map">from its map place</button>' : ''}</span><button data-send="loc">Set</button>
       <span class="hint" id="locwhere"></span>
@@ -477,6 +477,11 @@ function bindSettings(v) {
   }
   const lm = $('#locfrommap'); if (lm) lm.onclick = () => { const c = cellOf(placed[v.id]); if (c) { li.value = c; li.oninput(); } };
   const lp = $('#locpick'); if (lp) lp.onclick = () => startPicking(v.id);
+  const sc = $('#s-cut'), sr = $('#s-res');
+  if (sc && sr) {   // the resume level follows the cut-off until it is typed in
+    sr.oninput = () => { sr.dataset.own = '1'; };
+    sc.oninput = () => { const c = +sc.value; if (!sr.dataset.own && c >= 2800 && c <= 4000) sr.value = c + 300; };
+  }
   const ap = $('#approve'); if (ap) ap.onclick = () => approve(v.id, true);
   const rv = $('#revoke'); if (rv) rv.onclick = () => approve(v.id, false);
   document.querySelectorAll('#settings button[data-send]').forEach((b) => {
@@ -492,7 +497,13 @@ function bindSettings(v) {
         name: () => $('#s-name').value,
         power: () => $('#s-power').value,
         beacon: () => $('#s-beacon').value || 0,
-        lowbatt: () => ({ cutoff: $('#s-cut').value || 0, resume: $('#s-res').value || 0 }),
+        lowbatt: () => {
+          if (b.dataset.val === '0') return { cutoff: 0, resume: 0 };
+          const c = +$('#s-cut').value, r = +$('#s-res').value || 0;
+          if (!(c >= 2800 && c <= 4000)) throw 'Cut-off: 2800 to 4000 mV';
+          if (r && r < c + 150) throw 'Resume: at least the cut-off + 150 mV';
+          return { cutoff: c, resume: r };
+        },
         sleep: () => $('#s-sleep').value === '1',
         loc: () => { const t = locText($('#s-loc').value); if (t == null) throw 'Location: not a map cell or a latitude, longitude'; delete locDraft[v.id]; return t; },
         ble: () => b.dataset.val === '1',

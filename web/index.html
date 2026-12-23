@@ -378,10 +378,10 @@
       </div>
       <div class="row">
         <span class="hint" style="margin:0">cut-off: <b id="lb_val">—</b></span>
-        <input id="lb_cut" type="number" min="2800" max="4000" step="50" placeholder="cut mV (3300)" style="width:9rem">
-        <input id="lb_res" type="number" min="2950" max="4300" step="50" placeholder="resume mV (cut + 300)" style="width:12rem">
-        <button class="act" id="lb_set">Set cut-off</button>
-        <button class="act" id="lb_off">Off</button>
+        <label class="hint" style="margin:0">cut <input id="lb_cut" type="number" min="2800" max="4000" step="50" value="3300" style="width:6rem"> mV</label>
+        <label class="hint" style="margin:0">resume <input id="lb_res" type="number" min="2950" max="4300" step="50" value="3600" style="width:6rem"> mV</label>
+        <button class="act" id="lb_set">Turn on</button>
+        <button class="act" id="lb_off">Turn off</button>
       </div>
     </div>
 
@@ -492,9 +492,9 @@
     <div class="row"><span class="lab">Sleep</span>
       <button class="act" id="rem_sleep_on">On</button><button class="act" id="rem_sleep_off">Off</button></div>
     <div class="row"><span class="lab">Low-battery cut-off</span>
-      <input type="number" id="rem_cut" placeholder="cut mV (3300)" style="width:9rem">
-      <input type="number" id="rem_res" placeholder="resume mV" style="width:9rem">
-      <button class="act" id="rem_lb_set">Set</button><button class="act" id="rem_lb_off">Off</button></div>
+      <label class="hint" style="margin:0">cut <input type="number" id="rem_cut" min="2800" max="4000" step="50" value="3300" style="width:6rem"> mV</label>
+      <label class="hint" style="margin:0">resume <input type="number" id="rem_res" min="2950" max="4300" step="50" value="3600" style="width:6rem"> mV</label>
+      <button class="act" id="rem_lb_set">Turn on</button><button class="act" id="rem_lb_off">Turn off</button></div>
     <div class="row"><span class="lab">Location</span>
       <input type="text" id="rem_loc" placeholder="latitude, longitude" style="width:18rem">
       <button class="act" id="rem_loc_pick" type="button">Pick on map</button>
