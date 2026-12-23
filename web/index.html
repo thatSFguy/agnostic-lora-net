@@ -342,6 +342,7 @@
       <div class="row">
         <span class="hint" style="margin:0">cell: <b id="loc_val">—</b></span>
         <input id="loc_in" type="text" placeholder="latitude, longitude (37.82, -122.48)" style="width:18rem">
+        <button class="act" id="loc_pick" type="button">Pick on map</button>
         <button class="act" id="loc_set">Set</button>
         <button class="act" id="loc_off">Remove</button>
       </div>
@@ -496,6 +497,7 @@
       <button class="act" id="rem_lb_set">Set</button><button class="act" id="rem_lb_off">Off</button></div>
     <div class="row"><span class="lab">Location</span>
       <input type="text" id="rem_loc" placeholder="latitude, longitude" style="width:18rem">
+      <button class="act" id="rem_loc_pick" type="button">Pick on map</button>
       <button class="act" id="rem_loc_set">Set</button><button class="act" id="rem_loc_off">Remove</button></div>
     <div class="row"><span class="lab">TX power</span>
       <input type="range" id="rem_pwr" min="-9" max="22" value="14" style="flex:1;min-width:10rem">
@@ -557,5 +559,13 @@
 <script src="sixcell.js"></script>
 <script src="hub.js"></script>
 <script src="remote.js"></script>
+<script src="locpick.js"></script>
+<script>
+  LocPick.attach($('loc_in'), $('loc_pick'), () => $('loc_val').textContent);
+  LocPick.attach($('rem_loc'), $('rem_loc_pick'), () => {
+    const t = $('rem_target').value.trim().toUpperCase();
+    return remNodes.has(t) ? remNodes.get(t).cell : '';
+  });
+</script>
 </body>
 </html>
