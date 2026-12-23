@@ -327,7 +327,7 @@ static void rf_save(const RadioCfg& c) {
 // persisted. Single-point suffices: a resistive divider is linear through zero.
 #if defined(AGN_BOARD_SEEED_XIAOWIO_NRF52840)
   #define AGN_VBAT_PIN PIN_VBAT
-  #define AGN_VBAT_EN  VBAT_ENABLE        // drive LOW to connect the divider
+  #define AGN_VBAT_EN  VBAT_ENABLE        // LOW connects the divider; kept LOW (see batt_raw)
 #elif defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840)
   #define AGN_VBAT_PIN PIN_VBAT           // D16 (P0.31, AIN7); 10k/20k divider (2:1)
   #define AGN_VBAT_EN  BAT_READ           // BAT_CTL (P0.04): drive HIGH to connect
@@ -392,8 +392,12 @@ static uint16_t batt_raw() {
     for (uint8_t i = 0; i < 8; i++) acc += analogRead(AGN_VBAT_PIN);
   #endif
   #ifdef AGN_VBAT_EN
-  #if defined(AGN_VBAT_EN_AUTO) || AGN_VBAT_EN_ON == LOW
-    pinMode(AGN_VBAT_EN, INPUT);         // floating pin = divider off
+  #if defined(AGN_VBAT_EN_AUTO)
+    pinMode(AGN_VBAT_EN, INPUT);         // the board holds it at its off level
+  #elif AGN_VBAT_EN_ON == LOW
+    // Left driven LOW, as the variant's initVariant and MeshCore leave it: floating, the pin would
+    // see the battery through the divider (up to 3.9 V on P0.14, over the nRF52840's 3.6 V limit,
+    // per Seeed's XIAO nRF52840 notes). The divider draws about 3 uA (1 M + 510 k).
   #else
     pinMode(AGN_VBAT_EN, OUTPUT); digitalWrite(AGN_VBAT_EN, LOW);   // active-high gate: drive it off again
   #endif

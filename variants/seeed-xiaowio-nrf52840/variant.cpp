@@ -62,7 +62,7 @@ void initVariant() {
   // digitalWrite(VBAT_ENABLE, HIGH);
   //  This was taken from Seeed github butis not coherent with the doc,
   //  VBAT_ENABLE should be kept to LOW to protect P0.14, (1500/500)*(4.2-3.3)+3.3 = 3.9V > 3.6V
-  //  This induces a 3mA current in the resistors :( but it's better than burning the nrf
+  //  This induces a 3 uA current in the resistors (1M + 510k), better than burning the nrf
   digitalWrite(VBAT_ENABLE, LOW);
 
   // Low charging current (50mA)

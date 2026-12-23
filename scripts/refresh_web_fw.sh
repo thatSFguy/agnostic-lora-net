@@ -26,4 +26,4 @@ printf '%s' "$V" > web/fw/version.txt
 echo "web/fw/version.txt = $V"
 
 echo "web/fw/ refreshed — open http://localhost:8000/web/ and set firmware source to ./fw/"
-echo "note: ESP32 boards flash in-browser via ESP Web Tools; T1000-E flashes via 'pio run -e seeed-t1000e-nrf52840 -t upload'."
+echo "note: ESP32 boards flash in-browser via ESP Web Tools."

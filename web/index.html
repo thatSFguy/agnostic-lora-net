@@ -151,6 +151,7 @@
         <option value="generic-promicro-nrf52840">Pro Micro nRF52840 (“faketec”)</option>
         <option value="seeed-wiotrackerl1-nrf52840">Wio Tracker L1 / L1 Pro (nRF52840)</option>
         <option value="seeed-solar-nrf52840">SenseCAP Solar Node P1 / P1-Pro (nRF52840)</option>
+        <option value="seeed-t1000e-nrf52840">SenseCAP T1000-E (nRF52840)</option>
         <option value="heltec-t114-nrf52840">Heltec T114 (nRF52840)</option>
         <option value="rak-3401-nrf52840">RAK3401 + RAK13302 1 W radio (nRF52840)</option>
         <option value="seeed-xiaowio-esp32s3">Seeed XIAO ESP32-S3 kit (with Wio-SX1262)</option>
@@ -162,11 +163,11 @@
     </div>
     <p class="hint">You pick the node's serial port; the page restarts it into its bootloader, which
       appears as a <b>new</b> port that you pick once more. Tick "already in bootloader" for a
-      new board or one you have double-tapped reset on. Flash every node with the same version.</p>
+      new board or one you have double-tapped reset on (a T1000-E has no reset button: hold its
+      button while you plug in the cable). Flash every node with the same version.</p>
     <details style="margin:6px 0 12px">
-      <summary class="hint" style="cursor:pointer;margin:0">Other boards and firmware source</summary>
-      <p class="hint">The SenseCAP T1000-E is not on this page yet: build and flash it with
-        <code>pio run -e seeed-t1000e-nrf52840 -t upload</code>. Firmware is served from <code>./fw/</code>
+      <summary class="hint" style="cursor:pointer;margin:0">Firmware source</summary>
+      <p class="hint">Firmware is served from <code>./fw/</code>
         next to this page; to use another copy, give its base URL here.</p>
       <div class="row">
         <input type="text" id="fwBase" value="" placeholder="firmware source (blank = ./fw/)" style="flex:1">
