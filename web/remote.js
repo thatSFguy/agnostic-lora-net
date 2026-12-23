@@ -126,7 +126,7 @@ function remInfo() {
     ['TX power', n.pwr + ' dBm'], ['Spreading factor', 'SF' + n.sf], ['Bluetooth', n.ble ? 'on' : 'off'], ['Role', n.role], ['Location', n.cell],
     ...(n.set ? [['Low-battery cut-off', n.set.lb ? n.set.lb[0] + ' mV, resume ' + n.set.lb[1] + ' mV' : 'off'],
                  ['Beacon interval', n.set.beacon ? n.set.beacon + ' s' : 'automatic'], ['Sleep', n.set.sleep ? 'on' : 'off']]
-              : [['Other settings', 'not reported (firmware before 0.19.0-6)']]),
+              : [['Other settings', 'not reported (firmware before v0.20.0)']]),
     ['Distance', n.hops > 1 ? n.hops + ' hops' : !n.hops ? 'unknown' : 'direct' + (n.rssi !== undefined ? ', heard at ' + n.rssi + ' dBm' : '')],
     ['Read at', new Date(n.read).toLocaleTimeString()]];
   box.replaceChildren(...rows.flatMap(([k, v], i) => { const a = document.createElement('span'), b = document.createElement('div');

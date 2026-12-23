@@ -449,8 +449,8 @@ function settingsHtml(v) {
     <p><button class="primary" id="approve">Approve this node</button></p>
     <p class="note">Approve only nodes you or someone you trust put up. The node must also trust this key (its <code>ctrlkey</code>), or it ignores the commands.</p>`;
   const s = v.status || {};
-  // beacon, cut-off and sleep: in the node's reply since firmware 0.19.0-6 (`settings`)
-  const st = s.settings || {}, lb = st.lowbatt, old = 'this node does not report it (firmware before 0.19.0-6)';
+  // beacon, cut-off and sleep: in the node's reply since firmware v0.20.0 (`settings`)
+  const st = s.settings || {}, lb = st.lowbatt, old = 'this node does not report it (firmware before v0.20.0)';
   const lbOn = !!(lb && lb[0]);
   const lbNow = !lb ? old : lbOn ? `on, ${lb[0]} mV, resume ${lb[1]} mV` : 'off';
   const bcNow = st.beacon_s == null ? old : st.beacon_s ? `${st.beacon_s} s` : 'automatic';

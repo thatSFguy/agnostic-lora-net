@@ -147,7 +147,7 @@ before every `[status]` line; `battdump` prints it for nodes that have one.
 
 ### 3.4 Settings in the status reply
 
-Since v0.19.0-6 a status reply also carries the settings it did not show before: the
+Since v0.20.0 (build 0.19.0-6) a status reply also carries the settings it did not show before: the
 low-battery cut-off and resume level, the beacon interval and sleep (7 bytes after the cell,
 whose 4 bytes are then always sent, zero for none; `lib/mesh/telemetry.h`). They cost
 nothing unasked: a node sends a status reply only to a status query, at most once per
