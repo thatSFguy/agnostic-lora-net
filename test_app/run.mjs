@@ -13,14 +13,19 @@ import * as F from './fake.mjs';
 const { GW, NEAR, FAR, NEW, OLD } = F;
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url))), UI = path.join(ROOT, 'app', 'ui');
-const WIN = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8')).app.windows[0];
+const CONF = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8')).app, WIN = CONF.windows[0];
+// The page's security rules as the packaged app applies them: Tauri adds a nonce to script-src and
+// style-src unless told not to, and with a nonce the browser ignores 'unsafe-inline'.
+const NONCED = ['script', 'style'].filter(k => !(CONF.security.dangerousDisableAssetCspModification || []).includes(k + '-src'));
+const CSP = NONCED.reduce((c, k) => c.replace(k + '-src', k + "-src 'nonce-test'"), CONF.security.csp);
 const COMMANDS = commands();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- web server, browser ----
 const types = { '.html': 'text/html', '.js': 'text/javascript' };
 const server = http.createServer((q, s) => { const p = q.url.split('?')[0], f = path.join(UI, p === '/' ? 'index.html' : path.normalize(p));
-  fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }); s.end(e ? '' : d); }); });
+  fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'application/octet-stream', 'content-security-policy': CSP });
+    s.end(e ? '' : f.endsWith('.html') ? NONCED.reduce((t, k) => t.replaceAll('<' + k, `<${k} nonce="test"`), d.toString()) : d); }); });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const URL_ = `http://127.0.0.1:${server.address().port}/`;
 const exe = process.env.CHROME || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/snap/bin/chromium'].find(f => fs.existsSync(f));
@@ -248,6 +253,8 @@ const tests = {
   },
   async 'firmware: progress, then stop'() {
     await fresh({ snap: sending() }); await click('#tab-fw'); assert.match(await text('#rightbd'), /Ridge.*612 of 1834 chunks.*about 23 min left/); assert.match(await text('#gwbar'), /Sending firmware to Ridge/);
+    const filled = () => ev(`(b => b.firstElementChild.getBoundingClientRect().width / b.clientWidth)(document.querySelector('.bar'))`);
+    assert.ok(Math.abs(await filled() - 612 / 1834) < 0.02, 'the bar shows a third: ' + await filled());
     assert.ok(!await enabled('#fwsend')); assert.ok(!await enabled('#fwgo')); await emit(sending({ have: 700, text: '700 of 1834 chunks' })); assert.match(await text('#fwprog'), /700 of 1834/);
     await click('#fwstop'); assert.equal((await calls('fw_stop')).length, 1); await emit(sending({ phase: 'stopped', text: 'Stopped.' })); assert.ok(!await enabled('#fwstop')); assert.ok(!/min left/.test(await text('#fwprog')));
   },

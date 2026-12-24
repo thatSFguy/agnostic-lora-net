@@ -693,14 +693,14 @@ function renderFw() {
   $('#fwstop').disabled = !fwActive(mine);
   $('#fwgo').disabled = !can || !mine || mine.phase !== 'staged';
   const why = !gw.key_pub ? 'Load the controller key first.' : v.acl === 'pending' || v.acl === 'unverified' ? 'Approve this node first, on the Network tab.' : '';
-  const pct = mine && mine.total ? Math.round(100 * mine.have / mine.total) : 0;
+  const pct = mine && mine.total ? 100 * mine.have / mine.total : 0;
   const cls = mine && mine.phase === 'failed' ? 'err' : mine && mine.phase === 'staged' ? 'good' : '';
   $('#fwprog').innerHTML = `${outcomeBanner(v)}
     ${why ? `<p class="warn">${esc(why)}</p>` : ''}
     ${fwMsg && fwMsg !== 'starting' ? `<p class="err">${esc(fwMsg)}</p>` : ''}
     ${mine ? `<div class="bar"><div style="width:${pct}%"></div></div>
       <p class="${cls}" style="margin:2px 0">${esc(mine.text)}</p>
-      <p class="note">${esc(mine.image)} · ${Math.ceil(mine.size / 1024)} KB · ${mine.have} of ${mine.total} chunks${mine.rate ? ` · ${mine.rate} bytes/s` : ''}${fwActive(mine) && mine.eta_s != null ? ` · ${fwMins(mine.eta_s)} left` : ''}</p>`
+      <p class="note">${esc(mine.image)} · ${Math.ceil(mine.size / 1024)} KB · ${mine.have} of ${mine.total} chunks (${Math.floor(pct)}%)${mine.rate ? ` · ${mine.rate} bytes/s` : ''}${fwActive(mine) && mine.eta_s != null ? ` · ${fwMins(mine.eta_s)} left` : ''}</p>`
       : fwMsg === 'starting' ? '<p class="note">Getting the image…</p>' : '<p class="note">Not started.</p>'}`;
 }
 async function fwSend() {

@@ -40,6 +40,7 @@ export const nothing = () => snapshot({ running: false, via: null, gateway: null
 
 /// Runs in the page before its own scripts. Reading a field the native side does not send throws.
 export const BACKEND = `(() => {
+  addEventListener('securitypolicyviolation', e => setTimeout(() => { throw new Error('blocked by the page\\'s security rules: ' + e.violatedDirective + ' ' + e.sample + ' ' + e.blockedURI); }));
   const strict = (o, at) => { if (!o || typeof o !== 'object') return o;
     if (Array.isArray(o)) return o.map((x, i) => strict(x, at + '[]'));
     const dict = at.endsWith('.nodes') || at === 'placed', c = {}; for (const k in o) c[k] = strict(o[k], at + '.' + (dict ? '*' : k));
