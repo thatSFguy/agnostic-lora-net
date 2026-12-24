@@ -9,9 +9,9 @@ on:
   push:
     branches: [main]
     tags: ["app-v*"]
-    paths: ["app/**", ".github/workflows/app.yml"]   # GitHub ignores this filter for tags
+    paths: ["app/**", "test_app/**", ".github/workflows/app.yml"]   # GitHub ignores this filter for tags
   pull_request:
-    paths: ["app/**", ".github/workflows/app.yml"]
+    paths: ["app/**", "test_app/**", ".github/workflows/app.yml"]
   workflow_dispatch:
     inputs:
       platform:
@@ -43,8 +43,24 @@ jobs:
           print("matrix=" + json.dumps({"include": pick}))
           PY
 
+  # The app's page in a real browser against a fake native side (test_app/). No installer is
+  # built unless these pass.
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Screen tests, in four parts side by side
+        run: |
+          pids=(); for i in 1 2 3 4; do PART=$i/4 node test_app/run.mjs > part$i.log 2>&1 & pids+=($!); done
+          bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
+          cat part?.log; exit $bad
+
   build:
-    needs: plan
+    needs: [plan, screens]
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}

@@ -112,3 +112,13 @@ program built on another machine is blocked.
 - Setting a node up, flashing, the network view, history, health answers, power
   recommendations, the map. See the brief.
 - Bluetooth on Linux.
+
+## Tests
+
+- `node test_app/run.mjs` (from the repository's root): the app's page in a real browser with a
+  fake native side. It clicks every button in every situation with real mouse clicks, checks what
+  is shown and sent, and holds every call and field to the Rust source. Needs Node 22+ and Chrome or
+  Chromium. `PART=1/4` runs one of four parts, to run them side by side.
+- `cargo test --manifest-path app/src-tauri/Cargo.toml`: the native side.
+
+CI runs both, and builds no installer unless they pass.

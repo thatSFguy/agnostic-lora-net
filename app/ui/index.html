@@ -15,6 +15,7 @@
             --accent: #5fb0d6; --accent-ink: #0b1a22; --good: #6cc48f; --warn: #e0a64a; --bad: #f08a80; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }   /* also where a rule below sets a display */
   html, body { height: 100%; margin: 0; }
   /* the window never scrolls: each box scrolls inside itself */
   body { display: flex; flex-direction: column; overflow: hidden; }
@@ -294,7 +295,10 @@ function pinFor(i) {
   const el = document.querySelector(`input[data-pin="${i}"]`);
   if (!el) return { ok: true, pin: null };
   const pin = el.value.trim();
-  if (!/^\d{6}$/.test(pin)) { el.focus(); return { ok: false }; }
+  if (!/^\d{6}$/.test(pin)) {
+    const m = el.closest('.dev').querySelector('.note'); m.classList.add('err'); m.textContent = 'Type the node\'s 6-digit Bluetooth PIN first. Over USB, its command "ble" shows it.';
+    el.focus(); return { ok: false };
+  }
   return { ok: true, pin };
 }
 async function readBle(i) {
@@ -646,7 +650,7 @@ function renderFw() {
   if (!v) { R.innerHTML = '<div class="empty">Choose the node to update in the list.</div>'; fwKey = null; return; }
   // the form is drawn again only when the target changes, so a chosen file is kept
   if (fwKey !== v.id || !$('#fwform')) {
-    const b = fwBoardOf[v.id] || FW_BOARDS[0][0];
+    const b = fwBoardOf[v.id] || '';   // never assumed: a wrong image costs the whole transfer
     R.innerHTML = `<div id="fwform">
       <h3>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</h3>
       <div class="id muted">${esc(v.id)}</div>
@@ -655,7 +659,7 @@ function renderFw() {
         at the default radio settings, and the channel is busy for that time: the gateway asks no status questions meanwhile.
         Tried on hardware over one hop, on the Pro Micro only.</p>
       <div class="frow"><span class="lab">Image for</span>
-        <select id="fwboard">${FW_BOARDS.map(([k, n]) => `<option value="${k}"${k === b ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <select id="fwboard"><option value="">Choose its board…</option>${FW_BOARDS.map(([k, n]) => `<option value="${k}"${k === b ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
         <span class="note" id="fwver">${fwVer ? `newest build: ${esc(fwVer)}` : ''}</span></div>
       <div class="frow"><span class="lab">or a file</span><input type="file" id="fwfile" accept=".bin"></div>
       <p class="note">Pick the board the <b>target</b> is. A wrong image is caught by the trial (it hears nothing and the node goes back), at the cost of the transfer.</p>
@@ -665,13 +669,14 @@ function renderFw() {
     </div>`;
     fwKey = v.id;
     $('#fwsend').onclick = fwSend;
+    $('#fwboard').onchange = $('#fwfile').onchange = () => renderFw();
     $('#fwstop').onclick = () => invoke('fw_stop');
     $('#fwgo').onclick = () => { $('#fwgotxt').innerHTML = `On <b>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</b>: ${esc(gw.fw && gw.fw.image || '')}.`; $('#fwgodlg').showModal(); };
     fwVersion();
   }
   const mine = f && f.target === v.id ? f : null;
   const can = gw.running && gw.key_pub && aclOk(v) && !v.pending;
-  $('#fwsend').disabled = !can || fwActive(f) || fwMsg === 'starting';
+  $('#fwsend').disabled = !can || fwActive(f) || fwMsg === 'starting' || !($('#fwboard').value || $('#fwfile').files[0]);
   $('#fwstop').disabled = !fwActive(mine);
   $('#fwgo').disabled = !can || !mine || mine.phase !== 'staged';
   const why = !gw.key_pub ? 'Load the controller key first.' : v.acl === 'pending' || v.acl === 'unverified' ? 'Approve this node first, on the Network tab.' : '';
@@ -767,7 +772,8 @@ function portsChanged(list, atStart) {
   if (busy || (gw && gw.running)) return;
   if (!atStart && fresh.length === 1) readUsb(fresh[0].name);   // a node just plugged in is read
 }
-if (invoke) {
+// once map.js has loaded too: drawing needs it
+if (invoke) addEventListener('DOMContentLoaded', () => {
   invoke('list_ports').then((p) => portsChanged(p, true), (e) => { $('#usb').innerHTML = `<p class="err">${esc(e)}</p>`; });
   T.event.listen('ports-changed', (ev) => portsChanged(ev.payload, false));
   invoke('gateway_state').then((s) => { gw = s; if (s.running) side(false); render(); });
@@ -775,9 +781,8 @@ if (invoke) {
   T.event.listen('gateway', (ev) => { gw = ev.payload; if (gw.running && !wasRunning) side(false); wasRunning = gw.running; render(); renderPorts(); if (scanned) renderBle(); });
   // keep "x min ago" and the trial countdown current
   setInterval(() => { if (gw) { gw.now = nowS(); if (view === 'net') { renderNetTable(); renderDetail(); } } }, 5000);
-} else {
-  $('#usb').innerHTML = '<p class="err">This page needs the desktop app.</p>';
-}
+});
+else $('#usb').innerHTML = '<p class="err">This page needs the desktop app.</p>';
 </script>
 <script src="sixcell.js"></script>
 <script src="map.js"></script>

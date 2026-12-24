@@ -286,7 +286,13 @@ pub fn start(
     let notify = move |s: Snapshot| on_change(decorate(s, &acl, &key_pub));
     std::thread::spawn(move || {
         let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &fw, &notify);
+        // a transfer ends with its gateway; the node keeps what it has received
+        let ended = fw.lock().unwrap().as_mut().map(|t| {
+            t.stop();
+            t.view.clone()
+        });
         let mut s = state.lock().unwrap();
+        s.fw = ended;
         s.running = false;
         s.asking = None;
         if let Err(e) = r {
