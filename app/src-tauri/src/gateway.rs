@@ -101,7 +101,8 @@ pub struct NodeView {
     /// Public key from the node's signed announce, and whether the gateway verified it
     pub pub_hex: Option<String>,
     pub verified: bool,
-    /// "allowed", "pending", "unverified"; "" when no controller key is loaded
+    /// "allowed", "allowed_id" (approved by id; the gateway cannot verify it), "pending",
+    /// "unverified"; "" when no controller key is loaded
     pub acl: String,
     pub pending: Option<Pending>,
     pub last: Option<Outcome>,
@@ -213,10 +214,10 @@ impl Gateway {
         if v.pending.is_some() {
             return Err("Wait for the node to answer the last command".into());
         }
-        if v.acl != "allowed" {
+        if v.acl != "allowed" && v.acl != "allowed_id" {
             return Err(match v.acl.as_str() {
                 "pending" => "Approve this node first".into(),
-                "unverified" => "The gateway has not verified this node's identity yet".into(),
+                "unverified" => "The gateway has not verified this node's identity: approve it by its id first".into(),
                 _ => "Load the controller key first".into(),
             });
         }

@@ -357,8 +357,11 @@ function heardCell(v) {
   if (v.missed_in_row === 1) return `<span class="warn">missed one</span><div class="sub">last ${ago(v.status_ts, gw.now)}</div>`;
   return v.status_ts ? ago(v.status_ts, gw.now) : '<span class="muted">not yet</span>';
 }
+// approved: by its key (verified by the gateway) or by its id (out of the gateway's direct range)
+const aclOk = (v) => v.acl === 'allowed' || v.acl === 'allowed_id';
 function aclTag(v) {
   if (v.is_gateway || !v.acl || v.acl === 'allowed') return '';
+  if (v.acl === 'allowed_id') return '<span class="tag" title="Approved by its id: the gateway cannot check its identity from here">approved by id</span>';
   if (v.acl === 'pending') return '<span class="tag warn">not approved</span>';
   return '<span class="tag muted">identity not verified</span>';
 }
@@ -462,7 +465,13 @@ function outcomeBanner(v) {
 function settingsHtml(v) {
   if (!gw || !gw.running) return '';
   if (!gw.key_pub) return `<h2>Settings</h2><p class="note">To change settings on nodes, load the controller key (top right).</p>`;
-  if (v.acl === 'unverified') return `<h2>Settings</h2><p class="note">The gateway has not verified this node's identity yet: it does so from the node's signed announce, usually within a few minutes.</p>`;
+  if (v.acl === 'unverified') return `<h2>Settings</h2>
+    <p>The gateway has not verified this node's identity. It checks the signed announce in a node's beacon, and
+      only hears beacons from its direct neighbours${v.hops > 1 ? `: this node is ${v.hops} hops away, so it never will` : ', usually within a few minutes'}.</p>
+    <p><button class="primary" id="approve">Approve it by its id</button></p>
+    <p class="note">Every command is signed with this key and names the node's id, which is the hash of its own key:
+      only the node holding that key acts on it. Approve only nodes you or someone you trust put up. The node must also
+      trust this key (its <code>ctrlkey</code>), or it ignores the commands.</p>`;
   if (v.acl === 'pending') return `<h2>Settings</h2>
     <p>This node's identity is verified, but it is not approved for commands from this key.</p>
     <p><button class="primary" id="approve">Approve this node</button></p>
@@ -492,7 +501,7 @@ function settingsHtml(v) {
       <span class="lab">Restart</span><span class="ins"><button data-send="reboot" data-twice="Click again to restart it">Restart the node</button></span><span></span>
     </div>
     ${v.is_gateway ? '<p class="note">This is the gateway: a command to it is applied there directly, if it trusts this key.</p>'
-      : '<p class="note"><button class="link" id="revoke">Stop approving this node</button></p>'}
+      : `<p class="note">${v.acl === 'allowed_id' ? 'Approved by its id: the gateway cannot check its identity from here. ' : ''}<button class="link" id="revoke">Stop approving this node</button></p>`}
     <p class="note" id="setmsg"></p>`;
 }
 
@@ -661,12 +670,11 @@ function renderFw() {
     fwVersion();
   }
   const mine = f && f.target === v.id ? f : null;
-  const can = gw.running && gw.key_pub && v.acl === 'allowed' && !v.pending;
+  const can = gw.running && gw.key_pub && aclOk(v) && !v.pending;
   $('#fwsend').disabled = !can || fwActive(f) || fwMsg === 'starting';
   $('#fwstop').disabled = !fwActive(mine);
   $('#fwgo').disabled = !can || !mine || mine.phase !== 'staged';
-  const why = !gw.key_pub ? 'Load the controller key first.' : v.acl === 'pending' ? 'Approve this node first, on the Network tab.'
-    : v.acl === 'unverified' ? 'The gateway has not verified this node\'s identity yet.' : '';
+  const why = !gw.key_pub ? 'Load the controller key first.' : v.acl === 'pending' || v.acl === 'unverified' ? 'Approve this node first, on the Network tab.' : '';
   const pct = mine && mine.total ? Math.round(100 * mine.have / mine.total) : 0;
   const cls = mine && mine.phase === 'failed' ? 'err' : mine && mine.phase === 'staged' ? 'good' : '';
   $('#fwprog').innerHTML = `${outcomeBanner(v)}

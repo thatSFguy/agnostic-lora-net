@@ -86,7 +86,7 @@ function locWhere(t) {
   const i = cellInfo(c), ll = `${i.center.lat.toFixed(4)}, ${i.center.lon.toFixed(4)}`;
   return LATLON.test(t) ? `Cell <b>${esc(c)}</b>, centred on ${ll}` : `Centred on ${ll}`;
 }
-const canCommand = (v) => gw && gw.running && gw.key_pub && v.acl === 'allowed';
+const canCommand = (v) => gw && gw.running && gw.key_pub && aclOk(v);
 
 // ---- who hears whom ----
 // hears(a, b): how well a hears b, from a's own report if it has one, else from b's report of
@@ -503,7 +503,7 @@ function openMenu(id, mx, my) {
   const s = v.status || {}, p = positions()[id], m = $('#ctx');
   const items = [];
   const sendable = canCommand(v);
-  const why = !gw.key_pub ? 'load the controller key' : v.acl === 'pending' ? 'approve the node first' : v.acl !== 'allowed' ? 'wait until its identity is verified' : '';
+  const why = !gw.key_pub ? 'load the controller key' : v.acl === 'pending' || v.acl === 'unverified' ? 'approve the node first' : '';
   const sendItem = (c, what) => sendable
     ? `<button data-act="send" data-cell="${esc(c)}"${v.pending ? ' disabled' : ''}>${what} (cell ${esc(c)})</button>`
     : `<div class="t">To write it to the node, ${why}.</div>`;

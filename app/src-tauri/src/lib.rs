@@ -72,10 +72,12 @@ fn start_gateway(app: tauri::AppHandle, st: &AppState, conn: Box<dyn serial::Con
         let Some(ks) = ks.as_ref() else { return String::new() };
         if v.is_gateway {
             "allowed".into()
-        } else if v.verified && v.pub_hex.as_deref().is_some_and(|p| ks.allowed(p)) {
-            "allowed".into()
+        } else if v.verified && (v.pub_hex.as_deref().is_some_and(|p| ks.allowed(p)) || ks.allowed_id(&v.id)) {
+            "allowed".into() // an id is the hash of the key: approving one approves the other
         } else if v.verified {
             "pending".into()
+        } else if ks.allowed_id(&v.id) {
+            "allowed_id".into()
         } else {
             "unverified".into()
         }
@@ -146,22 +148,30 @@ fn key_forget(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), S
     Ok(())
 }
 
-/// Allow (or stop allowing) commands to a node whose identity the gateway verified
+/// Allow (or stop allowing) commands to a node. One whose identity the gateway verified is
+/// approved by its key; one it cannot verify (out of its direct range) by its id.
 #[tauri::command]
 fn node_approve(app: tauri::AppHandle, state: State<'_, AppState>, id: String, allow: bool) -> Result<(), String> {
+    sign::parse_id(&id)?;
     let pub_hex = {
         let gw = state.gw.lock().unwrap();
         let s = gw.as_ref().ok_or("The gateway is not connected")?.snapshot();
         let v = s.nodes.get(&id).ok_or("Unknown node")?;
-        if allow && !v.verified {
-            return Err("The gateway has not verified this node's identity".into());
-        }
-        v.pub_hex.clone().ok_or("The node's public key is not known yet")?
+        if v.verified { v.pub_hex.clone() } else { None }
     };
     {
         let mut ks = state.ks.lock().unwrap();
         let ks = ks.as_mut().ok_or("Load the controller key first")?;
-        if allow { ks.approve(&pub_hex)? } else { ks.revoke(&pub_hex)? }
+        match (allow, pub_hex) {
+            (true, Some(p)) => ks.approve(&p)?,
+            (true, None) => ks.approve_id(&id)?,
+            (false, p) => {
+                if let Some(p) = p {
+                    ks.revoke(&p)?;
+                }
+                ks.revoke_id(&id)?;
+            }
+        }
     }
     emit_state(&app, &state);
     Ok(())
