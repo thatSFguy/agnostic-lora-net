@@ -29,6 +29,7 @@ numbers here (+10%) to arm the check for that board.
 | `heltec-v3-esp32s3` | 811008 | 111616 | 736425 | 101260 | v0.18.0+ (2026-12-21) |
 | `seeed-xiaowio-esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
 | `lilygo-tlorav21-esp32` | 912384 | 115712 | 829169 | 105008 | v0.18.0-73 |
+| `why-2025badge-esp32c6` | 963584 | 102400 | 875915 | 92680 | v0.20.0+ (2026-12-24) |
 
 Baselines were captured from the `main` CI build of v0.15.0
 (commit `0fa0a37`, run 28237078384, 2026-06-26).
@@ -63,6 +64,9 @@ Baselines were captured from the `main` CI build of v0.15.0
   over SPI1): about 9 kB flash and 5 kB RAM over its baseline, inside the budget, which is unchanged.
 - 2026-12: `heltec-t114-nrf52840` (Heltec Mesh Node T114) and `rak-3401-nrf52840`
   (RAK3401 + RAK13302 1 W radio) added. Budgets are baseline + 10%.
+- 2026-12: `why-2025badge-esp32c6` added (WHY2025 badge, ALN on its ESP32-C6). Built with Arduino
+  core 3.1.3 (pioarduino 53.03.13-1), Bluetooth included; 26% of its 3.3 MB program slot. Budgets
+  are baseline + 10%.
 - 2026-12: `seeed-solar-nrf52840` added (Seeed SenseCAP Solar Node P1 / P1-Pro). Budgets are baseline + 10%.
 - 2026-12: `heltec-v3-esp32s3` added (Heltec WiFi LoRa 32 V3), with the screen library.
   Budgets are baseline + 10%.

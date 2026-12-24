@@ -34,9 +34,10 @@ hardware is equal or better on each of these:
 | LoRa radio | SX1262 class, hardware channel activity detection, TCXO |
 | Host links | native USB and Bluetooth LE |
 
-So no nRF52832, classic ESP32 with an SX1276, or similar. There are two exceptions, made by the
-maintainer: the LilyGo T-LoRa V2.1-1.6 (`lilygo-tlorav21-esp32`) and the Heltec V3
-(`heltec-v3-esp32s3`), whose USB goes through a serial chip. They are not precedents.
+So no nRF52832, classic ESP32 with an SX1276, or similar. There are three exceptions, made by the
+maintainer: the LilyGo T-LoRa V2.1-1.6 (`lilygo-tlorav21-esp32`), the Heltec V3
+(`heltec-v3-esp32s3`), whose USB goes through a serial chip, and the WHY2025 badge
+(`why-2025badge-esp32c6`), whose radio module has a crystal instead of a TCXO. They are not precedents.
 
 ## New-board PRs: you must have tested it on the real board
 

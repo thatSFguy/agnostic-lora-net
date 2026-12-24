@@ -146,6 +146,7 @@ int16_t RadioHal::configure() {
     int16_t st = radio_.begin(freq_mhz, bw_khz, cfg_.sf, cfg_.cr, cfg_.sync, power, cfg_.preamble, 0 /* auto gain */);
     if (st == RADIOLIB_ERR_NONE) st = radio_.setCurrentLimit(140);   // begin() leaves 60 mA, too little above ~13 dBm
 #else
+    tcxo_ = LORA_TCXO_VOLTAGE > 0.0f;   // a board set to 0 V runs on a crystal (WHY2025 badge)
     int16_t st = radio_.begin(
         freq_mhz,              // carrier (default 904.375 MHz)
         bw_khz,                // bandwidth (default 250 kHz)
@@ -185,6 +186,9 @@ int16_t RadioHal::configure() {
         { LR11x0::MODE_WIFI,  {} }, END_OF_MODE_TABLE };
     radio_.setRfSwitchTable(rfsw_pins, rfsw_table);
     (void)radio_.setRxBoostedGainMode(true);
+#elif defined(LORA_TXEN)
+    // A TX-enable line drives the antenna switch, not DIO2 (WHY2025 badge, as MeshCore has it).
+    radio_.setRfSwitchPins(RADIOLIB_NC, LORA_TXEN);
 #elif !defined(AGN_RADIO_SX1276)      // the SX1276 board switches its antenna by itself
     // SX1262 boards route the antenna switch through DIO2.
     st = radio_.setDio2AsRfSwitch(true);

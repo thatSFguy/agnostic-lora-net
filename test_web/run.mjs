@@ -119,6 +119,7 @@ const tests = {
     await fresh(); mesh.hasBle = false; mesh.kiss = mesh.kissSaved = false; await click('mode-flash');
     await ev(`board.value = 'seeed-xiaowio-esp32s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-seeed-xiaowio-esp32s3\.manifest\.json$/);
     await ev(`board.value = 'lilygo-tlorav21-esp32'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-lilygo-tlorav21-esp32\.manifest\.json$/);
+    await ev(`board.value = 'why-2025badge-esp32c6'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/agn-why-2025badge-esp32c6\.manifest\.json$/);
     await ev('setStep(3)'); await click('provConnectUsb'); await until(`advstate.textContent.includes('No Bluetooth')`, 8000);
     assert.deepEqual(await ev(`['enable', 'disable', 'newpin', 'setbtn'].map(i => document.getElementById(i).disabled)`), [true, true, true, true]);
     await click('role_companion'); await until(`provMsg.className === 'ok' && provMsg.textContent.includes('Set up as a companion') && provMsg.textContent.includes('over USB')`, 9000);

@@ -48,6 +48,7 @@ and Web Bluetooth need a Chromium browser).
 | SenseCAP T1000-E | little hardware time: **reports welcome** |
 | Heltec V4 | little hardware time, Bluetooth not tried: **reports welcome** |
 | Heltec V3 | new, pins checked against MeshCore's: **first report wanted** |
+| WHY2025 badge (ESP32-C6, after the radio mod) | new, pins checked against MeshCore's: **first report wanted** |
 | SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
 | Heltec T114 | new, pins checked against MeshCore's: **first report wanted** |
 | RAK3401 + RAK13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
@@ -234,7 +235,7 @@ sleeping repeater, a per-host airtime budget, firmware update over more than one
 ## Layout
 
 ```
-platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · seeed-solar-nrf52840 · heltec-t114-nrf52840 · rak-3401-nrf52840 · heltec-v3-esp32s3 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · native
+platformio.ini            envs: rak-4631-nrf52840 · seeed-xiaowio-nrf52840 · generic-promicro-nrf52840 · seeed-t1000e-nrf52840 · seeed-wiotrackerl1-nrf52840 · seeed-solar-nrf52840 · heltec-t114-nrf52840 · rak-3401-nrf52840 · heltec-v3-esp32s3 · heltec-v4-esp32s3 · seeed-xiaowio-esp32s3 · lilygo-tlorav21-esp32 · why-2025badge-esp32c6 · native
 boards/ · variants/       board definitions and vendored pin maps
 include/board_config.h    per-board radio wiring and the default radio settings
 include/packet.h          on-air frame format (link + network headers)
@@ -274,6 +275,7 @@ pio run  -e seeed-xiaowio-esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
 pio run  -e heltec-v3-esp32s3             # Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262, screen)
 pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262, OLED if fitted)
 pio run  -e lilygo-tlorav21-esp32         # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
+pio run  -e why-2025badge-esp32c6         # WHY2025 badge (ESP32-C6 + SX1262, after the radio mod)
 ```
 
 Most boards carry an SX1262, so one firmware covers them. The **T1000-E** carries a
@@ -293,6 +295,14 @@ frames it hears, corrects its carrier and remembers the value (`trim=` in `info`
 screen shows the node's name, how many nodes it reaches, signal, traffic, the Bluetooth PIN
 while a phone can pair, battery and uptime. It goes off after a
 minute; the button on GPIO 12 lights it again. On a node set to sleep it only comes on by the button.
+
+The **WHY2025 badge** runs ALN on its ESP32-C6, as a repeater or as a radio for a Reticulum app on
+a phone or computer. Its screen and keyboard belong to the badge's other chip (an ESP32-P4), so
+ALN does not use them. Before flashing, the C6 has to be wired to the radio (two wires) and the
+P4 wiped, as for [Meshtastic and MeshCore on the badge](https://wiki.why2025.org/Project:Meshtastic_on_the_WHY2025_badge).
+Flash it over the bottom USB-C port, with an antenna on. The C6 needs Arduino core 3.x, so this
+board alone builds on pioarduino's platform. Its radio module has a crystal, not a TCXO, and
+is corrected the same way as the T-LoRa's. No battery reading.
 
 The **Heltec V4** is sold with the V3's OLED, with a colour screen or with none. It looks for the
 OLED at start-up and shows the page if one answers. The colour screen is not used yet.
@@ -323,7 +333,7 @@ behind it.
 | Remote management | by cable, with `rnodeconf` | **signed commands over LoRa**: settings, power, retune, restart |
 | Firmware update | by cable | by cable, or **over LoRa** (nRF52 boards) |
 | On the air with stock RNodes | yes | **no**: every radio in the network runs this firmware |
-| Boards | many, including displays and ESP32 Bluetooth | twelve, listed above; a status screen on the T-LoRa, the Wio Tracker L1, the Heltec V3 and V4 and the T114 |
+| Boards | many, including displays and ESP32 Bluetooth | thirteen, listed above; a status screen on the T-LoRa, the Wio Tracker L1, the Heltec V3 and V4 and the T114 |
 
 What you give up: the host cannot change the frequency or bandwidth, the network cannot
 mix with stock RNodes, and fewer boards are supported. The two have not been measured

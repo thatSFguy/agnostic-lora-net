@@ -19,7 +19,8 @@
     !defined(AGN_BOARD_HELTEC_V4_ESP32S3) && !defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3) && \
     !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840) && \
     !defined(AGN_BOARD_SEEED_SOLAR_NRF52840) && !defined(AGN_BOARD_HELTEC_V3_ESP32S3) && \
-    !defined(AGN_BOARD_HELTEC_T114_NRF52840) && !defined(AGN_BOARD_RAK_3401_NRF52840)
+    !defined(AGN_BOARD_HELTEC_T114_NRF52840) && !defined(AGN_BOARD_RAK_3401_NRF52840) && \
+    !defined(AGN_BOARD_WHY_2025BADGE_ESP32C6)
 #  if defined(ARDUINO) && !defined(AGN_COMPILE_CHECK)
 #    error "No known AGN_BOARD_* for this env: check the -DAGN_BOARD_ flag in platformio.ini"
 #  endif
@@ -149,6 +150,26 @@
 #  define AGN_SCREEN_RST 21
 #  define AGN_SCREEN_BUTTON 0           // PRG, also the start-up pin: do not hold it while powering on
 #  define AGN_SCREEN_BUTTON_LOW         // pull-up on the board
+
+#elif defined(AGN_BOARD_WHY_2025BADGE_ESP32C6)
+// WHY2025 badge: ESP32-P4 (screen, keyboard) + ESP32-C6 + an Ai-Thinker Ra-01SH (SX1262). ALN
+// runs on the C6, which reaches the radio only after the owner solders two wires between them and
+// wipes the P4 (https://wiki.why2025.org/Project:Meshtastic_on_the_WHY2025_badge). Pins from
+// MeshCore's WHY2025_badge (variants/xiao_c6/platformio.ini): crystal, no TCXO; no DIO2 antenna
+// switch, a TX-enable line instead. The screen and keyboard belong to the P4: only their
+// backlights are on the C6 (GPIO 15 and 10), held off here. No battery sense is known on the C6.
+#  define LORA_SPI_NSS   4
+#  define LORA_DIO1      5
+#  define LORA_NRST      1
+#  define LORA_BUSY      11
+#  define LORA_SPI_SCK   6
+#  define LORA_SPI_MISO  2
+#  define LORA_SPI_MOSI  7
+#  define LORA_TXEN      3
+#  define LORA_TCXO_VOLTAGE 0.0f
+#  define AGN_OFF_PINS   { 10, 15 }   // keyboard and screen backlights
+// The C6 board definition's LED is an RGB LED on GPIO 8, which the badge does not have.
+#  undef LED_BUILTIN
 
 #elif defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3)
 // Seeed XIAO ESP32-S3 + the Wio-SX1262 expansion kit (Meshtastic: "Seeed Xiao ESP32-S3", variant

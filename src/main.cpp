@@ -3254,7 +3254,12 @@ static void print_info() {
 #  if ARDUINO_USB_MODE
 #    include "hal/usb_serial_jtag_ll.h"
 #  endif
-#  include "soc/rtc_cntl_reg.h"   // RTC_CNTL_OPTION1_REG / RTC_CNTL_FORCE_DOWNLOAD_BOOT
+#  if __has_include("soc/rtc_cntl_reg.h")
+#    include "soc/rtc_cntl_reg.h"   // RTC_CNTL_OPTION1_REG / RTC_CNTL_FORCE_DOWNLOAD_BOOT
+#  endif
+#  if __has_include("soc/lp_aon_reg.h")
+#    include "soc/lp_aon_reg.h"    // the C6 keeps the flag in its LP_AON block
+#  endif
 #endif
 
 // Drop into the flashing bootloader on command — no BOOT-button / cable-replug dance.
@@ -3268,6 +3273,8 @@ static void enter_bootloader() {
 #if defined(ESP32)
 #  if defined(RTC_CNTL_FORCE_DOWNLOAD_BOOT)      // not on the classic ESP32: its serial chip does it
     REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+#  elif defined(LP_AON_FORCE_DOWNLOAD_BOOT)      // ESP32-C6
+    REG_SET_BIT(LP_AON_SYS_CFG_REG, LP_AON_FORCE_DOWNLOAD_BOOT);
 #  endif
     esp_restart();
 #else
@@ -4190,6 +4197,10 @@ extern "C" __attribute__((naked)) void HardFault_Handler(void) {
 void setup() {
     boot_ms = millis();
     Serial.begin(115200);
+#ifdef AGN_OFF_PINS
+    { static const uint8_t off[] = AGN_OFF_PINS;   // lines the board leaves to us: held low (off)
+      for (uint8_t p : off) { pinMode(p, OUTPUT); digitalWrite(p, LOW); } }
+#endif
 #ifdef LED_BUILTIN
     pinMode(LED_BUILTIN, OUTPUT); led_off();   // heartbeat / radio-fault indicator (see loop & below)
 #endif
@@ -4347,7 +4358,16 @@ static inline void wdt_feed() { NRF_WDT->RR[0] = WDT_RR_RR_Reload; }
 #elif defined(ESP32)
 // The same rail on the ESP32-S3: the task watchdog watches this loop and restarts the chip
 // when it has not been fed for 60 s.
+#  if ESP_IDF_VERSION_MAJOR >= 5
+// Arduino core 3.x (the ESP32-C6 build) starts the task watchdog itself: reconfigure it.
+static void wdt_arm() {
+    esp_task_wdt_config_t c = { .timeout_ms = 60000, .idle_core_mask = 0, .trigger_panic = true };
+    if (esp_task_wdt_reconfigure(&c) != ESP_OK) esp_task_wdt_init(&c);
+    esp_task_wdt_add(NULL);
+}
+#  else
 static void wdt_arm() { esp_task_wdt_init(60, true); esp_task_wdt_add(NULL); }
+#  endif
 static inline void wdt_feed() { esp_task_wdt_reset(); }
 #endif
 

@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 const boardFile = board => 'agn-'+board;
 // ESP32 boards don't use the nRF52 serial-DFU path: they flash via ESP Web Tools (Web Serial),
 // from the manifest under ./fw/.
-const isEsp32 = board => /-esp32(s3)?$/.test(board);
+const isEsp32 = board => /-esp32(s3|c6)?$/.test(board);
 const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e', NUS_RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e', NUS_TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
 function log(m) { const el=$('log'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
