@@ -101,13 +101,17 @@
   @media (prefers-color-scheme: dark) { :root { --placed: #e4e9ee; --est: #b99be8; } }
   dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: 520px; }
   dialog::backdrop { background: rgba(0,0,0,.35); }
+  .bar { height: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .frow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .frow .lab { color: var(--muted); min-width: 5.5em; }
   pre { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font-size: 11.5px; max-height: 260px; }
 </style>
 </head>
 <body>
 <header id="top">
   <h1>agnostic-LoRa-Net</h1>
-  <div class="tabs"><button id="tab-net" class="on">Network</button><button id="tab-node">One node</button></div>
+  <div class="tabs"><button id="tab-net" class="on">Network</button><button id="tab-fw">Firmware update</button></div>
   <button id="sidebtn" title="USB and Bluetooth nodes near this computer">Nearby nodes</button>
   <div id="gwbar"></div>
   <button id="gwstop" hidden>Stop gateway</button>
@@ -161,6 +165,18 @@
   </div>
 </dialog>
 
+<dialog id="readdlg" style="max-width:760px;width:90vw">
+  <div id="readbd"></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:8px"><button id="readclose" class="primary">Close</button></div>
+</dialog>
+
+<dialog id="fwgodlg">
+  <h3>Install the new firmware?</h3>
+  <p id="fwgotxt"></p>
+  <p class="note">The node restarts into the new image and runs it on trial. If it hears no neighbour within the trial time, it puts the old one back.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button id="fwgono">Cancel</button><button id="fwgoyes" class="primary">Install and restart</button></div>
+</dialog>
+
 <dialog id="aboutdlg">
   <h3>agnostic-LoRa-Net desktop</h3>
   <div id="aboutbody" style="margin:10px 0;overflow-wrap:anywhere"></div>
@@ -186,12 +202,12 @@ function setBusy(b) { busy = b; document.querySelectorAll('aside button').forEac
 let view = 'net';
 function tab(which) {
   view = which;
-  $('#tab-net').classList.toggle('on', which === 'net'); $('#tab-node').classList.toggle('on', which === 'node');
+  $('#tab-net').classList.toggle('on', which === 'net'); $('#tab-fw').classList.toggle('on', which === 'fw');
   setKey = null;
   render();
 }
 $('#tab-net').onclick = () => tab('net');
-$('#tab-node').onclick = () => tab('node');
+$('#tab-fw').onclick = () => tab('fw');
 
 function ago(ts, now) {
   if (!ts) return 'never';
@@ -238,11 +254,13 @@ function renderPorts() {
 
 let nodeRead = null, nodeVia = '', nodeMsg = null;
 async function readUsb(port) {
-  setBusy(true); nodeRead = null; nodeMsg = `Reading the node on ${port}…`; tab('node');
+  setBusy(true); nodeRead = null; nodeMsg = `Reading the node on ${port}…`; openRead();
   try { nodeRead = await invoke('read_node', { port }); nodeVia = `USB ${port}`; nodeMsg = null; }
   catch (e) { nodeMsg = String(e); }
-  finally { setBusy(false); render(); }
+  finally { setBusy(false); renderRead(); }
 }
+function openRead() { renderRead(); if (!$('#readdlg').open) $('#readdlg').showModal(); }
+$('#readclose').onclick = () => $('#readdlg').close();
 
 // ---- Bluetooth ----
 let found = [], scanned = false;
@@ -281,10 +299,10 @@ function pinFor(i) {
 }
 async function readBle(i) {
   const n = found[i]; const { ok, pin } = pinFor(i); if (!ok) return;
-  setBusy(true); nodeRead = null; nodeMsg = pin ? `Pairing with ${n.name} and reading it…` : `Reading ${n.name} over Bluetooth…`; tab('node');
+  setBusy(true); nodeRead = null; nodeMsg = pin ? `Pairing with ${n.name} and reading it…` : `Reading ${n.name} over Bluetooth…`; openRead();
   try { nodeRead = await invoke('ble_read_node', { address: n.address, pin }); nodeVia = `Bluetooth ${n.address}`; nodeMsg = null; if (pin) n.paired = true; }
   catch (e) { nodeMsg = String(e); }
-  finally { setBusy(false); renderBle(); render(); }
+  finally { setBusy(false); renderBle(); renderRead(); }
 }
 
 // ---- Gateway ----
@@ -316,7 +334,8 @@ function renderBar() {
   if (gwMsg) { bar.innerHTML = `<div class="l1 ${gwMsg.startsWith('Connecting') ? '' : 'err'}">${esc(gwMsg)}</div>`; }
   else if (gw && gw.running) {
     bar.innerHTML = `<div class="l1"><b>Gateway:</b> ${gw.gateway ? label(gw.gateway) : '…'} over ${esc(gw.via || '')}${gw.asking ? ` · asking ${label(gw.asking)}` : ''}</div>
-      <div class="l2">Asks one node at a time, each about every 5 minutes; a question and its answer take about a second of airtime.</div>`;
+      <div class="l2">${fwActive(gw.fw) ? `Sending firmware to ${label(gw.fw.target)}: ${gw.fw.have} of ${gw.fw.total} chunks. Status questions wait until it is done.`
+        : 'Asks one node at a time, each about every 5 minutes; a question and its answer take about a second of airtime.'}</div>`;
   } else {
     bar.innerHTML = `<div class="l1">${gw && gw.error ? `<span class="err">${esc(gw.error)}</span>` : '<b>No gateway.</b>'}</div>
       <div class="l2">Choose "Use as gateway" on a node to see the mesh through it${gw && Object.keys(gw.nodes || {}).length ? '; showing what this computer heard last' : ''}.</div>`;
@@ -533,23 +552,21 @@ async function approve(id, allow) {
   catch (e) { const m = $('#setmsg'); if (m) { m.textContent = String(e); m.className = 'note err'; } }
 }
 
-// ---- one node read directly ----
-function renderNode() {
-  showMap(false); $('#netmode').hidden = true;
-  $('#lefthd').textContent = 'One node'; $('#righthd').textContent = 'Neighbours it hears';
-  const L = $('#leftbd'), R = $('#rightbd');
+// ---- one node read directly (USB or Bluetooth), shown in a dialog ----
+function renderRead() {
+  const box = $('#readbd');
   if (nodeMsg || !nodeRead) {
-    L.innerHTML = `<div class="empty ${nodeMsg && !/…$/.test(nodeMsg) ? 'err' : ''}">${esc(nodeMsg || 'Press Read on a node near this computer.')}</div>`;
-    R.innerHTML = ''; return;
+    box.innerHTML = `<div class="empty ${nodeMsg && !/…$/.test(nodeMsg) ? 'err' : ''}">${esc(nodeMsg || '')}</div>`;
+    return;
   }
   const n = nodeRead.node;
   if (!n) {
-    L.innerHTML = `<div style="padding:10px"><p class="err">No ALN node answered. It may be another device, or still starting.</p><pre>${esc(nodeRead.raw)}</pre></div>`;
-    R.innerHTML = ''; return;
+    box.innerHTML = `<p class="err">No ALN node answered. It may be another device, or still starting.</p><pre>${esc(nodeRead.raw)}</pre>`;
+    return;
   }
   learnName(n.id, n.name);
   const rf = n.rf;
-  L.innerHTML = `<div style="padding:10px 12px">
+  const L = `<div>
     <h3>${esc(n.name || shortId(n.id))}</h3>
     <div class="id muted">${esc(n.id)}</div>
     <div class="note">Read over ${esc(nodeVia)} in ${(nodeRead.millis / 1000).toFixed(1)} s</div>
@@ -565,16 +582,131 @@ function renderNode() {
       <dt>Reachable</dt><dd>${n.routes != null ? Math.max(0, n.routes - 1) : '?'} other nodes</dd>
     </dl>
     <details><summary class="note">What it printed</summary><pre>${esc(nodeRead.raw)}</pre></details></div>`;
-  R.innerHTML = n.nbrs.length ? `<table><thead><tr><th>Node</th><th>It hears</th><th>Hears it</th><th>Signal</th></tr></thead><tbody>
+  const R = n.nbrs.length ? `<table><thead><tr><th>Node</th><th>It hears</th><th>Hears it</th><th>Signal</th></tr></thead><tbody>
     ${n.nbrs.map((x) => `<tr><td>${label(x.id)}</td><td class="n">${quality(x.q_rx)}</td><td class="n">${quality(x.q_tx)}</td>
       <td class="n">${x.rssi ? `${x.rssi} dBm · ${x.snr} dB` : '—'}</td></tr>`).join('')}</tbody></table>
     <p class="note">"Hears it" comes from each neighbour's own reports.</p>` : '<p class="muted">None yet. A node needs a minute or two after starting.</p>';
+  box.innerHTML = `${L}<h2>Neighbours it hears</h2>${R}`;
 }
+
+// ---- firmware update by radio ----
+// Board images come from the web flasher (the newest build); the same list as its page.
+const FW_BOARDS = [
+  ['agn-generic-promicro-nrf52840', 'Pro Micro nRF52840'], ['agn-rak-4631-nrf52840', 'RAK4631'],
+  ['agn-seeed-xiaowio-nrf52840', 'XIAO nRF52840'], ['agn-seeed-wiotrackerl1-nrf52840', 'Wio Tracker L1 / L1 Pro'],
+  ['agn-seeed-solar-nrf52840', 'SenseCAP Solar Node'], ['agn-heltec-t114-nrf52840', 'Heltec T114'],
+  ['agn-rak-3401-nrf52840', 'RAK3401'], ['agn-seeed-t1000e-nrf52840', 'SenseCAP T1000-E'],
+];
+// the board last sent to each node, so it is offered again
+const fwBoardOf = JSON.parse(localStorage.getItem('fwboard') || '{}');
+let fwSel = null, fwKey = null, fwVer = null, fwMsg = '';
+const fwActive = (f) => f && ['starting', 'erasing', 'sending'].includes(f.phase);
+async function fwVersion() {
+  if (fwVer !== null) return; fwVer = '';
+  try { fwVer = await invoke('fw_version'); } catch (e) { fwVer = ''; }
+  const el = $('#fwver'); if (el) el.textContent = fwVer ? `newest build: ${fwVer}` : '';
+}
+function fwMins(s) { return s < 90 ? 'under 2 min' : `about ${Math.round(s / 60)} min`; }
+
+function renderFw() {
+  showMap(false); $('#netmode').hidden = true;
+  const f = gw && gw.fw;
+  if (fwActive(f) || (f && !fwSel)) fwSel = f.target;   // one transfer at a time: it owns the screen
+  const nodes = Object.values(gw && gw.nodes || {}).filter((v) => !v.is_gateway);
+  $('#lefthd').textContent = 'Update which node';
+  const L = $('#leftbd');
+  if (!gw || !gw.running) L.innerHTML = '<div class="empty">Connect a gateway first: "Use as gateway" on a node near this computer.</div>';
+  else if (!nodes.length) L.innerHTML = '<div class="empty">The gateway has not heard of other nodes yet.</div>';
+  else {
+    for (const v of nodes) if (v.status) learnName(v.id, v.status.name);
+    nodes.sort((a, b) => ((a.hops ?? 99) - (b.hops ?? 99)) || (names[a.id] || a.id).localeCompare(names[b.id] || b.id));
+    const top = L.scrollTop;
+    L.innerHTML = `<table><thead><tr><th>Node</th><th>Firmware</th><th>Hops</th><th>Heard</th></tr></thead><tbody>
+      ${nodes.map((v) => { const s = v.status || {};
+        return `<tr class="click${fwSel === v.id ? ' sel' : ''}" data-id="${esc(v.id)}"><td>${label(v.id)}${aclTag(v)}${v.pending ? '<span class="tag">sending…</span>' : ''}
+          ${f && f.target === v.id ? `<span class="tag">${esc(f.phase)}</span>` : ''}</td>
+          <td class="n" title="${esc(s.fw || '')}">${esc(fwShort(s.fw) || '—')}</td><td class="n">${v.hops ?? '—'}</td><td class="n">${heardCell(v)}</td></tr>`;
+      }).join('')}</tbody></table>
+      <p class="note" style="padding:0 10px">nRF52 nodes with the update loader only. The gateway itself is updated over USB, with the web flasher.</p>`;
+    L.scrollTop = top;
+    if (!fwActive(f)) L.querySelectorAll('tr[data-id]').forEach((tr) => tr.onclick = () => { fwSel = tr.dataset.id; fwMsg = ''; render(); });
+  }
+  $('#righthd').textContent = 'Firmware update';
+  const R = $('#rightbd');
+  const v = gw && fwSel && gw.nodes[fwSel];
+  if (!v) { R.innerHTML = '<div class="empty">Choose the node to update in the list.</div>'; fwKey = null; return; }
+  // the form is drawn again only when the target changes, so a chosen file is kept
+  if (fwKey !== v.id || !$('#fwform')) {
+    const b = fwBoardOf[v.id] || FW_BOARDS[0][0];
+    R.innerHTML = `<div id="fwform">
+      <h3>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</h3>
+      <div class="id muted">${esc(v.id)}</div>
+      <p class="note">Sends a new application image by radio. The node checks the whole image against a signed hash before
+        it can be installed, runs it on trial, and goes back to the old one if the new one hears no neighbour. About 35 minutes
+        at the default radio settings, and the channel is busy for that time: the gateway asks no status questions meanwhile.
+        Tried on hardware over one hop, on the Pro Micro only.</p>
+      <div class="frow"><span class="lab">Image for</span>
+        <select id="fwboard">${FW_BOARDS.map(([k, n]) => `<option value="${k}"${k === b ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <span class="note" id="fwver">${fwVer ? `newest build: ${esc(fwVer)}` : ''}</span></div>
+      <div class="frow"><span class="lab">or a file</span><input type="file" id="fwfile" accept=".bin"></div>
+      <p class="note">Pick the board the <b>target</b> is. A wrong image is caught by the trial (it hears nothing and the node goes back), at the cost of the transfer.</p>
+      <div class="frow"><button class="primary" id="fwsend">Send image</button><button id="fwstop">Stop</button><button id="fwgo">Install and restart</button></div>
+      <div id="fwprog"></div>
+      <p class="note">Keep the app open and the computer awake and plugged in until it says complete. If it stops, nothing is lost: Send image again sends only the missing part.</p>
+    </div>`;
+    fwKey = v.id;
+    $('#fwsend').onclick = fwSend;
+    $('#fwstop').onclick = () => invoke('fw_stop');
+    $('#fwgo').onclick = () => { $('#fwgotxt').innerHTML = `On <b>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</b>: ${esc(gw.fw && gw.fw.image || '')}.`; $('#fwgodlg').showModal(); };
+    fwVersion();
+  }
+  const mine = f && f.target === v.id ? f : null;
+  const can = gw.running && gw.key_pub && v.acl === 'allowed' && !v.pending;
+  $('#fwsend').disabled = !can || fwActive(f) || fwMsg === 'starting';
+  $('#fwstop').disabled = !fwActive(mine);
+  $('#fwgo').disabled = !can || !mine || mine.phase !== 'staged';
+  const why = !gw.key_pub ? 'Load the controller key first.' : v.acl === 'pending' ? 'Approve this node first, on the Network tab.'
+    : v.acl === 'unverified' ? 'The gateway has not verified this node\'s identity yet.' : '';
+  const pct = mine && mine.total ? Math.round(100 * mine.have / mine.total) : 0;
+  const cls = mine && mine.phase === 'failed' ? 'err' : mine && mine.phase === 'staged' ? 'good' : '';
+  $('#fwprog').innerHTML = `${outcomeBanner(v)}
+    ${why ? `<p class="warn">${esc(why)}</p>` : ''}
+    ${fwMsg && fwMsg !== 'starting' ? `<p class="err">${esc(fwMsg)}</p>` : ''}
+    ${mine ? `<div class="bar"><div style="width:${pct}%"></div></div>
+      <p class="${cls}" style="margin:2px 0">${esc(mine.text)}</p>
+      <p class="note">${esc(mine.image)} · ${Math.ceil(mine.size / 1024)} KB · ${mine.have} of ${mine.total} chunks${mine.rate ? ` · ${mine.rate} bytes/s` : ''}${fwActive(mine) && mine.eta_s != null ? ` · ${fwMins(mine.eta_s)} left` : ''}</p>`
+      : fwMsg === 'starting' ? '<p class="note">Getting the image…</p>' : '<p class="note">Not started.</p>'}`;
+}
+async function fwSend() {
+  const id = fwSel; if (!id) return;
+  const file = $('#fwfile').files[0], board = $('#fwboard').value;
+  fwMsg = 'starting'; render();
+  try {
+    let args = { id, board: null, file: null, label: '' };
+    if (file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      args.file = btoa(bin); args.label = file.name;
+    } else {
+      args.board = board;
+      args.label = FW_BOARDS.find((b) => b[0] === board)[1] + (fwVer ? ` (${fwVer})` : '');
+      fwBoardOf[id] = board; localStorage.setItem('fwboard', JSON.stringify(fwBoardOf));
+    }
+    await invoke('fw_start', args); fwMsg = '';
+  } catch (e) { fwMsg = String(e); }
+  render();
+}
+$('#fwgono').onclick = () => $('#fwgodlg').close();
+$('#fwgoyes').onclick = async () => {
+  $('#fwgodlg').close();
+  try { await invoke('fw_install'); fwMsg = ''; } catch (e) { fwMsg = String(e); }
+  render();
+};
 
 function render() {
   for (const v of Object.values(gw && gw.nodes || {})) if (v.status) learnName(v.id, v.status.name);
   renderBar();
-  if (view === 'net') { $('#netmode').hidden = false; renderNetTable(); renderDetail(); } else renderNode();
+  if (view === 'net') { $('#netmode').hidden = false; renderNetTable(); renderDetail(); } else renderFw();
 }
 
 // ---- controller key ----

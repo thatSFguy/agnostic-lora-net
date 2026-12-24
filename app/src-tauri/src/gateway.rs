@@ -23,6 +23,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::console::{self, Ack, BattReport, Event, Local, NodeInfo, RemoteStatus, Stream};
 use crate::db;
+use crate::fwup;
 use crate::serial::Conn;
 
 /// Each node is asked for its status at most this often
@@ -121,6 +122,8 @@ pub struct Snapshot {
     pub now: u64,
     /// Public half of the loaded controller key, if any
     pub key_pub: Option<String>,
+    /// A firmware update by radio, while one runs or has just ended
+    pub fw: Option<fwup::View>,
 }
 
 enum Out {
@@ -139,9 +142,42 @@ pub struct Gateway {
     out: Sender<Out>,
     acl: Acl,
     key_pub: Arc<Mutex<Option<String>>>,
+    fw: Fw,
 }
 
+/// The firmware transfer, shared by the app and the gateway's loop
+pub type Fw = Arc<Mutex<Option<fwup::Transfer>>>;
+
 impl Gateway {
+    /// Start sending an image; its signed manifest goes out first, as an ordinary command
+    pub fn fw_begin(&self, t: fwup::Transfer, manifest: String, pending: Pending) -> Result<(), String> {
+        if self.fw.lock().unwrap().as_ref().is_some_and(|x| x.active()) {
+            return Err("An update is already running".into());
+        }
+        let id = t.view.target.clone();
+        self.send_command(&id, manifest, pending)?;
+        self.state.lock().unwrap().fw = Some(t.view.clone());
+        *self.fw.lock().unwrap() = Some(t);
+        Ok(())
+    }
+    pub fn fw_stop(&self) {
+        if let Some(t) = self.fw.lock().unwrap().as_mut() {
+            t.stop();
+            self.state.lock().unwrap().fw = Some(t.view.clone());
+        }
+    }
+    /// The target and hash of an image the node holds complete and checked
+    pub fn fw_staged(&self) -> Option<(String, [u8; fwup::HASH_BYTES])> {
+        let fw = self.fw.lock().unwrap();
+        let t = fw.as_ref()?;
+        (t.view.phase == "staged").then(|| (t.view.target.clone(), t.hash))
+    }
+    pub fn fw_installing(&self) {
+        if let Some(t) = self.fw.lock().unwrap().as_mut() {
+            t.installing();
+            self.state.lock().unwrap().fw = Some(t.view.clone());
+        }
+    }
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
@@ -244,10 +280,11 @@ pub fn start(
     let stop = Arc::new(AtomicBool::new(false));
     let state = Arc::new(Mutex::new(Snapshot { running: true, via: Some(conn.label()), nodes: known, ..Default::default() }));
     let (out_tx, out_rx) = channel();
-    let g = Gateway { stop: stop.clone(), state: state.clone(), out: out_tx, acl: acl.clone(), key_pub: key_pub.clone() };
+    let fw: Fw = Arc::new(Mutex::new(None));
+    let g = Gateway { stop: stop.clone(), state: state.clone(), out: out_tx, acl: acl.clone(), key_pub: key_pub.clone(), fw: fw.clone() };
     let notify = move |s: Snapshot| on_change(decorate(s, &acl, &key_pub));
     std::thread::spawn(move || {
-        let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &notify);
+        let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &fw, &notify);
         let mut s = state.lock().unwrap();
         s.running = false;
         s.asking = None;
@@ -273,6 +310,7 @@ fn run(
     stop: &AtomicBool,
     out_rx: &Receiver<Out>,
     keeper: &Keeper,
+    fw: &Fw,
     notify: &dyn Fn(Snapshot),
 ) -> Result<(), String> {
     let mut stream = Stream::default();
@@ -304,6 +342,12 @@ fn run(
             if let Some(c) = cap.as_mut() {
                 c.text.push_str(&line);
                 c.last = Instant::now();
+            }
+            if let Some(t) = fw.lock().unwrap().as_mut() {
+                if t.line(&line, Instant::now()) {
+                    state.lock().unwrap().fw = Some(t.view.clone());
+                    changed = true;
+                }
             }
             for ev in stream.line(&line) {
                 changed |= apply(ev, db, state, &mut asking, &mut urgent);
@@ -401,11 +445,27 @@ fn run(
                 }
             }
         }
+        // while an image goes out, the gateway asks nothing else: the channel is busy enough
+        let mut fw_line = None;
+        if cap.is_none() && lines_out.is_empty() {
+            if let Some(t) = fw.lock().unwrap().as_mut().filter(|t| t.active()) {
+                let before = t.view.clone();
+                fw_line = Some(t.next_line(Instant::now()));
+                if t.view != before {
+                    state.lock().unwrap().fw = Some(t.view.clone());
+                    changed = true;
+                }
+            }
+        }
         // what to send next; never while capturing `info`
         if cap.is_none() {
             if !lines_out.is_empty() {
                 let l = lines_out.remove(0);
                 send(&mut conn, &l, &mut last_write)?;
+            } else if let Some(l) = fw_line {
+                if let Some(l) = l {
+                    send(&mut conn, &l, &mut last_write)?;
+                }
             } else if last_info.map_or(true, |t| t.elapsed() > INFO_EVERY) {
                 send(&mut conn, "info", &mut last_write)?;
                 send(&mut conn, "rf", &mut last_write)?;

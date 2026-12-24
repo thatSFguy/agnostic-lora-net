@@ -20,6 +20,9 @@ pub const SET_BEACON: u8 = 3;
 pub const SET_SLEEP: u8 = 5;
 pub const SET_LOWBATT: u8 = 6;
 pub const SET_LOC: u8 = 10;
+/// Firmware update: the manifest (size | blake2b-224) and the install (the hash), `lib/mesh/control.h`
+pub const SET_FW: u8 = 8;
+pub const SET_FWGO: u8 = 9;
 
 const DOMAIN: &[u8] = b"AGN-CTRL-1";
 pub const NAME_MAX: usize = 20;

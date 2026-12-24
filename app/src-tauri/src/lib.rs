@@ -5,6 +5,7 @@
 pub mod ble;
 pub mod console;
 pub mod db;
+pub mod fwup;
 pub mod gateway;
 pub mod keystore;
 pub mod sign;
@@ -211,6 +212,114 @@ fn node_command(app: tauri::AppHandle, state: State<'_, AppState>, id: String, w
     Ok(())
 }
 
+// ---- Firmware update by radio ----
+
+/// Where the board images come from: the web flasher's copies of the newest build
+const FW_BASE: &str = "https://thatsfguy.github.io/agnostic-lora-net/fw/";
+const FW_AGENT: &str = concat!("ALN-desktop/", env!("CARGO_PKG_VERSION"), " (desktop app; firmware update)");
+
+fn fw_get(name: &str, limit: u64) -> Result<Vec<u8>, String> {
+    ureq::get(&format!("{FW_BASE}{name}"))
+        .header("User-Agent", FW_AGENT)
+        .call()
+        .and_then(|mut r| r.body_mut().with_config().limit(limit).read_to_vec())
+        .map_err(|e| format!("Could not download {name}: {e}"))
+}
+
+/// The version of the images on offer, for the screen
+#[tauri::command]
+async fn fw_version() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let v = fw_get("version.txt", 200)?;
+        Ok(String::from_utf8_lossy(&v).trim().to_string())
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Send an image to a node: a board's image from the web flasher (`board`, e.g.
+/// "agn-rak-4631-nrf52840") or a file the operator picked (`file`, base64, named `label`).
+#[tauri::command]
+async fn fw_start(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    board: Option<String>,
+    file: Option<String>,
+    label: String,
+) -> Result<(), String> {
+    {
+        let gw = state.gw.lock().unwrap();
+        let g = gw.as_ref().ok_or("The gateway is not connected")?;
+        let v = g.check(&id)?;
+        if v.is_gateway {
+            return Err("This node is the gateway: update it over USB with the web flasher".into());
+        }
+    }
+    let img = match (file, board) {
+        (Some(b64), _) => {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| "The file could not be read")?
+        }
+        (None, Some(b)) => {
+            if !b.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+                return Err("Unknown board".into());
+            }
+            tauri::async_runtime::spawn_blocking(move || fw_get(&format!("{b}.app.bin"), fwup::MAX_IMAGE as u64 + 1))
+                .await
+                .map_err(err)??
+        }
+        _ => return Err("Pick a board or a file".into()),
+    };
+    fwup::check_image(&img)?;
+    let hash = fwup::image_hash(&img);
+    let gw = state.gw.lock().unwrap();
+    let g = gw.as_ref().ok_or("The gateway is not connected")?;
+    g.check(&id)?;
+    let target = sign::parse_id(&id)?;
+    let shown = format!("{label}, {} KB", img.len().div_ceil(1024));
+    let (line, counter) = {
+        let mut ks = state.ks.lock().unwrap();
+        let ks = ks.as_mut().ok_or("Load the controller key first")?;
+        let counter = ks.next()?;
+        (sign::ctrlsend(&sign::set(&target, sign::SET_FW, fwup::manifest_value(img.len(), &hash), counter, ks.key())), counter)
+    };
+    let row = db::add_command(&state.db.lock().unwrap(), gateway::now(), &id, "Firmware image", &shown, counter)?;
+    let t = fwup::Transfer::new(&id, label, img, hash, std::time::Instant::now(), gateway::now());
+    g.fw_begin(t, line, pending("Firmware image", &shown, sign::CMD_SET, counter, None, false, row))?;
+    let _ = app.emit("gateway", g.snapshot());
+    Ok(())
+}
+
+#[tauri::command]
+fn fw_stop(app: tauri::AppHandle, state: State<'_, AppState>) {
+    if let Some(g) = state.gw.lock().unwrap().as_ref() {
+        g.fw_stop();
+        let _ = app.emit("gateway", g.snapshot());
+    }
+}
+
+/// Install the image the node holds complete and checked; it restarts into it
+#[tauri::command]
+fn fw_install(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let gw = state.gw.lock().unwrap();
+    let g = gw.as_ref().ok_or("The gateway is not connected")?;
+    let (id, hash) = g.fw_staged().ok_or("No image is ready to install")?;
+    g.check(&id)?;
+    let target = sign::parse_id(&id)?;
+    let (line, counter) = {
+        let mut ks = state.ks.lock().unwrap();
+        let ks = ks.as_mut().ok_or("Load the controller key first")?;
+        let counter = ks.next()?;
+        (sign::ctrlsend(&sign::set(&target, sign::SET_FWGO, fwup::install_value(&hash), counter, ks.key())), counter)
+    };
+    let row = db::add_command(&state.db.lock().unwrap(), gateway::now(), &id, "Install firmware", "restart into it", counter)?;
+    g.send_command(&id, line, pending("Install firmware", "restart into it", sign::CMD_SET, counter, None, false, row))?;
+    g.fw_installing();
+    let _ = app.emit("gateway", g.snapshot());
+    Ok(())
+}
+
 /// Hold a node open over USB and see the mesh through it (read-only)
 #[tauri::command]
 async fn gateway_start_usb(app: tauri::AppHandle, state: State<'_, AppState>, port: String) -> Result<(), String> {
@@ -363,6 +472,10 @@ pub fn run() {
             key_forget,
             node_approve,
             node_command,
+            fw_version,
+            fw_start,
+            fw_stop,
+            fw_install,
             placed_list,
             place_node,
             tiles_offline,

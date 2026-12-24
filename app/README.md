@@ -19,7 +19,15 @@ macOS and Linux, built with [Tauri 2](https://tauri.app). It will replace the co
   for less than an hour, unanswered questions and one-way links.
 - **History:** every answer is kept with its time in `history.sqlite` in the app's data folder,
   for the battery and performance answers to come. The app shows the last known state at start.
-- It only reads. It changes no setting. Over the air it sends only status questions.
+- **Settings**, with a controller key loaded: name, transmit power, beacon interval, sleep,
+  low-battery cut-off, location, Bluetooth and restart, as signed commands, each recorded with
+  the node's answer.
+- **Firmware update** by radio (the tab of that name), for nRF52 nodes with the update loader:
+  the board's newest image from the web flasher, or a `.app.bin` file. It sends the signed
+  manifest, the image in 192-byte chunks through the gateway (only the missing ones when
+  continued), then the signed install; the node checks the whole image against the hash and
+  runs it on trial. About 35 minutes, during which the gateway asks no status questions. A
+  node read directly over USB or Bluetooth is shown in a pop-up.
 - `--gateway <port>` on the command line starts with that USB node as the gateway.
 
 The app works with the firmware as it is and does not change it.
