@@ -27,6 +27,9 @@ export class Mesh {
   say(...l) { this.out(l.map(x => x + '\r\n').join('')); }
   write(bytes) {
     if (this.silent) return;
+    // ESP32 native USB: 256 bytes are kept until the node reads them, a longer burst loses the rest
+    const t = Date.now(); if (t - (this.burstAt || 0) > 10) this.burst = 0;
+    this.burstAt = t; bytes = bytes.subarray(0, Math.max(0, 256 - this.burst)); this.burst += bytes.length;
     this.buf = Buffer.concat([this.buf, bytes]);
     if (this.kiss) { const i = this.buf.indexOf(Buffer.from([0xC0, 0xFF, 0xC0])); if (i < 0) { this.buf = Buffer.alloc(0); return; }
       this.buf = this.buf.subarray(i + 3); this.kiss = false; this.say('KISS: returned to console'); }
@@ -64,7 +67,8 @@ export class Mesh {
       this.say(`[fwx] ${a} state=${f.state} have=${f.got.size}/${total} missing=${miss.join(',')}`); }
     else if (c === 'fwsend') { if (!n) return; this.sends = (this.sends || 0) + 1; if (this.sends % 7 === 0) return this.say('busy');
       this.say('ok ' + b); if (n.dropChunks.delete(+b)) return;        // lost on the air
-      n.fw.got.set(+b, Buffer.from(d, 'hex')); const total = Math.ceil(n.fw.size / 192);
+      const data = Buffer.from(d, 'hex'); if (data.length !== Math.min(192, n.fw.size - b * 192)) { this.cut = (this.cut || 0) + 1; return; }   // as fwxfer.h wants()
+      n.fw.got.set(+b, data); const total = Math.ceil(n.fw.size / 192);
       if (n.fw.got.size === total) { n.fw.image = Buffer.concat([...Array(total).keys()].map(i => n.fw.got.get(i))); n.fw.state = this.hashOf(n.fw.image) === n.fw.hash ? 3 : 4; } }
   }
   signed(m) {

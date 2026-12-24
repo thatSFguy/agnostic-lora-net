@@ -326,10 +326,12 @@ async function fwQuery(t) {
 }
 async function fwSendChunk(t, idx) {
   const line = 'fwsend ' + t + ' ' + idx + ' ' + hexOf(fwImg.subarray(idx * FWX_CHUNK, (idx + 1) * FWX_CHUNK));
-  while (!fwStop) {
+  let cut = false;
+  for (const t0 = Date.now(); !fwStop; ) {
+    if (Date.now() - t0 > 60000) throw new Error('the connected node did not confirm sending for a minute. Unplug it, plug it in, and start again: only the missing part is sent');
     const w = remWait(new RegExp('^(ok ' + idx + '|busy)$'), 3000);
-    await prov.send(line);
-    const m = await w;
+    await prov.send((cut ? '\n' : '') + line);
+    const m = await w; cut = !m;      // no answer: end whatever is left of a line that arrived cut
     if (m && m[1] !== 'busy') return;
     await new Promise(r => setTimeout(r, 60));
   }
@@ -344,7 +346,7 @@ async function fwStart() {
     rlog('image ' + fwImg.length + ' bytes, ' + total + ' chunks, hash ' + hexOf(fwHash).slice(0, 16) + '…');
     const man = new Uint8Array(32); new DataView(man.buffer).setUint32(0, fwImg.length, true); man.set(fwHash, 4);
     await ctrlSet(t, 8, man);
-    const t0 = Date.now(); let sent = 0;
+    const t0 = Date.now(); let sent = 0, had = -1, sentThen = 0, lost = 0;
     while (!fwStop) {
       const q = await fwQuery(t);
       if (!q) throw new Error('the target does not answer. Does it hold this controller key, and is it a build with the update loader?');
@@ -354,6 +356,9 @@ async function fwStart() {
       if (q.state === 4) throw new Error('the node has a complete image with the wrong hash; start again');
       if (q.state < 2) { fwProgress(0, total, 'waiting for the node to erase its slot…'); await new Promise(r => setTimeout(r, 3000)); continue; }
       if (q.total !== total) throw new Error('the node is receiving a different image');
+      if (had >= 0 && sent > sentThen) lost = q.have > had ? 0 : lost + 1;
+      had = q.have; sentThen = sent;
+      if (lost >= 3) throw new Error('the connected node sends, but the target receives nothing usable. If it is connected over Bluetooth, use USB or update its firmware');
       let have = q.have;
       for (const [start, count] of q.missing) for (let i = start; i < start + count && !fwStop; i++) {
         await fwSendChunk(t, i); sent++; have++;

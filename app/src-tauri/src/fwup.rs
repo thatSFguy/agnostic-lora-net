@@ -27,6 +27,10 @@ const MANIFEST_WITHIN: Duration = Duration::from_secs(120);
 const CHUNK_WAIT: Duration = Duration::from_secs(3);
 /// After `busy`, wait this long before sending the chunk again
 const BUSY_WAIT: Duration = Duration::from_millis(60);
+/// No chunk confirmed by the gateway for this long: give up
+const SEND_WITHIN: Duration = Duration::from_secs(60);
+/// Rounds in a row in which chunks went out but the node received none before giving up
+const LOST_ROUNDS: u32 = 3;
 /// Queries in a row that report chunks missing but none listed before giving up
 const EMPTY_LIMIT: u32 = 5;
 
@@ -136,6 +140,11 @@ pub struct Transfer {
     started: Instant,
     sent: u32,
     empty: u32,
+    /// When the gateway last confirmed a chunk, or sending began
+    confirmed: Instant,
+    /// `sent` and the node's count at its last answer, and the rounds since that brought nothing
+    round: Option<(u32, u32)>,
+    lost: u32,
 }
 
 impl Transfer {
@@ -163,6 +172,9 @@ impl Transfer {
             started: now,
             sent: 0,
             empty: 0,
+            confirmed: now,
+            round: None,
+            lost: 0,
         }
     }
 
@@ -231,6 +243,7 @@ impl Transfer {
             }
             if line.strip_prefix("ok ").and_then(|n| n.parse::<u32>().ok()) == Some(idx) {
                 *out = None;
+                self.confirmed = now;
                 self.sent += 1;
                 self.view.have = (self.view.have + 1).min(self.view.total);
                 let el = now.duration_since(self.started).as_secs_f64().max(1.0);
@@ -265,6 +278,15 @@ impl Transfer {
             }
             _ if q.total != self.view.total => self.fail("The node is receiving a different image. Send again to start over."),
             _ => {
+                if let Some((sent, have)) = self.round {
+                    if self.sent > sent {
+                        self.lost = if q.have > have { 0 } else { self.lost + 1 };
+                    }
+                }
+                self.round = Some((self.sent, q.have));
+                if self.lost >= LOST_ROUNDS {
+                    return self.fail("The gateway sends, but the node receives nothing usable. If the gateway is connected over Bluetooth, use USB or update its firmware.");
+                }
                 self.view.have = q.have;
                 let queue: Vec<u32> = q.missing.iter().flat_map(|&(a, n)| a..a + n).filter(|&i| i < self.view.total).collect();
                 if queue.is_empty() {
@@ -277,6 +299,7 @@ impl Transfer {
                 }
                 self.empty = 0;
                 self.set("sending", &format!("{} of {} chunks", q.have, q.total));
+                self.confirmed = now;
                 self.step = Step::Send { queue, out: None, retry_at: None };
             }
         }
@@ -285,6 +308,10 @@ impl Transfer {
     /// The next console line to send, if one is due now
     pub fn next_line(&mut self, now: Instant) -> Option<String> {
         let target = self.view.target.clone();
+        if matches!(self.step, Step::Send { .. }) && now.duration_since(self.confirmed) > SEND_WITHIN {
+            self.fail("The gateway did not confirm sending for a minute. Unplug it, plug it in, and send again: only the missing part is sent.");
+            return None;
+        }
         match &mut self.step {
             Step::Done => None,
             Step::Pause(until) => {
@@ -312,7 +339,8 @@ impl Transfer {
                         return None;
                     }
                     *out = Some((idx, now)); // the gateway did not confirm it: send it again
-                    return Some(self.chunk_line(idx));
+                    // the empty line ends whatever is left of a line that arrived cut
+                    return Some(format!("\n{}", self.chunk_line(idx)));
                 }
                 if retry_at.is_some_and(|t| now < t) {
                     return None;
@@ -418,7 +446,7 @@ mod tests {
         // not confirmed: sent again after a while
         assert_eq!(x.next_line(t + Duration::from_secs(1)), None);
         let t = t + Duration::from_secs(4);
-        assert!(x.next_line(t).unwrap().starts_with(&format!("fwsend {ID} 2 ")));
+        assert!(x.next_line(t).unwrap().starts_with(&format!("\nfwsend {ID} 2 ")));
         assert!(x.line("ok 2", t));
         // the last chunk is short
         let l = x.next_line(t).unwrap();
@@ -458,6 +486,55 @@ mod tests {
         assert!(!x.line("[fwx] 00000000000000000000000000000001 state=3 have=1/1 missing=", t));
         assert!(x.line(&format!("[fwx] {ID} state=2 have=0/99 missing=0+99"), t));
         assert_eq!(x.view.phase, "failed");
+    }
+
+    /// Up to the first chunk line, with the node having received nothing
+    fn sending(t0: Instant) -> (Transfer, Instant) {
+        let mut x = Transfer::new(ID, "test".into(), image(2000), [1; HASH_BYTES], t0, 0);
+        let t = t0 + Duration::from_secs(3);
+        assert!(x.next_line(t).unwrap().starts_with("fwquery"));
+        assert!(x.line(&format!("[fwx] {ID} state=2 have=0/11 missing=0+2"), t));
+        (x, t)
+    }
+
+    #[test]
+    fn a_silent_or_busy_gateway_ends_it() {
+        for answer in [None, Some("busy")] {
+            let (mut x, mut t) = sending(Instant::now());
+            for _ in 0..70 {
+                x.next_line(t);
+                if let Some(a) = answer {
+                    x.line(a, t);
+                }
+                t += Duration::from_secs(1);
+            }
+            assert_eq!(x.view.phase, "failed", "{answer:?}");
+            assert!(x.view.text.contains("did not confirm"));
+        }
+    }
+
+    #[test]
+    fn a_repeat_starts_on_a_fresh_line() {
+        let (mut x, t) = sending(Instant::now());
+        let first = x.next_line(t).unwrap();
+        assert_eq!(x.next_line(t + CHUNK_WAIT), Some(format!("\n{first}")));
+    }
+
+    #[test]
+    fn chunks_that_never_arrive_end_it() {
+        let (mut x, mut t) = sending(Instant::now());
+        for _ in 0..LOST_ROUNDS {
+            assert_eq!(x.view.phase, "sending");
+            for i in 0..2 {
+                assert!(x.next_line(t).unwrap().starts_with("fwsend"));
+                assert!(x.line(&format!("ok {i}"), t));
+            }
+            assert!(x.next_line(t).unwrap().starts_with("fwquery"));
+            t += Duration::from_secs(1);
+            x.line(&format!("[fwx] {ID} state=2 have=0/11 missing=0+2"), t);
+        }
+        assert_eq!(x.view.phase, "failed");
+        assert!(x.view.text.contains("receives nothing"));
     }
 
     #[test]

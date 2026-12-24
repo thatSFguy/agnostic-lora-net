@@ -177,7 +177,7 @@ function resetWizard() { provDisconnect(); setStep(1); }
 
 // ---------- a reusable node connection (USB serial or BLE NUS), text console ----------
 function makeConn() {
-  let port=null, dev=null, writer=null, reader=null, onText=()=>{}, onLost=()=>{}, buf='', inFrame=false;
+  let port=null, dev=null, writer=null, reader=null, onText=()=>{}, onLost=()=>{}, buf='', inFrame=false, sending=Promise.resolve();
   function feed(bytes) {
     for (const b of bytes) {
       if (b===0x7E) { inFrame=!inFrame; continue; }     // HDLC tunnel frame — not console text
@@ -213,13 +213,17 @@ function makeConn() {
       writer = { write: async s => { const d=new TextEncoder().encode(s); for(let i=0;i<d.length;i+=20) await rx.writeValueWithoutResponse(d.slice(i,i+20)); } };
       return 'BLE '+dev.name;
     },
-    async send(line) { if(!writer) return; const s=line+'\n';
+    // one line at a time: the pieces of a long one must not mix with the next
+    send(line) { const r=sending.then(()=>this.sendNow(line)); sending=r.catch(()=>{}); return r; },
+    async sendNow(line) { if(!writer) return; const s=line+'\n';
       if (writer.write.length===1 && dev) await writer.write(s);
-      else await writer.write(new TextEncoder().encode(s)); },
+      else { // ESP32 native USB keeps 256 bytes and drops the rest of a longer line: send it in pieces
+        const d=new TextEncoder().encode(s), w=writer;
+        for(let i=0;i<d.length;i+=128) { if(i) await new Promise(r=>setTimeout(r,25)); await w.write(d.slice(i,i+128)); } } },
     // The port only closes once both its streams are released; without that it stays open and
     // the next connect fails.
     async close() {
-      const p=port, rd=reader, wr=writer, d=dev; port=reader=writer=dev=null;
+      const p=port, rd=reader, wr=writer, d=dev; port=reader=writer=dev=null; sending=Promise.resolve();
       if (p) { try{ await rd.cancel(); }catch(e){} try{ rd.releaseLock(); }catch(e){} try{ wr.releaseLock(); }catch(e){} try{ await p.close(); }catch(e){} }
       try{ d&&d.gatt.disconnect(); }catch(e){}
     }

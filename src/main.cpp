@@ -74,6 +74,10 @@ public:
     // A real serial line at a fixed speed: buffers large enough for a Reticulum frame while the
     // loop is busy, and for a few console lines without waiting.
     void begin(uint32_t baud)        { Serial.setRxBufferSize(2048); Serial.setTxBufferSize(2048); Serial.begin(baud); }
+#elif defined(ESP32)
+    // Native USB: the core keeps 256 bytes and silently drops what follows while the loop is
+    // busy. That cut every `fwsend` line (425 characters) and long Reticulum frames.
+    void begin(uint32_t baud)        { Serial.setRxBufferSize(2048); Serial.begin(baud); }
 #else
     void begin(uint32_t baud)        { Serial.begin(baud); }
 #endif
@@ -919,7 +923,7 @@ static void ble_poll() {
     static uint8_t  bf[2 + sizeof(node_id_t) + TUN_HOST_MAX];   // HDLC tunnel frame (envelope+payload)
     static uint16_t bl = 0;
     static bool     inf = false, esc = false;
-    static char     cl[160];               // text console-line accumulator
+    static char     cl[720];               // text console-line accumulator (as USB: `fwsend` is 425)
     static uint16_t cn = 0;
     // KISS (RNode) channel: 0xC0-delimited, shares bf with the HDLC channel, since a host
     // speaks one or the other. Only in KISS mode, so 0xC0 stays free for text otherwise.

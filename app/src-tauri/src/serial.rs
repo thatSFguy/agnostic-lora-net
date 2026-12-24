@@ -71,7 +71,13 @@ pub fn list_ports() -> Result<Vec<PortInfo>, String> {
 
 pub(crate) struct Link {
     port: Box<dyn serialport::SerialPort>,
+    fam: Family,
 }
+
+/// ESP32 native USB (firmware up to 0.20.0-7) keeps 256 bytes and drops the rest of a longer
+/// line while the node is busy, so long lines go to ESP32 boards in pieces with a pause.
+const PIECE: usize = 128;
+const PIECE_GAP: Duration = Duration::from_millis(25);
 
 impl Link {
     pub(crate) fn open(name: &str, fam: Family) -> Result<Self, String> {
@@ -82,10 +88,23 @@ impl Link {
             .map_err(|e| format!("Couldn't open {name}: {e}. Is another program using it?"))?;
         port.write_request_to_send(false).map_err(|e| e.to_string())?;
         port.write_data_terminal_ready(fam == Family::Nrf52).map_err(|e| e.to_string())?;
-        Ok(Link { port })
+        Ok(Link { port, fam })
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if self.fam != Family::Esp32 {
+            return self.write_whole(bytes);
+        }
+        for (i, piece) in bytes.chunks(PIECE).enumerate() {
+            if i > 0 {
+                std::thread::sleep(PIECE_GAP);
+            }
+            self.write_whole(piece)?;
+        }
+        Ok(())
+    }
+
+    fn write_whole(&mut self, bytes: &[u8]) -> Result<(), String> {
         // The port's timeout is short, for reading. A node busy for longer than that takes a long
         // line in pieces, which is not a lost connection: keep on for up to 3 s without progress.
         let mut left = bytes;
