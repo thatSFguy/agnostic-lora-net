@@ -178,6 +178,19 @@ impl Transfer {
         }
     }
 
+    /// The gateway is gone: `why` is the connection error, None when it was stopped here
+    pub fn gateway_gone(&mut self, why: Option<&str>) {
+        if !self.active() {
+            return;
+        }
+        match why {
+            Some(e) => self.fail(&format!(
+                "The gateway connection was lost: {e}. Connect it and send again: only the missing part is sent."
+            )),
+            None => self.stop(),
+        }
+    }
+
     /// The install command went out: the node restarts into the new image
     pub fn installing(&mut self) {
         self.set("installing", "Install sent. The node restarts and swaps images (about a minute), then runs the new one on trial.");
@@ -445,6 +458,21 @@ mod tests {
         assert!(!x.line("[fwx] 00000000000000000000000000000001 state=3 have=1/1 missing=", t));
         assert!(x.line(&format!("[fwx] {ID} state=2 have=0/99 missing=0+99"), t));
         assert_eq!(x.view.phase, "failed");
+    }
+
+    #[test]
+    fn ends_with_its_gateway() {
+        let t0 = Instant::now();
+        let new = || Transfer::new(ID, "test".into(), image(2000), [1; HASH_BYTES], t0, 0);
+        let mut x = new();
+        x.gateway_gone(Some("unplugged"));
+        assert_eq!(x.view.phase, "failed");
+        assert!(x.view.text.contains("unplugged"));
+        x.gateway_gone(None); // already ended: the reason stays
+        assert_eq!(x.view.phase, "failed");
+        let mut y = new();
+        y.gateway_gone(None);
+        assert_eq!(y.view.phase, "stopped");
     }
 
     #[test]

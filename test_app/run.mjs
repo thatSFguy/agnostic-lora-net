@@ -237,6 +237,12 @@ const tests = {
     await fresh({ snap: staged() }); await click('#tab-fw'); await click('#fwgo'); assert.match(await text('#fwgodlg'), /Ridge.*RAK4631/); await click('#fwgono'); assert.deepEqual(await calls('fw_install'), []);
     await click('#fwgo'); await click('#fwgoyes'); assert.equal((await calls('fw_install')).length, 1); assert.ok(!await seen('#fwgodlg'));
   },
+  async 'firmware: the accepted announcement is not called applied'() {
+    const last = F.outcome({ what: 'Firmware image', value: 'Pro Micro nRF52840 (0.20.0), 330 KB' }), text1 = 'The gateway connection was lost: unplugged.';
+    await fresh({ snap: withNode(NEAR, { last }, sending({ phase: 'failed', text: text1, eta_s: null })) }); await click('#tab-fw');
+    assert.match(await text('#fwprog'), /agreed to receive it.*not installed.*connection was lost/); assert.doesNotMatch(await text('#fwprog'), /applied/); assert.ok(!await enabled('#fwgo')); assert.ok(!await enabled('#fwstop'));
+    await click('#tab-net'); await pickNode(NEAR); assert.doesNotMatch(await text('#rightbd'), /applied/);
+  },
   async 'firmware: only an approved node can be updated'() {
     await fresh(); await click('#tab-fw'); for (const id of [FAR, NEW]) { await pickNode(id); await setFile('#fwfile', 'a.bin', [1]); assert.ok(!await enabled('#fwsend')); assert.match(await text('#fwprog'), /Approve this node first/); }
     await emit(withNode(FAR, { acl: 'allowed_id' })); await pickNode(FAR); await setFile('#fwfile', 'a.bin', [1]); assert.ok(await enabled('#fwsend'));

@@ -285,12 +285,16 @@ pub fn start(
     let g = Gateway { stop: stop.clone(), state: state.clone(), out: out_tx, acl: acl.clone(), key_pub: key_pub.clone(), fw: fw.clone() };
     let notify = move |s: Snapshot| on_change(decorate(s, &acl, &key_pub));
     std::thread::spawn(move || {
-        let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &fw, &notify);
+        let mut logged = None;
+        let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &fw, &mut logged, &notify);
         // a transfer ends with its gateway; the node keeps what it has received
         let ended = fw.lock().unwrap().as_mut().map(|t| {
-            t.stop();
+            t.gateway_gone(r.as_ref().err().map(String::as_str));
             t.view.clone()
         });
+        if let Some(v) = &ended {
+            log_transfer(&db, v, &mut logged);
+        }
         let mut s = state.lock().unwrap();
         s.fw = ended;
         s.running = false;
@@ -301,6 +305,20 @@ pub fn start(
         notify(s.clone());
     });
     g
+}
+
+/// Keep in the history how a transfer ended and why, once for each end
+fn log_transfer(db: &Arc<Mutex<rusqlite::Connection>>, v: &fwup::View, logged: &mut Option<(u64, String)>) {
+    let end = (v.started_ts, v.phase.clone());
+    if logged.as_ref() == Some(&end) {
+        return;
+    }
+    let c = db.lock().unwrap();
+    let what = format!("{} ({} of {} chunks)", v.image, v.have, v.total);
+    if let Ok(row) = db::add_command(&c, now(), &v.target, "Firmware transfer", &what, 0) {
+        let _ = db::finish_command(&c, row, now(), &format!("{}: {}", v.phase, v.text));
+    }
+    *logged = Some(end);
 }
 
 /// Collects the reply to `info` + `rf` until the node has been quiet for a moment
@@ -318,6 +336,7 @@ fn run(
     out_rx: &Receiver<Out>,
     keeper: &Keeper,
     fw: &Fw,
+    logged: &mut Option<(u64, String)>,
     notify: &dyn Fn(Snapshot),
 ) -> Result<(), String> {
     let mut stream = Stream::default();
@@ -463,6 +482,10 @@ fn run(
                     changed = true;
                 }
             }
+        }
+        let ended = fw.lock().unwrap().as_ref().filter(|t| !t.active()).map(|t| t.view.clone());
+        if let Some(v) = ended {
+            log_transfer(db, &v, logged);
         }
         // what to send next; never while capturing `info`
         if cap.is_none() {

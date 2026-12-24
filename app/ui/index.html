@@ -461,6 +461,8 @@ function outcomeBanner(v) {
       <div style="margin-top:6px"><button class="primary" id="keepnow" data-dbm="${o.dbm}">Keep ${o.dbm} dBm</button></div></div>`;
     return `<div class="banner">${esc(o.what)} ${esc(o.value)} was not kept: the node went back to its previous power.</div>`;
   }
+  // the image itself follows chunk by chunk: this answer is only to the announcement of it
+  if (o.what === 'Firmware image' && o.result === 'applied') return `<div class="banner">${esc(o.value)}: the node agreed to receive it ${when}. The new firmware is not installed; the Firmware update tab shows how far sending got.</div>`;
   if (o.result === 'applied') return `<div class="banner good">${esc(o.what)}: ${esc(o.value)} — applied ${when}${o.note ? ` (${esc(o.note)})` : ''}.</div>`;
   if (o.result === 'refused') return `<div class="banner bad">${esc(o.what)}: ${esc(o.value)} — refused: ${esc(o.note || '')}.</div>`;
   return `<div class="banner warn">${esc(o.what)}: ${esc(o.value)} — no answer from the node ${when}. ${esc(o.note || '')}</div>`;

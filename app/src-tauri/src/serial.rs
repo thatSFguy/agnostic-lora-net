@@ -86,7 +86,24 @@ impl Link {
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
-        self.port.write_all(bytes).map_err(|e| e.to_string())?;
+        // The port's timeout is short, for reading. A node busy for longer than that takes a long
+        // line in pieces, which is not a lost connection: keep on for up to 3 s without progress.
+        let mut left = bytes;
+        let mut last = Instant::now();
+        while !left.is_empty() {
+            match self.port.write(left) {
+                Ok(n) if n > 0 => {
+                    left = &left[n..];
+                    last = Instant::now();
+                }
+                Ok(_) => {}
+                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
+                Err(e) => return Err(format!("Could not send to the node: {e}")),
+            }
+            if !left.is_empty() && last.elapsed() > Duration::from_secs(3) {
+                return Err("The node stopped taking data over USB".into());
+            }
+        }
         self.port.flush().map_err(|e| e.to_string())
     }
 
