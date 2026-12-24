@@ -81,7 +81,7 @@ jobs:
 
       - name: Stamp version.txt (drives the flasher version badge)
         run: |
-          V=$(git describe --tags --always --dirty); V=${V#v}
+          V=$(git describe --tags --match 'v[0-9]*' --always --dirty); V=${V#v}   # firmware tags only, not app-v*
           printf '%s' "$V" > version.txt
           echo "staged firmware version: $V"
 

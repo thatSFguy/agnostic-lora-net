@@ -21,7 +21,7 @@ done
 bash scripts/pkg_esp32_webtools.sh web/fw
 
 # Stamp the version the flasher badge reads (same source as AGN_FW_VERSION / the CI deploy).
-V=$(git describe --tags --always --dirty 2>/dev/null || echo dev); V=${V#v}
+V=$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev); V=${V#v}   # firmware tags only
 printf '%s' "$V" > web/fw/version.txt
 echo "web/fw/version.txt = $V"
 

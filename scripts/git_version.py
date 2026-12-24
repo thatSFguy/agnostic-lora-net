@@ -16,7 +16,8 @@ Import("env")  # noqa: F821  (injected by PlatformIO/SCons)
 def git_version():
     try:
         v = subprocess.check_output(
-            ["git", "describe", "--tags", "--always", "--dirty"],
+            # only firmware tags (vX.Y.Z): the desktop app has its own (app-vX.Y.Z)
+            ["git", "describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty"],
             cwd=env["PROJECT_DIR"],            # noqa: F821
             stderr=subprocess.DEVNULL,
         ).decode().strip()
