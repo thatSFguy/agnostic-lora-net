@@ -35,7 +35,7 @@ export class Mesh {
   command(l) {
     this.lines.push(l);
     const [c, a, b, d] = l.split(' '), n = this.nodes[a];
-    if (c === 'info') this.say('fw 0.18.0-60-gtest  built today', `node ${GW}  neighbors=1 routes=3 blocked=0  role=companion  name=${this.name}`,
+    if (c === 'info') this.say('fw 0.18.0-60-gtest  built today', 'board heltec-v3-esp32s3', `node ${GW}  neighbors=1 routes=3 blocked=0  role=companion  name=${this.name}`,
       `  nbr ${SOLAR}  q_rx=100 q_tx=100 (x100)  myAlias=245 theirAlias=220 rssi=-71 snr=12`,
       `  route dst=${GW} via=${GW} cost=0 hops=0`, `  route dst=${SOLAR} via=${SOLAR} cost=16 hops=1`, `  route dst=${FAR} via=${SOLAR} cost=32 hops=2`);
     else if (c === 'name') { if (a === 'clear') { this.name = ''; this.say('name cleared — advertising ALN-<id>'); }
@@ -55,7 +55,7 @@ export class Mesh {
     else if (c === 'status') { this.say('status query sent'); if (!n) return; if (n.dropStatus > 0) { n.dropStatus--; return; }
       // the nbr line is what the far node hears: it must not be taken for our own measurement
       this.say(`[loc] ${a} cell=${n.cell || 'none'}`);
-      this.say(`[set] ${a} lowbatt=3250/3550 beacon=auto sleep=1`);
+      this.say(`[set] ${a} lowbatt=3250/3550 beacon=auto sleep=1${n.board ? ' board=' + n.board : ''}`);
       this.say(`[status] ${a} fw=0.18.0-56-gabc up=450min sf=7 pwr=22 batt=4061mV/90% role=repeater ble=0 name=${n.name}`, `  nbr ${SOLAR} q_rx=100 q_tx=100 rssi=-13 snr=12`); }
     else if (c === 'ctrlsend') this.signed(Buffer.from(a, 'hex'));
     else if (c === 'fwquery') { if (!n) return; const f = n.fw, total = Math.ceil(f.size / 192), miss = [];

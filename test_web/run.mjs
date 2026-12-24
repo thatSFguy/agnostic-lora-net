@@ -200,6 +200,14 @@ const tests = {
     await ev(`rem_cut.value = 2000; rem_lb_set.click(); rem_cut.value = 3300; rem_res.value = 3350; rem_lb_set.click(); rem_beacon.value = 2; rem_beacon_set.click()`);
     await ev(`rem_target.value = '1234'; rem_sleep_on.click()`); await sleep(300); assert.equal(sent(), 0);
   },
+  async 'firmware: the image follows the board the node reports'() {
+    await fresh(); await connect(); await pick(SOLAR); mesh.nodes[SOLAR].board = 'rak-4631-nrf52840';
+    await click('rem_read'); await until('!remReading && !!remNodes.get(rem_target.value).read', 20000);
+    assert.match(await text('rem_info'), /BoardRAK4631/); assert.equal(await ev('rem_fw_board.value'), 'agn-rak-4631-nrf52840');
+    await ev(`rem_fw_board.value = 'agn-heltec-t114-nrf52840'`); const sent = mesh.lines.filter(l => l.startsWith('ctrlsend')).length;
+    await click('rem_fw_start'); await until('!fwRun', 10000); assert.match(await text('rem_fw_txt'), /reports its board as RAK4631/);
+    assert.equal(mesh.lines.filter(l => l.startsWith('ctrlsend')).length, sent, 'nothing was sent');
+  },
   async 'a node with another key ignores commands'() {
     await fresh(); await connect(); await pick(SOLAR); mesh.nodes[SOLAR].key = '1FCD07EEA78ABE0C56B4DF98B04A428FFDF3A844BA92A0BC853376E882DC65C0';
     await click('rem_sleep_on'); for (let i = 0; i < 40 && !mesh.nodes[SOLAR].rejected; i++) await sleep(50);

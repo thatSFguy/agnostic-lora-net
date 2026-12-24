@@ -153,11 +153,17 @@ whose 4 bytes are then always sent, zero for none; `lib/mesh/telemetry.h`). They
 nothing unasked: a node sends a status reply only to a status query, at most once per
 cool-down. The gateway prints them before `[status]`:
 
-    [set] <id> lowbatt=3300/3600|off beacon=120|auto sleep=0|1
+    [set] <id> lowbatt=3300/3600|off beacon=120|auto sleep=0|1 board=rak-4631-nrf52840
 
 The desktop app and the set-up page fill their setting fields from it. A node with older
 firmware sends no `[set]` line; readers older than it ignore the extra bytes. The room they
 take can leave one neighbour fewer in a reply that was already full.
+
+After the settings comes one byte for the board the firmware was built for
+(`lib/mesh/board_id.h`), printed as `board=` with the board's name, or `board=#<number>` when
+it is newer than the gateway's firmware. `info` prints it as a `board` line. The app and the
+set-up page use it to choose the image for a firmware update. Both the node and the gateway
+need firmware that has it.
 
 This means **no new radio code** is needed for remote config — only the signed-control
 envelope and key handling. The risky part isn't applying a setting; it's applying a

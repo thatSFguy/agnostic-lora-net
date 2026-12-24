@@ -19,9 +19,9 @@ uint16_t telem_build_query(node_id_t target, uint8_t* out, uint16_t cap) {
     return 17;
 }
 
-// Bytes after the neighbour list: the cell, and the settings after it.
+// Bytes after the neighbour list: the cell, the settings after it, and the board.
 static uint16_t reply_tail(uint32_t cell, bool with_settings) {
-    if (with_settings) return CELL_BYTES + TELEM_SETTINGS_BYTES;
+    if (with_settings) return CELL_BYTES + TELEM_SETTINGS_BYTES + TELEM_BOARD_BYTES;
     return cell_ok(cell) ? CELL_BYTES : 0;
 }
 
@@ -83,6 +83,7 @@ uint16_t telem_build_reply(uint16_t mv, uint8_t pct_plus1, uint16_t uptime_min,
         put_u16(p, set->resume_mv); p += 2;
         put_u16(p, set->beacon_s); p += 2;
         *p++ = set->sleep ? 1 : 0;
+        *p++ = set->board;
     } else if (cell_ok(cell)) {
         cell_write(p, cell);
     }
@@ -134,7 +135,8 @@ bool telem_parse(const uint8_t* msg, uint16_t len, TelemMsg* out) {
                     out->cut_mv    = get_u16(p); p += 2;
                     out->resume_mv = get_u16(p); p += 2;
                     out->beacon_s  = get_u16(p); p += 2;
-                    out->sleep     = (*p & 1) != 0;
+                    out->sleep     = (*p++ & 1) != 0;
+                    if ((uint16_t)(p - msg) + TELEM_BOARD_BYTES <= len) out->board = *p;
                 }
             }
             return true;

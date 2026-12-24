@@ -133,6 +133,7 @@ pub fn latest(c: &Connection) -> Result<Vec<(u64, String, RemoteStatus)>, String
                     name: r.get(11)?,
                     cell: r.get(12)?,
                     settings: None,   // not kept: shown from the newest reply only
+                    board: None,      // the page remembers it
                     nbrs: Vec::new(),
                 },
             ))

@@ -13,6 +13,8 @@ pub struct NodeInfo {
     pub id: String,
     pub fw: Option<String>,
     pub built: Option<String>,
+    /// The board the firmware is for, "generic-promicro-nrf52840"; None on older firmware
+    pub board: Option<String>,
     pub name: Option<String>,
     /// "companion" or "repeater". None on firmware before 0.18.0-78, which did not say.
     pub role: Option<String>,
@@ -105,6 +107,8 @@ pub fn parse(text: &str) -> Option<NodeInfo> {
             let mut it = rest.splitn(2, "built");
             n.fw = it.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
             n.built = it.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        } else if let Some(rest) = t.strip_prefix("board ") {
+            n.board = Some(rest.trim().to_string()).filter(|s| !s.is_empty());
         } else if let Some(rest) = t.strip_prefix("node ") {
             let id = rest.split_whitespace().next().unwrap_or("");
             if !is_id(id) {
@@ -182,7 +186,7 @@ pub fn parse(text: &str) -> Option<NodeInfo> {
 // ---- Streaming: lines a gateway node prints at any time ----
 
 /// A node's status reply, heard through the gateway (`telem_print_status` in `src/main.cpp`):
-/// `[loc] <id> cell=…`, from 0.19.0-6 `[set] <id> lowbatt=<cut>/<resume>|off beacon=<s>|auto sleep=0|1`,
+/// `[loc] <id> cell=…`, from 0.19.0-6 `[set] <id> lowbatt=<cut>/<resume>|off beacon=<s>|auto sleep=0|1 [board=<name>]`,
 /// then `[status] <id> fw= up=Nmin sf= pwr= batt=NmV/N%|? role= ble= name=`,
 /// then one `  nbr <id> q_rx= q_tx= [rssi= snr=]` line per neighbour.
 /// The settings a status reply carries since firmware 0.19.0-6 (`[set]`); a field is None when
@@ -224,6 +228,8 @@ pub struct RemoteStatus {
     pub cell: Option<String>,
     /// None from firmware before 0.19.0-6
     pub settings: Option<Settings>,
+    /// The board its firmware is for; None from older firmware (its own or the gateway's)
+    pub board: Option<String>,
     pub nbrs: Vec<Neighbor>,
 }
 
@@ -284,7 +290,7 @@ pub struct Stream {
     /// `[loc]` comes just before `[status]`
     loc: Option<(String, Option<String>)>,
     /// and `[set]` between them
-    set: Option<(String, Settings)>,
+    set: Option<(String, Settings, Option<String>)>,
 }
 
 impl Stream {
@@ -324,7 +330,7 @@ impl Stream {
         } else if let Some(rest) = t.strip_prefix("[set] ") {
             let id = rest.split_whitespace().next().unwrap_or("");
             if is_id(id) {
-                self.set = Some((id.to_ascii_uppercase(), parse_set(t)));
+                self.set = Some((id.to_ascii_uppercase(), parse_set(t), kv(t, "board").map(str::to_string)));
             }
         } else if let Some(rest) = t.strip_prefix("[status] ") {
             let id = rest.split_whitespace().next().unwrap_or("");
@@ -346,9 +352,9 @@ impl Stream {
                 Some((lid, c)) if lid == id => c,
                 _ => None,
             };
-            let settings = match self.set.take() {
-                Some((sid, s)) if sid == id => Some(s),
-                _ => None,
+            let (settings, board) = match self.set.take() {
+                Some((sid, s, b)) if sid == id => (Some(s), b),
+                _ => (None, None),
             };
             self.cur = Some(RemoteStatus {
                 fw: kv(t, "fw").map(str::to_string),
@@ -362,6 +368,7 @@ impl Stream {
                 name: t.find(" name=").map(|i| t[i + 6..].trim().to_string()).filter(|s| !s.is_empty()),
                 cell,
                 settings,
+                board,
                 nbrs: Vec::new(),
                 id,
             });
@@ -451,6 +458,13 @@ mod tests {
     }
 
     #[test]
+    fn board_line() {
+        let with = V082.replacen("node ", "board rak-4631-nrf52840\r\nnode ", 1);
+        assert_eq!(parse(&with).unwrap().board.as_deref(), Some("rak-4631-nrf52840"));
+        assert_eq!(parse(V082).unwrap().board, None);
+    }
+
+    #[test]
     fn older_firmware_without_role() {
         let n = parse(V074).unwrap();
         assert_eq!(n.fw.as_deref(), Some("0.18.0-74-gbd45600"));
@@ -501,7 +515,7 @@ mod tests {
         let mut ev = Vec::new();
         for l in [
             "[loc] 182EE698E679FC9A46DF08DF42DBC271 cell=none",
-            "[set] 182EE698E679FC9A46DF08DF42DBC271 lowbatt=3300/3600 beacon=auto sleep=1",
+            "[set] 182EE698E679FC9A46DF08DF42DBC271 lowbatt=3300/3600 beacon=auto sleep=1 board=generic-promicro-nrf52840",
             "[status] 182EE698E679FC9A46DF08DF42DBC271 fw=0.19.0-6-g1 up=3min sf=7 pwr=22 batt=? role=repeater ble=0 name=MagMountNode",
             "[set] 3B48E8AD5DA138D6DCB1038046AAA9F5 lowbatt=off beacon=120 sleep=0",
             "[status] 3B48E8AD5DA138D6DCB1038046AAA9F5 fw=0.19.0-6-g1 up=3min sf=7 pwr=22 batt=? role=repeater ble=0 name=SeeedProDev",
@@ -515,6 +529,8 @@ mod tests {
         assert_eq!(s[0].name.as_deref(), Some("MagMountNode"));
         assert_eq!(s[0].settings, Some(Settings { lowbatt: Some((3300, 3600)), beacon_s: Some(0), sleep: Some(true) }));
         assert_eq!(s[1].settings, Some(Settings { lowbatt: Some((0, 0)), beacon_s: Some(120), sleep: Some(false) }));
+        assert_eq!(s[0].board.as_deref(), Some("generic-promicro-nrf52840"));
+        assert_eq!((&s[1].board, &s[2].board), (&None, &None), "older firmware does not say");
         assert_eq!(s[2].settings, None, "firmware before 0.19.0-6 sends no [set]");
     }
 

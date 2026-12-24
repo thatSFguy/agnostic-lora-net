@@ -83,10 +83,11 @@ function remoteLine(t) {
     if (+m[2] > 0) { n = remNode(m[1]); n.hops = +m[2]; remDraw(); }
   } else if ((m = t.match(/^\[loc\] ([0-9A-F]{32}) cell=(none|[0-9A-HJKMNP-TV-Z]{6})$/))) {
     remNode(m[1]).cell = m[2] === 'none' ? '' : m[2]; remDraw();
-  } else if ((m = t.match(/^\[set\] ([0-9A-F]{32}) lowbatt=(off|\d+\/\d+) beacon=(auto|\d+) sleep=([01])/))) {
+  } else if ((m = t.match(/^\[set\] ([0-9A-F]{32}) lowbatt=(off|\d+\/\d+) beacon=(auto|\d+) sleep=([01])(?: board=(\S+))?/))) {
     // since firmware 0.19.0-6: the settings a status reply does not otherwise show
     n = remNode(m[1]); const lb = m[2] === 'off' ? null : m[2].split('/').map(Number);
     n.set = { lb, beacon: m[3] === 'auto' ? 0 : +m[3], sleep: m[4] === '1' };
+    if (m[5]) { n.board = m[5]; if (m[1] === $('rem_target').value.trim().toUpperCase()) remBoard(n); }
     if (m[1] === $('rem_target').value.trim().toUpperCase() && lb) lbFill($('rem_cut'), $('rem_res'), lb[0], lb[1]);
   } else if ((m = t.match(/^\[status\] ([0-9A-F]{32}) (.*)$/))) {
     n = remNode(m[1]); const s = m[2], g = re => (s.match(re) || [])[1];
@@ -98,6 +99,9 @@ function remoteLine(t) {
     remDraw();
   }
 }
+// The node says which board it is: choose its image. One that is not in the list takes no image by radio.
+function remBoard(n) { const s = $('rem_fw_board'), v = 'agn-' + n.board; if (!fwRun && [...s.options].some(o => o.value === v)) s.value = v; }
+const remBoardName = b => { const o = [...$('rem_fw_board').options].find(o => o.value === 'agn-' + b); return o ? o.textContent : b; };
 function remNode(id) { if (!remNodes.has(id)) remNodes.set(id, { hops: 0 }); return remNodes.get(id); }
 function remDraw() {
   const box = $('rem_nodes'), sel = $('rem_target').value.trim().toUpperCase();
@@ -110,7 +114,7 @@ function remDraw() {
     add('span', n.hops > 1 ? n.hops + ' hops away' : !n.hops ? 'distance unknown' : 'direct' + (n.rssi !== undefined ? ', ' + n.rssi + ' dBm' : ''));
     if (n.batt) add('span', n.batt);
     if (n.fw) add('span', 'fw ' + n.fw);
-    b.onclick = () => { if ($('rem_target').value !== id) { $('rem_read_txt').textContent = ''; $('rem_name').value = ''; } $('rem_target').value = id; remDraw(); };
+    b.onclick = () => { if ($('rem_target').value !== id) { $('rem_read_txt').textContent = ''; $('rem_name').value = ''; } $('rem_target').value = id; if (n.board) remBoard(n); remDraw(); };
     return b; }));
   remInfo();
   if (provConnected) $('rem_list_txt').textContent = list.length ? list.length + (list.length === 1 ? ' node' : ' nodes') + '. Pick one:' : 'No other node heard yet.';
@@ -124,6 +128,7 @@ function remInfo() {
   const up = n.up < 60 ? n.up + ' min' : n.up < 2880 ? Math.floor(n.up / 60) + ' h ' + n.up % 60 + ' min' : Math.floor(n.up / 1440) + ' days';
   const rows = [['Name', remNames[id] || '(none set)'], ['Node id', id], ['Firmware', n.fw], ['Battery', n.batt || 'not measured'], ['Running for', up],
     ['TX power', n.pwr + ' dBm'], ['Spreading factor', 'SF' + n.sf], ['Bluetooth', n.ble ? 'on' : 'off'], ['Role', n.role], ['Location', n.cell],
+    ...(n.board ? [['Board', remBoardName(n.board)]] : []),
     ...(n.set ? [['Low-battery cut-off', n.set.lb ? n.set.lb[0] + ' mV, resume ' + n.set.lb[1] + ' mV' : 'off'],
                  ['Beacon interval', n.set.beacon ? n.set.beacon + ' s' : 'automatic'], ['Sleep', n.set.sleep ? 'on' : 'off']]
               : [['Other settings', 'not reported (firmware before v0.20.0)']]),
@@ -294,6 +299,9 @@ async function fwAwake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (fwRun && document.visibilityState === 'visible') fwAwake(true); });
 async function fwLoad() {
+  const t = remNodes.get($('rem_target').value.trim().toUpperCase());
+  if (t && t.board && !$('rem_fw_file').files[0] && $('rem_fw_board').value !== 'agn-' + t.board)
+    throw new Error('the node reports its board as ' + remBoardName(t.board) + ', which this image is not for');
   let buf;
   if ($('rem_fw_file').files[0]) buf = await $('rem_fw_file').files[0].arrayBuffer();
   else { const url = fwBaseUrl() + $('rem_fw_board').value + '.app.bin';

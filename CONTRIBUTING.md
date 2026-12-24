@@ -65,7 +65,8 @@ Every board has one name, `<manufacturer>-<model>-<mcu>`: `rak-4631-nrf52840`,
 sold with different ones.
 
 The name is used unchanged for the PlatformIO env, the files in `boards/` and `variants/`, the
-board lists of the web flasher and the controller, and the size budget. In C++ it becomes
+board lists of the web flasher and the controller, the size budget, and the list in
+`lib/mesh/board_id.h` (add yours at the end: its number goes over the air). In C++ it becomes
 `AGN_BOARD_HELTEC_V4_ESP32S3`. Firmware files are called `agn-<name>`, and on the release page
 they end in the version: `agn-heltec-v4-esp32s3-v0.19.0.bin` (`scripts/release_files.sh`).
 

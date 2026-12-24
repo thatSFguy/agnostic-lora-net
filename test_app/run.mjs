@@ -220,6 +220,24 @@ const tests = {
     assert.deepEqual(await calls('fw_start'), [{ id: NEAR, board: 'agn-rak-4631-nrf52840', file: null, label: 'RAK4631 (0.20.0)' }]);
     await pickNode(OLD); assert.equal(await ev(`document.getElementById('fwboard').value`), ''); await pickNode(NEAR); assert.equal(await ev(`document.getElementById('fwboard').value`), 'agn-rak-4631-nrf52840');
   },
+  async 'firmware: a node that reports its board needs no choice'() {
+    const says = board => withNode(NEAR, { status: F.status({ id: NEAR, name: 'Ridge', board }) });
+    await fresh({ snap: says('rak-4631-nrf52840') }); await pickNode(NEAR); assert.match(await text('#dinfo'), /Board RAK4631/);
+    await click('#tab-fw'); await pickNode(NEAR); assert.ok(!await enabled('#fwboard')); assert.match(await text('#fwform'), /reports its board: RAK4631/); await click('#fwsend');
+    assert.equal((await calls('fw_start'))[0].board, 'agn-rak-4631-nrf52840');
+    await emit(says(null)); assert.equal(await ev(`document.getElementById('fwboard').value`), 'agn-rak-4631-nrf52840', 'remembered'); assert.ok(await enabled('#fwboard'));
+    await emit(says('heltec-v3-esp32s3')); assert.match(await text('#fwform'), /Heltec V3.*no image for it/); assert.ok(!await enabled('#fwsend'));
+    await emit(says('#99')); assert.match(await text('#fwform'), /#99.*no image for it/); assert.ok(!await enabled('#fwsend'));
+  },
+  async 'every board has one name everywhere'() {
+    const file = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), sorted = m => [...m].map(x => x[1]).sort();
+    const names = sorted(file('lib/mesh/board_id.h').matchAll(/^ +"([a-z0-9-]+)",$/gm)), ini = file('platformio.ini').split(/^(?=\[env:)/m).filter(e => /-DAGN_BOARD_/.test(e));
+    assert.deepEqual(ini.map(e => e.match(/^\[env:(.+)\]/)[1]).sort(), names, 'platformio.ini');
+    await fresh(); assert.deepEqual((await ev(`FW_BOARDS.concat(OTHER_BOARDS).map(b => b[0].slice(4))`)).sort(), names, 'the app');
+    const radio = ini.filter(e => /-DAGN_FW_LOADER/.test(e)).map(e => e.match(/^\[env:(.+)\]/)[1]).sort();
+    assert.deepEqual((await ev(`FW_BOARDS.map(b => b[0].slice(4))`)).sort(), radio, 'the app: boards updated by radio');
+    assert.deepEqual(sorted(file('web/index.html').match(/<select id="rem_fw_board">[\s\S]*?<\/select>/)[0].matchAll(/value="agn-([^"]+)"/g)), radio, 'the web page');
+  },
   async 'firmware: a file is sent as it is'() {
     await fresh(); await click('#tab-fw'); await pickNode(NEAR); await setFile('#fwfile', 'my.app.bin', [0, 1, 254, 255]); await click('#fwsend');
     assert.deepEqual(await calls('fw_start'), [{ id: NEAR, board: null, file: Buffer.from([0, 1, 254, 255]).toString('base64'), label: 'my.app.bin' }]);

@@ -2121,13 +2121,18 @@ static void telem_print_status(node_id_t origin, const mesh::TelemMsg& m) {
     if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
     Serial.println(line);
-    if (m.has_settings) {   // `[set] <id> lowbatt=<cut>/<resume>|off beacon=<s>|auto sleep=0|1`
+    if (m.has_settings) {   // `[set] <id> lowbatt=<cut>/<resume>|off beacon=<s>|auto sleep=0|1 [board=<name>|#<number>]`
         char lb[16], bc[8];
         if (m.cut_mv) snprintf(lb, sizeof(lb), "%u/%u", (unsigned)m.cut_mv, (unsigned)m.resume_mv);
         else snprintf(lb, sizeof(lb), "off");
         if (m.beacon_s) snprintf(bc, sizeof(bc), "%u", (unsigned)m.beacon_s);
         else snprintf(bc, sizeof(bc), "auto");
         snprintf(line, sizeof(line), "[set] %s lowbatt=%s beacon=%s sleep=%u", orighx, lb, bc, m.sleep ? 1u : 0u);
+        if (m.board) {      // by number when it is newer than this firmware's list
+            size_t k = strlen(line); const char* bn = mesh::board_name(m.board);
+            if (bn) snprintf(line + k, sizeof(line) - k, " board=%s", bn);
+            else snprintf(line + k, sizeof(line) - k, " board=#%u", (unsigned)m.board);
+        }
 #ifdef AGN_BLE
         if (ble_connected && !ble_rnode_on()) bleuart.println(line);
 #endif
@@ -2222,6 +2227,7 @@ static void on_telem_rx(const uint8_t* buf, uint16_t len, const NetHeader& net, 
                 mesh::TelemSettings set;            // what the reply does not otherwise show
                 set.cut_mv = pwr_cut_mv; set.resume_mv = pwr_resume_mv;
                 set.beacon_s = (uint16_t)(net_beacon_cfg / 1000); set.sleep = pwr_sleep;
+                set.board = AGN_BOARD_ID;
                 uint16_t rlen = mesh::telem_build_reply(batt_last_mv, pp1,
                         (uint16_t)((millis() - boot_ms) / 60000u),
                         radio.config().power_dbm, radio.config().sf, flags, AGN_FW_VERSION,
@@ -3153,6 +3159,8 @@ static void print_info() {
     Print& Serial = *g_con;   // route to the active console sink (USB or BLE)
     char l[192];
     snprintf(l, sizeof(l), "fw %s  built %s", AGN_FW_VERSION, FW_BUILD);
+    Serial.println(l);
+    snprintf(l, sizeof(l), "board %s", mesh::board_name(AGN_BOARD_ID));
     Serial.println(l);
     char myidhx[33]; nid_hex(my_id, myidhx);
     snprintf(l, sizeof(l), "node %s  neighbors=%u routes=%u blocked=%u  role=%s  name=%s",

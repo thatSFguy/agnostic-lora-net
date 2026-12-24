@@ -14,6 +14,8 @@
 // MeshCore's and Meshtastic's board definitions.
 #pragma once
 
+#include "board_id.h"
+
 #if !defined(AGN_BOARD_RAK_4631_NRF52840) && !defined(AGN_BOARD_SEEED_XIAOWIO_NRF52840) && \
     !defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840) && !defined(AGN_BOARD_SEEED_T1000E_NRF52840) && \
     !defined(AGN_BOARD_HELTEC_V4_ESP32S3) && !defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3) && \
@@ -32,6 +34,7 @@
 // power-enable, front-end module).
 // ---------------------------------------------------------------------------
 #if defined(AGN_BOARD_RAK_4631_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_RAK_4631_NRF52840
 // RAK WisBlock RAK4631. MeshCore defines no TCXO voltage here -> RadioLib default
 // 1.6 V (with a 0.0 V crystal fallback in the HAL). DIO2 RF switch, no RXEN.
 #  define LORA_SPI_NSS   42   // P1.10
@@ -44,6 +47,7 @@
 #  define LORA_TCXO_VOLTAGE 1.6f
 
 #elif defined(AGN_BOARD_SEEED_XIAOWIO_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_SEEED_XIAOWIO_NRF52840
 // Seeed XIAO nRF52840 + Wio-SX1262. SX1262 on the XIAO's default SPI bus, 1.8 V
 // TCXO, DIO2 RF switch + an RXEN LNA line. (MeshCore: xiao_nrf52.)
 #  define LORA_SPI_NSS   D4
@@ -57,6 +61,7 @@
 #  define LORA_TCXO_VOLTAGE 1.8f
 
 #elif defined(AGN_BOARD_GENERIC_PROMICRO_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_GENERIC_PROMICRO_NRF52840
 // Pro Micro nRF52840 ("faketec") + SX1262. 1.8 V TCXO, DIO2 RF switch, RXEN, and a
 // radio power-enable pin. (MeshCore: promicro.)
 #  define LORA_SPI_NSS   13
@@ -71,6 +76,7 @@
 #  define LORA_TCXO_VOLTAGE 1.8f
 
 #elif defined(AGN_BOARD_SEEED_T1000E_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_SEEED_T1000E_NRF52840
 // Seeed SenseCAP T1000-E. nRF52840 + Semtech LR1110 (NOT an SX1262). 1.6 V TCXO on
 // the LR1110's DIO3; the RX/TX path is switched inside the radio (no external RXEN).
 // Pins are raw nRF GPIOs from Meshtastic's tracker-t1000-e variant.
@@ -85,6 +91,7 @@
 #  define LORA_TCXO_VOLTAGE 1.6f
 
 #elif defined(AGN_BOARD_HELTEC_V4_ESP32S3)
+#  define AGN_BOARD_ID mesh::BOARD_HELTEC_V4_ESP32S3
 // Heltec WiFi LoRa 32 V4. ESP32-S3 + SX1262 behind a GC1109/KCT8103L front-end
 // module (FEM). 1.8 V TCXO on DIO3, antenna switch on the SX1262's DIO2. VEXT
 // (active-low) powers the OLED rail + LoRa antenna boost; the FEM is powered and
@@ -131,6 +138,7 @@
 #  define AGN_SCREEN_BUTTON_LOW         // pull-up on the board
 
 #elif defined(AGN_BOARD_HELTEC_V3_ESP32S3)
+#  define AGN_BOARD_ID mesh::BOARD_HELTEC_V3_ESP32S3
 // Heltec WiFi LoRa 32 V3. ESP32-S3 + SX1262, 1.8 V TCXO on DIO3, antenna switch on DIO2, no
 // front-end module. USB through a CP2102 serial chip on UART0. Pins from Meshtastic's and
 // MeshCore's heltec_v3 variants.
@@ -152,6 +160,7 @@
 #  define AGN_SCREEN_BUTTON_LOW         // pull-up on the board
 
 #elif defined(AGN_BOARD_WHY_2025BADGE_ESP32C6)
+#  define AGN_BOARD_ID mesh::BOARD_WHY_2025BADGE_ESP32C6
 // WHY2025 badge: ESP32-P4 (screen, keyboard) + ESP32-C6 + an Ai-Thinker Ra-01SH (SX1262). ALN
 // runs on the C6, which reaches the radio only after the owner solders two wires between them and
 // wipes the P4 (https://wiki.why2025.org/Project:Meshtastic_on_the_WHY2025_badge). Pins from
@@ -172,6 +181,7 @@
 #  undef LED_BUILTIN
 
 #elif defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3)
+#  define AGN_BOARD_ID mesh::BOARD_SEEED_XIAOWIO_ESP32S3
 // Seeed XIAO ESP32-S3 + the Wio-SX1262 expansion kit (Meshtastic: "Seeed Xiao ESP32-S3", variant
 // seeed_xiao_s3). NOTE: unlike the nRF XIAO, the ESP32-S3 kit does NOT route the radio to the
 // D1-D5 header pads — it uses the board's lower GPIO bank (38-42). Pins below are taken verbatim
@@ -188,6 +198,7 @@
 #  define LORA_TCXO_VOLTAGE 1.8f
 
 #elif defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_SEEED_WIOTRACKERL1_NRF52840
 // Seeed Wio Tracker L1 / L1 Pro (same signal board: nRF52840 + Wio-SX1262).
 // 1.8 V TCXO on DIO3, DIO2 RF switch + an RXEN line on D5 (P1.08); no FEM.
 // Pins from Meshtastic's seeed_wio_tracker_L1 variant (also confirmed by the
@@ -212,6 +223,7 @@
 #  define AGN_SCREEN_SH1106
 
 #elif defined(AGN_BOARD_SEEED_SOLAR_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_SEEED_SOLAR_NRF52840
 // Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840 + Wio-SX1262). 1.8 V TCXO, DIO2 RF switch
 // + an RXEN line. MeshCore (sensecap_solar) and Meshtastic (seeed_solar_node) agree on these.
 #  define LORA_SPI_NSS   D4    // P0.04
@@ -225,6 +237,7 @@
 #  define LORA_TCXO_VOLTAGE 1.8f
 
 #elif defined(AGN_BOARD_HELTEC_T114_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_HELTEC_T114_NRF52840
 // Heltec Mesh Node T114. nRF52840 + SX1262, 1.8 V TCXO, DIO2 RF switch. MeshCore and Meshtastic
 // agree on these pins. MeshCore also drives P1.05 (37) high as a radio supply; Meshtastic uses
 // that pin as the GPS UART input and runs the radio without it, so it is left alone here.
@@ -248,6 +261,7 @@
 #  define AGN_SCREEN_BUTTON_LOW          // pull-up on the board (MeshCore reads it active-low, INPUT)
 
 #elif defined(AGN_BOARD_RAK_3401_NRF52840)
+#  define AGN_BOARD_ID mesh::BOARD_RAK_3401_NRF52840
 // RAK3401 + RAK13302: SX1262 behind a SKY66122 amplifier (about 1 W out at the SX1262's 22 dBm,
 // MeshCore's setting). 1.8 V TCXO; DIO2 drives the amplifier's TX/RX line. The radio is on the
 // WisBlock SPI1 pins. Pins and setup from MeshCore's rak3401 variant.
@@ -265,6 +279,7 @@
 #  define LORA_SX1262_RX_PATCH        // register 0x8B5 bit 0, for better reception (MeshCore)
 
 #elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
+#  define AGN_BOARD_ID mesh::BOARD_LILYGO_TLORAV21_ESP32
 // LilyGo T-LoRa V2.1-1.6 (T3 V1.6.1): classic ESP32 (PICO-D4, 4 MB) + SX1276, 0.96" screen,
 // USB through a CH9102 serial chip. An exception to the board baseline in CONTRIBUTING.md.
 // The SX1276 has no BUSY line and signals on DIO0 (receive, transmit and scan done), which is

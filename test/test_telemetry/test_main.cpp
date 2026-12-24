@@ -5,6 +5,7 @@
 #include <unity.h>
 #include <initializer_list>
 #include "telemetry.h"
+#include "board_id.h"
 
 using namespace mesh;
 
@@ -138,6 +139,7 @@ static void test_reply_with_settings() {
     const char* fw = "0.19.0-6-gabcdef"; const char* name = "a name of 20 letters";
     const uint16_t frame = 255 - 41;
     TelemSettings set; set.cut_mv = 3300; set.resume_mv = 3600; set.beacon_s = 120; set.sleep = true;
+    set.board = BOARD_WHY_2025BADGE_ESP32C6;
     uint8_t b[255]; TelemMsg m;
     for (uint32_t cell : { 0u, 0x80858694u }) {
         uint8_t k = telem_reply_room(fw, name, cell, frame, true);
@@ -153,6 +155,13 @@ static void test_reply_with_settings() {
         TEST_ASSERT_EQUAL_UINT16(3600, m.resume_mv);
         TEST_ASSERT_EQUAL_UINT16(120, m.beacon_s);
         TEST_ASSERT_TRUE(m.sleep);
+        TEST_ASSERT_EQUAL_UINT8(BOARD_WHY_2025BADGE_ESP32C6, m.board);
+        // firmware from before the board byte: its settings, and no board
+        n = (uint16_t)(n - TELEM_BOARD_BYTES);
+        TEST_ASSERT_TRUE(telem_parse(b, n, &m));
+        TEST_ASSERT_TRUE(m.has_settings);
+        TEST_ASSERT_TRUE(m.sleep);
+        TEST_ASSERT_EQUAL_UINT8(BOARD_UNKNOWN, m.board);
         // a reader of the layout before: the cell, the settings after it ignored
         TEST_ASSERT_TRUE(telem_parse(b, (uint16_t)(n - TELEM_SETTINGS_BYTES), &m));
         TEST_ASSERT_FALSE(m.has_settings);
@@ -169,6 +178,19 @@ static void test_reply_with_settings() {
     TEST_ASSERT_TRUE(m.has_settings);
     TEST_ASSERT_EQUAL_UINT16(0, m.cut_mv);
     TEST_ASSERT_FALSE(m.sleep);
+}
+
+static void test_board_names() {
+    TEST_ASSERT_NULL(board_name(BOARD_UNKNOWN));
+    TEST_ASSERT_NULL(board_name(BOARD_COUNT));
+    TEST_ASSERT_NULL(board_name(255));
+    for (uint8_t i = 1; i < BOARD_COUNT; i++) {
+        TEST_ASSERT_NOT_NULL(board_name(i));
+        TEST_ASSERT_TRUE(strlen(board_name(i)) <= 32);          // fits the [set] line
+        for (uint8_t k = 1; k < i; k++) TEST_ASSERT_TRUE(strcmp(board_name(i), board_name(k)) != 0);
+    }
+    TEST_ASSERT_EQUAL_STRING("generic-promicro-nrf52840", board_name(2));   // numbers are on the air: fixed
+    TEST_ASSERT_EQUAL_STRING("why-2025badge-esp32c6", board_name(13));
 }
 
 static void test_cache_upsert_and_eviction() {
@@ -204,6 +226,7 @@ int main(int, char**) {
     RUN_TEST(test_batt_with_location);
     RUN_TEST(test_reply_with_location_and_room);
     RUN_TEST(test_reply_with_settings);
+    RUN_TEST(test_board_names);
     RUN_TEST(test_query_roundtrip);
     RUN_TEST(test_reply_roundtrip);
     RUN_TEST(test_parse_rejects_malformed);

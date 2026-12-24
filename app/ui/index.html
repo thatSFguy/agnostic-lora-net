@@ -424,6 +424,7 @@ function renderDetail() {
       <dt>Battery</dt><dd>${batteryCell(v)}</dd>
       <dt>Up for</dt><dd>${uptime(s.up_min)}</dd>
       <dt>Firmware</dt><dd>${esc(s.fw || '—')}</dd>
+      ${s.board ? `<dt>Board</dt><dd>${esc(boardLabel(s.board))}</dd>` : ''}
       <dt>Power</dt><dd>${s.power_dbm != null ? s.power_dbm + ' dBm' : '—'}${s.sf ? ` · SF${s.sf}` : ''}${v.power_kept != null ? ` · ${v.power_kept} dBm set here, kept while the app runs` : ''}</dd>
       <dt>Location</dt><dd>${s.cell ? esc(s.cell) : '<span class="muted">not set</span>'}</dd>
       <dt>On the map</dt><dd>${mapLine(v)}</dd>
@@ -589,6 +590,7 @@ function renderRead() {
       <dt>Role</dt><dd>${n.role === 'companion' ? 'Companion: a phone or computer can connect' : n.role === 'repeater' ? 'Repeater' : 'not reported by this firmware'}</dd>
       <dt>Battery</dt><dd>${n.batt_mv ? volts(n.batt_mv) + (n.batt_pct != null ? ` · ${n.batt_pct}%` : '') : `<span class="muted">${esc(n.batt_note || 'not measured')}</span>`}</dd>
       <dt>Firmware</dt><dd>${esc(n.fw || '?')} <span class="sub">${esc(n.built || '')}</span></dd>
+      ${n.board ? `<dt>Board</dt><dd>${esc(boardLabel(n.board))}</dd>` : ''}
       <dt>Radio</dt><dd>${rf ? `${(rf.freq_hz / 1e6).toFixed(3)} MHz · ${rf.bw_hz / 1000} kHz · SF${rf.sf} · ${rf.power_dbm} dBm` : '—'}</dd>
       <dt>Radio chip restarts</dt><dd>${n.radio_restarts ?? '—'}${n.radio_restarts ? ' <span class="warn">often a supply that sags when sending</span>' : ''}</dd>
       <dt>Low-battery cut-off</dt><dd>${n.lowbatt && n.lowbatt[0] ? `${n.lowbatt[0]} mV, resume ${n.lowbatt[1]} mV` : 'off'}</dd>
@@ -612,7 +614,13 @@ const FW_BOARDS = [
   ['agn-seeed-solar-nrf52840', 'SenseCAP Solar Node'], ['agn-heltec-t114-nrf52840', 'Heltec T114'],
   ['agn-rak-3401-nrf52840', 'RAK3401'], ['agn-seeed-t1000e-nrf52840', 'SenseCAP T1000-E'],
 ];
-// the board last sent to each node, so it is offered again
+// boards that take no update by radio, for their names
+const OTHER_BOARDS = [
+  ['agn-heltec-v4-esp32s3', 'Heltec V4'], ['agn-heltec-v3-esp32s3', 'Heltec V3'], ['agn-seeed-xiaowio-esp32s3', 'XIAO ESP32-S3'],
+  ['agn-lilygo-tlorav21-esp32', 'LilyGo T-LoRa V2.1'], ['agn-why-2025badge-esp32c6', 'WHY2025 badge'],
+];
+const boardLabel = (b) => (FW_BOARDS.concat(OTHER_BOARDS).find((x) => x[0] === 'agn-' + b) || [0, b])[1];
+// each node's board: as it reported it, or as last chosen here
 const fwBoardOf = JSON.parse(localStorage.getItem('fwboard') || '{}');
 let fwSel = null, fwKey = null, fwVer = null, fwMsg = '';
 const fwActive = (f) => f && ['starting', 'erasing', 'sending'].includes(f.phase);
@@ -651,8 +659,10 @@ function renderFw() {
   const v = gw && fwSel && gw.nodes[fwSel];
   if (!v) { R.innerHTML = '<div class="empty">Choose the node to update in the list.</div>'; fwKey = null; return; }
   // the form is drawn again only when the target changes, so a chosen file is kept
-  if (fwKey !== v.id || !$('#fwform')) {
-    const b = fwBoardOf[v.id] || '';   // never assumed: a wrong image costs the whole transfer
+  const said = v.status && v.status.board, radio = said && FW_BOARDS.some((x) => x[0] === 'agn-' + said);
+  if (said && radio && fwBoardOf[v.id] !== 'agn-' + said) { fwBoardOf[v.id] = 'agn-' + said; localStorage.setItem('fwboard', JSON.stringify(fwBoardOf)); }
+  if (fwKey !== v.id + (said || '') || !$('#fwform')) {
+    const b = said ? (radio ? 'agn-' + said : '') : fwBoardOf[v.id] || '';   // never assumed: a wrong image costs the whole transfer
     R.innerHTML = `<div id="fwform">
       <h3>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</h3>
       <div class="id muted">${esc(v.id)}</div>
@@ -661,15 +671,16 @@ function renderFw() {
         at the default radio settings, and the channel is busy for that time: the gateway asks no status questions meanwhile.
         Tried on hardware over one hop, on the Pro Micro only.</p>
       <div class="frow"><span class="lab">Image for</span>
-        <select id="fwboard"><option value="">Choose its board…</option>${FW_BOARDS.map(([k, n]) => `<option value="${k}"${k === b ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <select id="fwboard"${said ? ' disabled' : ''}><option value="">Choose its board…</option>${FW_BOARDS.map(([k, n]) => `<option value="${k}"${k === b ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
         <span class="note" id="fwver">${fwVer ? `newest build: ${esc(fwVer)}` : ''}</span></div>
       <div class="frow"><span class="lab">or a file</span><input type="file" id="fwfile" accept=".bin"></div>
-      <p class="note">Pick the board the <b>target</b> is. A wrong image is caught by the trial (it hears nothing and the node goes back), at the cost of the transfer.</p>
+      <p class="note">${said ? `The node reports its board: <b>${esc(boardLabel(said))}</b>.${radio ? '' : ' There is no image for it here that can be sent by radio.'}`
+        : 'Pick the board the <b>target</b> is: its firmware is too old to say, or it has not been asked yet. A wrong image is caught by the trial (it hears nothing and the node goes back), at the cost of the transfer.'}</p>
       <div class="frow"><button class="primary" id="fwsend">Send image</button><button id="fwstop">Stop</button><button id="fwgo">Install and restart</button></div>
       <div id="fwprog"></div>
       <p class="note">Keep the app open and the computer awake and plugged in until it says complete. If it stops, nothing is lost: Send image again sends only the missing part.</p>
     </div>`;
-    fwKey = v.id;
+    fwKey = v.id + (said || '');
     $('#fwsend').onclick = fwSend;
     $('#fwboard').onchange = $('#fwfile').onchange = () => renderFw();
     $('#fwstop').onclick = () => invoke('fw_stop');

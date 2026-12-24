@@ -10,7 +10,7 @@ const like = (file, struct, defaults) => { const f = fields(file, struct);
 const now = () => Math.floor(Date.now() / 1000);
 export const nbr = like('console.rs', 'Neighbor', { id: '', q_rx: 100, q_tx: 95, rssi: -60, snr: 11 });
 export const settings = like('console.rs', 'Settings', { lowbatt: [0, 0], beacon_s: 0, sleep: false });
-export const status = like('console.rs', 'RemoteStatus', { id: '', fw: '0.20.0', up_min: 500, sf: 7, power_dbm: 20, batt_mv: 3900, batt_pct: 70, role: 'repeater', ble: false, name: null, cell: null, settings: null, nbrs: [] });
+export const status = like('console.rs', 'RemoteStatus', { id: '', fw: '0.20.0', up_min: 500, sf: 7, power_dbm: 20, batt_mv: 3900, batt_pct: 70, role: 'repeater', ble: false, name: null, cell: null, settings: null, board: null, nbrs: [] });
 export const pending = like('gateway.rs', 'Pending', { what: 'Name', value: 'x', cmd: 7, counter: 1, sent_ts: 0, flooded: true, dbm: null, keep: false, db_row: 1 });
 export const outcome = like('gateway.rs', 'Outcome', { what: 'Name', value: 'x', result: 'applied', note: null, ts: 0, confirm_until: null, dbm: null });
 export const node = like('gateway.rs', 'NodeView', { id: '', status: null, status_ts: null, batt: null, batt_ts: null, asked: 5, answered: 5, missed_in_row: 0, last_asked: null, hops: 1, is_gateway: false,
@@ -20,7 +20,7 @@ const snapshot = like('gateway.rs', 'Snapshot', { running: true, via: 'USB COM5'
 export const port = like('serial.rs', 'PortInfo', { name: 'COM7', label: 'USB Serial', usb: '239a:8029', serial: null, family: 'nrf52' });
 export const ble = like('ble.rs', 'BleNode', { address: 'AA:BB:CC:DD:EE:FF', name: 'ALN-Attic', rssi: -60, paired: true });
 export const radio = like('console.rs', 'Radio', { freq_hz: 906625000, bw_hz: 62500, sf: 7, cr: 5, power_dbm: 20, sync: '0x4D', preamble: 16 });
-export const info = like('console.rs', 'NodeInfo', { id: NEW, fw: '0.20.0', built: 'Dec 24', name: 'Attic', role: 'repeater', neighbors: 1, routes: 3, blocked: [], cell: null, batt_mv: 4000, batt_pct: 80, batt_note: null,
+export const info = like('console.rs', 'NodeInfo', { id: NEW, fw: '0.20.0', built: 'Dec 24', board: 'heltec-v3-esp32s3', name: 'Attic', role: 'repeater', neighbors: 1, routes: 3, blocked: [], cell: null, batt_mv: 4000, batt_pct: 80, batt_note: null,
   sleep: false, lowbatt: [3300, 3600], radio_restarts: 0, arq_dropped: 0, nbrs: [nbr({ id: GW })], rf: radio(), routes_to: [] });
 export const nodeRead = like('serial.rs', 'NodeRead', { port: 'COM7', node: null, raw: 'info…', millis: 900 });
 
