@@ -15,8 +15,9 @@ MIT licensed.
 **The goal of this project is Reticulum over LoRa.** That is what it is built, tested and
 supported for.
 
-It is a **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
-an RNode.** Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
+It is a **standalone LoRa mesh network for [Reticulum](https://reticulum.network)**, made for
+apps that connect to an RNode. **It is not compatible with RNode radios over the air:** every
+radio in the network runs this firmware. Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
 or the Reticulum web client use it as an ordinary RNode, with no change on the host.
 Behind that node, the mesh routes each packet hop by hop to the node that serves its
 destination, with acknowledgements and retries on every hop. The mesh carries the
@@ -24,8 +25,7 @@ packets as opaque bytes and never sees inside them.
 
 What it adds to an RNode: the radios form a mesh by themselves. Repeaters need no
 computer, every hop acknowledges and retries, and nodes are managed and updated over
-LoRa ([comparison](#compared-with-a-stock-rnode)). It replaces the RNode on the host
-side only: on the air it talks to other nodes running this firmware, not to stock RNodes.
+LoRa ([comparison](#compared-with-a-stock-rnode)).
 
 What is different from Meshtastic, MeshCore and a plain RNode network: **routing by
 measured link quality, with an independent path for each direction.** A link that works
