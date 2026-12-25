@@ -38,6 +38,8 @@ pub const ACK_WITHIN: u64 = 60;
 pub const PROVISIONAL_S: u64 = 60;
 /// Repeat a power set from here this often, inside the node's 6 h fallback
 pub const POWER_KEEP: u64 = 5 * 3600;
+/// The name of the install command, in `Pending` and `Outcome`
+pub const INSTALL: &str = "Install firmware";
 const INFO_EVERY: Duration = Duration::from_secs(60);
 const DUMP_EVERY: Duration = Duration::from_secs(600);
 /// Boards with a USB serial chip resume RNode mode 30 s after the host last sent anything
@@ -152,7 +154,7 @@ pub type Fw = Arc<Mutex<Option<fwup::Transfer>>>;
 impl Gateway {
     /// Start sending an image; its signed manifest goes out first, as an ordinary command
     pub fn fw_begin(&self, t: fwup::Transfer, manifest: String, pending: Pending) -> Result<(), String> {
-        if self.fw.lock().unwrap().as_ref().is_some_and(|x| x.active()) {
+        if self.fw.lock().unwrap().as_ref().is_some_and(|x| x.busy()) {
             return Err("An update is already running".into());
         }
         let id = t.view.target.clone();
@@ -173,11 +175,15 @@ impl Gateway {
         let t = fw.as_ref()?;
         (t.view.phase == "staged").then(|| (t.view.target.clone(), t.hash))
     }
-    pub fn fw_installing(&self) {
+    /// Send the signed install and watch what becomes of it
+    pub fn fw_install(&self, id: &str, line: String, pending: Pending) -> Result<(), String> {
+        let before = self.state.lock().unwrap().nodes.get(id).and_then(|v| v.status.as_ref()).and_then(|s| s.fw.clone());
+        self.send_command(id, line, pending)?;
         if let Some(t) = self.fw.lock().unwrap().as_mut() {
-            t.installing();
+            t.installing(before, now());
             self.state.lock().unwrap().fw = Some(t.view.clone());
         }
+        Ok(())
     }
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -287,14 +293,17 @@ pub fn start(
     let notify = move |s: Snapshot| on_change(decorate(s, &acl, &key_pub));
     std::thread::spawn(move || {
         let mut logged = None;
-        let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &fw, &mut logged, &notify);
+        let mut told = (0, String::new());
+        let r = run(conn, &db, &state, &stop, &out_rx, &keeper, &fw, &mut logged, &mut told, &notify);
         // a transfer ends with its gateway; the node keeps what it has received
         let ended = fw.lock().unwrap().as_mut().map(|t| {
             t.gateway_gone(r.as_ref().err().map(String::as_str));
+            t.watch(|i| i.gateway_gone(now()));
             t.view.clone()
         });
         if let Some(v) = &ended {
             log_transfer(&db, v, &mut logged);
+            log_install(&db, v, &mut told);
         }
         let mut s = state.lock().unwrap();
         s.fw = ended;
@@ -322,6 +331,20 @@ fn log_transfer(db: &Arc<Mutex<rusqlite::Connection>>, v: &fwup::View, logged: &
     *logged = Some(end);
 }
 
+/// Keep in the history each thing an install came to: the title of every new state
+fn log_install(db: &Arc<Mutex<rusqlite::Connection>>, v: &fwup::View, told: &mut (u64, String)) {
+    let Some(i) = &v.install else { return };
+    let now_at = (i.sent_ts, i.title.clone());
+    if *told == now_at {
+        return;
+    }
+    let c = db.lock().unwrap();
+    if let Ok(row) = db::add_command(&c, now(), &v.target, "Firmware install", &v.image, 0) {
+        let _ = db::finish_command(&c, row, now(), &i.title);
+    }
+    *told = now_at;
+}
+
 /// Collects the reply to `info` + `rf` until the node has been quiet for a moment
 struct Capture {
     text: String,
@@ -338,6 +361,7 @@ fn run(
     keeper: &Keeper,
     fw: &Fw,
     logged: &mut Option<(u64, String)>,
+    told: &mut (u64, String),
     notify: &dyn Fn(Snapshot),
 ) -> Result<(), String> {
     let mut stream = Stream::default();
@@ -371,17 +395,20 @@ fn run(
                 c.last = Instant::now();
             }
             if let Some(t) = fw.lock().unwrap().as_mut() {
-                if t.line(&line, Instant::now()) {
+                let install = t.watch(|i| i.line(&line, now()));
+                if t.line(&line, Instant::now()) || install {
                     state.lock().unwrap().fw = Some(t.view.clone());
                     changed = true;
                 }
             }
             for ev in stream.line(&line) {
+                changed |= watch_status(&ev, fw, state);
                 changed |= apply(ev, db, state, &mut asking, &mut urgent);
             }
         }
         if pending.is_empty() {
             for ev in stream.flush() {
+                changed |= watch_status(&ev, fw, state);
                 changed |= apply(ev, db, state, &mut asking, &mut urgent);
             }
         }
@@ -418,6 +445,27 @@ fn run(
                 }
                 Out::Line(l) => lines_out.push(l),
             }
+        }
+        // an install: how its command ended, what silence means, and when to ask the node
+        if let Some(t) = fw.lock().unwrap().as_mut() {
+            let mut st = state.lock().unwrap();
+            let id = t.view.target.clone();
+            let ended = st.nodes.get(&id).filter(|v| v.pending.is_none()).and_then(|v| v.last.clone()).filter(|o| o.what == INSTALL);
+            let mut ask = false;
+            let news = t.watch(|i| {
+                if let Some(o) = ended.filter(|o| o.ts >= i.view.sent_ts) {
+                    i.answer(&o.result, o.note.as_deref(), o.ts);
+                }
+                ask = i.tick(now());
+            });
+            if ask && !urgent.contains(&id) {
+                urgent.push(id);
+            }
+            if news {
+                st.fw = Some(t.view.clone());
+                changed = true;
+            }
+            log_install(db, &t.view, told);
         }
         // timeouts: unanswered questions and unacknowledged commands
         if let Some((id, at)) = asking.clone() {
@@ -544,6 +592,18 @@ fn run(
     Ok(())
 }
 
+/// Hand a status reply to the install watch of that node
+fn watch_status(ev: &Event, fw: &Fw, state: &Arc<Mutex<Snapshot>>) -> bool {
+    let Event::Status(s) = ev else { return false };
+    let mut fw = fw.lock().unwrap();
+    let Some(t) = fw.as_mut().filter(|t| t.view.target == s.id) else { return false };
+    let news = t.watch(|i| i.status(s.fw.as_deref(), s.up_min, now()));
+    if news {
+        state.lock().unwrap().fw = Some(t.view.clone());
+    }
+    news
+}
+
 /// Close a node's pending command with its result
 fn finish(v: &mut NodeView, db: &Arc<Mutex<rusqlite::Connection>>, result: &str, note: Option<String>, provisional: bool) {
     let Some(p) = v.pending.take() else { return };
@@ -624,8 +684,10 @@ fn apply(
                 return false;
             }
             let note = (cmd == crate::sign::CMD_POWER || cmd == crate::sign::CMD_CONFIRM).then(|| format!("now {applied} dBm"));
+            let installs = v.pending.as_ref().is_some_and(|p| p.what == INSTALL);
             finish(v, db, "applied", note, provisional);
-            if !urgent.contains(&id) {
+            // (after an install the node is about to restart: `install.rs` says when to ask)
+            if !installs && !urgent.contains(&id) {
                 urgent.push(id); // fresh status, so the view shows the change
             }
             true
@@ -656,5 +718,84 @@ fn apply(
             }
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GW: &str = "8EBA9EF8D87A32D1F4A27317836EB604";
+    const NODE: &str = "3B48E8AD5DA138D6DCB1038046AAA9F5";
+
+    /// A gateway whose node accepts everything and restarts at once
+    struct Fake {
+        out: Vec<u8>,
+        sent: Arc<Mutex<Vec<String>>>,
+    }
+    impl Conn for Fake {
+        fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+            let line = String::from_utf8_lossy(bytes).trim().to_string();
+            if line.starts_with("fwquery") {
+                self.out.extend(format!("[fwx] {NODE} state=3 have=11/11 missing=\r\n").bytes());
+            } else if line == "INSTALL" {
+                self.out.extend(format!("[ctrl] ack {NODE} cmd=7 applied=1 provisional=0 counter=9\r\n").bytes());
+                self.out.extend(format!("[RX] beacon  src={NODE} seq=1 up=0s  rssi=-45.0 dBm  snr=12.0 dB\r\n").bytes());
+            }
+            self.sent.lock().unwrap().push(line);
+            Ok(())
+        }
+        fn read(&mut self, out: &mut Vec<u8>, _: Duration) -> Result<(), String> {
+            std::thread::sleep(Duration::from_millis(5));
+            out.append(&mut self.out);
+            Ok(())
+        }
+        fn label(&self) -> String {
+            "test".into()
+        }
+    }
+
+    fn wait(g: &Gateway, what: &str, f: impl Fn(&fwup::View) -> bool) -> fwup::View {
+        for _ in 0..1000 {
+            if let Some(v) = g.snapshot().fw.filter(|v| f(v)) {
+                return v;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timed out: {what}: {:?}", g.snapshot().fw)
+    }
+
+    /// The loop hands the install watch the answer, the beacons and the end of the gateway
+    #[test]
+    fn an_install_is_watched() {
+        let dir = std::env::temp_dir().join(format!("aln-gw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Arc::new(Mutex::new(db::open(&dir.join("t.sqlite")).unwrap()));
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let key = Arc::new(Mutex::new(None));
+        let status = RemoteStatus { id: NODE.into(), fw: Some("0.18.0".into()), ..Default::default() };
+        let known = BTreeMap::from([(NODE.to_string(), NodeView { id: NODE.into(), status: Some(status), ..Default::default() })]);
+        let g = start(Box::new(Fake { out: vec![], sent: sent.clone() }), db.clone(), known, Arc::new(|_| "allowed".into()), key, Arc::new(|_, _| None), |_| {});
+        let p = |what: &str, counter| Pending {
+            what: what.into(), value: String::new(), cmd: crate::sign::CMD_SET, counter, sent_ts: now(), flooded: false, dbm: None, keep: false, db_row: 0,
+        };
+        let t = fwup::Transfer::new(NODE, "test".into(), Some("0.20.0".into()), vec![0; 2000], [1; 28], Instant::now(), now());
+        *g.fw.lock().unwrap() = Some(t);
+        wait(&g, "staged", |v| v.phase == "staged");
+        g.fw_install(NODE, "INSTALL".into(), p(INSTALL, 9)).unwrap();
+        let v = wait(&g, "back on the air", |v| v.install.as_ref().is_some_and(|i| i.title == "The node is back"));
+        assert_eq!(v.phase, "installing");
+        let log: Vec<_> = v.install.unwrap().log.into_iter().map(|n| n.text).collect();
+        assert!(log.iter().any(|l| l.contains("accepted the install")), "{log:?}");
+        // the node is not asked at the moment it restarts
+        assert!(!sent.lock().unwrap().iter().any(|l| l.starts_with("status")));
+        let again = fwup::Transfer::new(NODE, "test".into(), None, vec![0; 2000], [1; 28], Instant::now(), now());
+        assert!(g.fw_begin(again, "x".into(), p("Firmware image", 10)).is_err());
+        g.stop();
+        wait(&g, "the gateway gone", |v| v.install.as_ref().is_some_and(|i| i.over && i.title.contains("lost sight")));
+        let n: i64 = db.lock().unwrap().query_row("SELECT count(*) FROM command WHERE what = 'Firmware install' AND result = 'The node is back'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        assert!(g.state.lock().unwrap().gateway.as_deref() != Some(GW));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

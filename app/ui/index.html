@@ -104,6 +104,13 @@
   dialog::backdrop { background: rgba(0,0,0,.35); }
   .bar { height: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
   .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #fwgodlg ol { margin: 6px 0; padding-left: 20px; } #fwgodlg li { margin: 4px 0; }
+  .inst { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin: 10px 0; background: var(--panel2); }
+  .inst.good { border-left-color: var(--good); color: inherit; } .inst.warn { border-left-color: var(--warn); color: inherit; } .inst.bad { border-left-color: var(--bad); color: inherit; }
+  .inst h3 { font-size: 15px; } .inst p { margin: 6px 0; }
+  .steps { list-style: none; margin: 8px 0; padding: 0; }
+  .steps li { padding: 2px 0; color: var(--muted); } .steps li.now { color: var(--ink); font-weight: 600; } .steps li.done { color: var(--ink); } .steps li.bad { color: var(--bad); font-weight: 600; }
+  .steps .m { display: inline-block; width: 1.6em; } .steps li.done .m { color: var(--good); }
   .frow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
   .frow .lab { color: var(--muted); min-width: 5.5em; }
   pre { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font-size: 11.5px; max-height: 260px; }
@@ -174,7 +181,14 @@
 <dialog id="fwgodlg">
   <h3>Install the new firmware?</h3>
   <p id="fwgotxt"></p>
-  <p class="note">The node restarts into the new image and runs it on trial. If it hears no neighbour within the trial time, it puts the old one back.</p>
+  <p>What happens then:</p>
+  <ol>
+    <li>The node checks the image once more, then restarts. <b>From here on it cannot be stopped from the app.</b></li>
+    <li>It swaps the old and the new firmware, usually in one to two minutes. It cannot be heard meanwhile.</li>
+    <li>It starts the new firmware on trial, and keeps it once it has been up for a minute and has heard another node.</li>
+  </ol>
+  <p><b>If the new firmware does not work, the node puts the old one back by itself</b>, within about 35 minutes. A power cut during the swap does no harm. The app shows each step as it happens.</p>
+  <p id="fwgowarn" class="warn"></p>
   <div style="display:flex;gap:8px;justify-content:flex-end"><button id="fwgono">Cancel</button><button id="fwgoyes" class="primary">Install and restart</button></div>
 </dialog>
 
@@ -338,7 +352,7 @@ function renderBar() {
   if (gwMsg) { bar.innerHTML = `<div class="l1 ${gwMsg.startsWith('Connecting') ? '' : 'err'}">${esc(gwMsg)}</div>`; }
   else if (gw && gw.running) {
     bar.innerHTML = `<div class="l1"><b>Gateway:</b> ${gw.gateway ? label(gw.gateway) : '…'} over ${esc(gw.via || '')}${gw.asking ? ` · asking ${label(gw.asking)}` : ''}</div>
-      <div class="l2">${fwActive(gw.fw) ? `Sending firmware to ${label(gw.fw.target)}: ${gw.fw.have} of ${gw.fw.total} chunks. Status questions wait until it is done.`
+      <div class="l2">${instBusy(gw.fw) ? `Installing on ${label(gw.fw.target)}: ${esc(gw.fw.install.title)}.` : fwActive(gw.fw) ? `Sending firmware to ${label(gw.fw.target)}: ${gw.fw.have} of ${gw.fw.total} chunks. Status questions wait until it is done.`
         : 'Asks one node at a time, each about every 5 minutes; a question and its answer take about a second of airtime.'}</div>`;
   } else {
     bar.innerHTML = `<div class="l1">${gw && gw.error ? `<span class="err">${esc(gw.error)}</span>` : '<b>No gateway.</b>'}</div>
@@ -631,6 +645,23 @@ async function fwVersion() {
 }
 function fwMins(s) { return s < 90 ? 'under 2 min' : `about ${Math.round(s / 60)} min`; }
 
+// An install: what the node is doing, what that rests on, and what to do (nothing, mostly)
+const STEP_MARK = { done: '✓', now: '●', todo: '○', bad: '✕' };
+const clock = (ts) => new Date(ts * 1000).toLocaleTimeString();
+const minSec = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const instBusy = (f) => f && f.install && !f.install.over && !f.install.trial_until;
+function instClock(i) {
+  const t = Math.max(0, nowS() - i.sent_ts), left = (i.trial_until || 0) - nowS();
+  return i.trial_until ? (left > 0 ? `Trial: about ${Math.ceil(left / 60)} min left.` : 'The trial time is over: waiting to hear the node once more.')
+    : `${minSec(t)} since the install command.`;
+}
+function installPanel(i) {
+  return `<div class="inst ${i.mood === 'wait' ? '' : esc(i.mood)}" id="inst">
+    <h3>${esc(i.title)}</h3><p>${esc(i.text)}</p>
+    ${i.over ? '' : `<p><b id="instclock">${instClock(i)}</b></p>`}
+    <ul class="steps">${i.steps.map((s) => `<li class="${esc(s.state)}"><span class="m">${STEP_MARK[s.state] || ''}</span>${esc(s.name)}</li>`).join('')}</ul>
+    <div class="note">${i.log.map((n) => `<div>${clock(n.ts)} · ${esc(n.text)}</div>`).join('')}</div></div>`;
+}
 function renderFw() {
   showMap(false); $('#netmode').hidden = true;
   const f = gw && gw.fw;
@@ -647,7 +678,7 @@ function renderFw() {
     L.innerHTML = `<table><thead><tr><th>Node</th><th>Firmware</th><th>Hops</th><th>Heard</th></tr></thead><tbody>
       ${nodes.map((v) => { const s = v.status || {};
         return `<tr class="click${fwSel === v.id ? ' sel' : ''}" data-id="${esc(v.id)}"><td>${label(v.id)}${aclTag(v)}${v.pending ? '<span class="tag">sending…</span>' : ''}
-          ${f && f.target === v.id ? `<span class="tag">${esc(f.phase)}</span>` : ''}</td>
+          ${f && f.target === v.id ? `<span class="tag">${esc(f.install && f.phase === 'installing' ? (f.install.trial_until ? 'on trial' : !f.install.over ? 'installing' : f.install.mood === 'good' ? 'updated' : 'see right') : f.phase)}</span>` : ''}</td>
           <td class="n" title="${esc(s.fw || '')}">${esc(fwShort(s.fw) || '—')}</td><td class="n">${v.hops ?? '—'}</td><td class="n">${heardCell(v)}</td></tr>`;
       }).join('')}</tbody></table>
       <p class="note" style="padding:0 10px">nRF52 nodes with the update loader only. The gateway itself is updated over USB, with the web flasher.</p>`;
@@ -678,27 +709,31 @@ function renderFw() {
         : 'Pick the board the <b>target</b> is: its firmware is too old to say, or it has not been asked yet. A wrong image is caught by the trial (it hears nothing and the node goes back), at the cost of the transfer.'}</p>
       <div class="frow"><button class="primary" id="fwsend">Send image</button><button id="fwstop">Stop</button><button id="fwgo">Install and restart</button></div>
       <div id="fwprog"></div>
-      <p class="note">Keep the app open and the computer awake and plugged in until it says complete. If it stops, nothing is lost: Send image again sends only the missing part.</p>
+      <p class="note">While the image is being sent, keep the app open and the computer awake and plugged in. If it stops, nothing is lost: Send image again sends only the missing part. The install after that does not need the app.</p>
     </div>`;
     fwKey = v.id + (said || '');
     $('#fwsend').onclick = fwSend;
     $('#fwboard').onchange = $('#fwfile').onchange = () => renderFw();
     $('#fwstop').onclick = () => invoke('fw_stop');
-    $('#fwgo').onclick = () => { $('#fwgotxt').innerHTML = `On <b>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</b>: ${esc(gw.fw && gw.fw.image || '')}.`; $('#fwgodlg').showModal(); };
+    $('#fwgo').onclick = () => { $('#fwgotxt').innerHTML = `On <b>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</b>: ${esc(gw.fw && gw.fw.image || '')}.`; 
+      const st = v.status || {};   // the restart itself is safe on a low battery; a node that then dies looks like a failed update
+      $('#fwgowarn').textContent = st.batt_pct != null && st.batt_pct < 20 ? `Its battery was at ${st.batt_pct}%${st.batt_mv ? ` (${(st.batt_mv / 1000).toFixed(2)} V)` : ''} at the last report. The image keeps: you can charge the node first and install later.` : '';
+      $('#fwgodlg').showModal(); };
     fwVersion();
   }
   const mine = f && f.target === v.id ? f : null;
   const can = gw.running && gw.key_pub && aclOk(v) && !v.pending;
-  $('#fwsend').disabled = !can || fwActive(f) || fwMsg === 'starting' || !($('#fwboard').value || $('#fwfile').files[0]);
+  $('#fwsend').disabled = !can || fwActive(f) || instBusy(f) || fwMsg === 'starting' || !($('#fwboard').value || $('#fwfile').files[0]);
   $('#fwstop').disabled = !fwActive(mine);
   $('#fwgo').disabled = !can || !mine || mine.phase !== 'staged';
   const why = !gw.key_pub ? 'Load the controller key first.' : v.acl === 'pending' || v.acl === 'unverified' ? 'Approve this node first, on the Network tab.' : '';
   const pct = mine && mine.total ? 100 * mine.have / mine.total : 0;
   const cls = mine && mine.phase === 'failed' ? 'err' : mine && mine.phase === 'staged' ? 'good' : '';
-  $('#fwprog').innerHTML = `${outcomeBanner(v)}
+  const inst = mine && mine.install;
+  $('#fwprog').innerHTML = `${inst ? installPanel(inst) : outcomeBanner(v)}
     ${why ? `<p class="warn">${esc(why)}</p>` : ''}
     ${fwMsg && fwMsg !== 'starting' ? `<p class="err">${esc(fwMsg)}</p>` : ''}
-    ${mine ? `<div class="bar"><div style="width:${pct}%"></div></div>
+    ${inst && mine.phase === 'installing' ? `<p class="note">${esc(mine.image)} · ${Math.ceil(mine.size / 1024)} KB</p>` : mine ? `<div class="bar"><div style="width:${pct}%"></div></div>
       <p class="${cls}" style="margin:2px 0">${esc(mine.text)}</p>
       <p class="note">${esc(mine.image)} · ${Math.ceil(mine.size / 1024)} KB · ${mine.have} of ${mine.total} chunks (${Math.floor(pct)}%)${mine.rate ? ` · ${mine.rate} bytes/s` : ''}${fwActive(mine) && mine.eta_s != null ? ` · ${fwMins(mine.eta_s)} left` : ''}</p>`
       : fwMsg === 'starting' ? '<p class="note">Getting the image…</p>' : '<p class="note">Not started.</p>'}`;
@@ -715,7 +750,7 @@ async function fwSend() {
       args.file = btoa(bin); args.label = file.name;
     } else {
       args.board = board;
-      args.label = FW_BOARDS.find((b) => b[0] === board)[1] + (fwVer ? ` (${fwVer})` : '');
+      args.label = FW_BOARDS.find((b) => b[0] === board)[1];   // the app adds the version it downloads
       fwBoardOf[id] = board; localStorage.setItem('fwboard', JSON.stringify(fwBoardOf));
     }
     await invoke('fw_start', args); fwMsg = '';
@@ -793,6 +828,7 @@ if (invoke) addEventListener('DOMContentLoaded', () => {
   let wasRunning = false;   // fold the nearby list away once a gateway starts, however it started
   T.event.listen('gateway', (ev) => { gw = ev.payload; if (gw.running && !wasRunning) side(false); wasRunning = gw.running; render(); renderPorts(); if (scanned) renderBle(); });
   // keep "x min ago" and the trial countdown current
+  setInterval(() => { const e = $('#instclock'), i = gw && gw.fw && gw.fw.install; if (e && i) e.textContent = instClock(i); }, 1000);
   setInterval(() => { if (gw) { gw.now = nowS(); if (view === 'net') { renderNetTable(); renderDetail(); } } }, 5000);
 });
 else $('#usb').innerHTML = '<p class="err">This page needs the desktop app.</p>';
