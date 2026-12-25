@@ -10,7 +10,7 @@ mkdir -p web/fw
 
 # nRF52 boards: UF2 (double-tap-reset bootloader) + .dfu.json (in-browser serial DFU).
 for env in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-t1000e-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-solar-nrf52840 heltec-t114-nrf52840 rak-3401-nrf52840; do
-  name=agn-$env
+  name=$env
   python3 "$UF2CONV" .pio/build/$env/firmware.hex -c -f 0xADA52840 -o web/fw/$name.uf2
   python3 scripts/mk_dfu_json.py .pio/build/$env/firmware.zip web/fw/$name.dfu.json
   cp .pio/build/$env/app.bin web/fw/$name.app.bin      # application alone: sent over LoRa

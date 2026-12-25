@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"agnostic-lora-net/controller/internal/commander"
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/commander"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 var tgtID = func() sign.NodeID { id, _ := sign.ParseNodeID("9828f51b1122334455667788990011aa"); return id }()

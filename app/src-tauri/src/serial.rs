@@ -1,4 +1,4 @@
-//! Find ALN nodes on USB serial ports and read them.
+//! Find mesh nodes on USB serial ports and read them.
 //!
 //! Opening a port safely matters more than anything else here:
 //! - ESP32 boards reset when RTS is high while DTR is low (the auto-reset wiring, and the same
@@ -39,7 +39,7 @@ pub enum Family {
     Esp32,
 }
 
-/// The board families ALN supports, by USB vendor id. Anything else is not offered.
+/// The board families the firmware supports, by USB vendor id. Anything else is not offered.
 fn family(vid: u16) -> Option<Family> {
     match vid {
         0x239a | 0x2886 => Some(Family::Nrf52), // Adafruit (Pro Micro, RAK), Seeed (XIAO nRF52)

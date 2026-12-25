@@ -1,7 +1,7 @@
 // board_id.h — the board a firmware was built for, as one byte in a status reply.
 //
 // The names are the PlatformIO envs (CONTRIBUTING.md, "Board names"), so they also name the
-// firmware file that fits: agn-<name>. It is the build, not the hardware: which radio module
+// firmware file that fits: <name>. It is the build, not the hardware: which radio module
 // is wired to a generic board, for one, it does not say.
 //
 // The numbers go over the air: add new ones at the end, never change or reuse one.

@@ -1,6 +1,6 @@
 # Wire format & compatibility policy
 
-This is the on-air contract for agnostic-LoRa-Net. It documents where the
+This is the on-air contract for RLM. It documents where the
 protocol version lives, the capability-bit registry, and the rules that let the
 format evolve without a flag-day reflash of the whole mesh.
 

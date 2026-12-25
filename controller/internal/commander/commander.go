@@ -9,7 +9,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 func line(msg []byte) string { return "ctrlsend " + hex.EncodeToString(msg) }

@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"agnostic-lora-net/controller/internal/ingest"
-	"agnostic-lora-net/controller/internal/topo"
+	"reticulum-lora-mesh/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/topo"
 )
 
 // Adaptive telemetry poller. The old loop fired a flooded `status` query every 3 s round-robin —

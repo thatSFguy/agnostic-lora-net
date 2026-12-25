@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"agnostic-lora-net/controller/internal/commander"
-	"agnostic-lora-net/controller/internal/fwxfer"
-	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/sign"
-	"agnostic-lora-net/controller/internal/topo"
+	"reticulum-lora-mesh/controller/internal/commander"
+	"reticulum-lora-mesh/controller/internal/fwxfer"
+	"reticulum-lora-mesh/controller/internal/keystore"
+	"reticulum-lora-mesh/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/topo"
 )
 
 const fwTarget = "9828f51b1122334455667788990011aa"

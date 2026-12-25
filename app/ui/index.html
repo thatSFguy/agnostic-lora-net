@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agnostic-LoRa-Net</title>
+<title>RLM</title>
 <style>
   :root {
     --bg: #f3f5f7; --panel: #fff; --panel2: #f7f9fa; --ink: #1d2733; --muted: #5d6b7a; --line: #dde2e8; --hl: #eaf2f7;
@@ -118,7 +118,7 @@
 </head>
 <body>
 <header id="top">
-  <h1>agnostic-LoRa-Net</h1>
+  <h1>RLM</h1>
   <div class="tabs"><button id="tab-net" class="on">Network</button><button id="tab-fw">Firmware update</button></div>
   <button id="sidebtn" title="USB and Bluetooth nodes near this computer">Nearby nodes</button>
   <div id="gwbar"></div>
@@ -193,7 +193,7 @@
 </dialog>
 
 <dialog id="aboutdlg">
-  <h3>agnostic-LoRa-Net desktop</h3>
+  <h3>RLM desktop</h3>
   <div id="aboutbody" style="margin:10px 0;overflow-wrap:anywhere"></div>
   <div style="display:flex;justify-content:flex-end"><button id="aboutclose" class="primary">Close</button></div>
 </dialog>
@@ -293,7 +293,7 @@ function renderBle() {
     const needPin = n.paired === false;
     const isGw = gwVia === `Bluetooth ${n.address}`;
     return `<div class="dev">
-      <div class="t">${esc(n.name.replace(/^ALN-|^RNode /, ''))}${isGw ? '<span class="tag good">gateway</span>' : ''}</div>
+      <div class="t">${esc(n.name.replace(/^(RLM|ALN)-|^RNode /, ''))}${isGw ? '<span class="tag good">gateway</span>' : ''}</div>
       <div class="s">${esc(n.address)}${n.rssi != null ? ` · ${n.rssi} dBm` : ''}${n.paired ? ' · paired' : ''}</div>
       ${isGw ? '' : `<div class="row">
         ${needPin ? `<input data-pin="${i}" inputmode="numeric" maxlength="6" size="7" placeholder="PIN" aria-label="The node's 6-digit Bluetooth PIN">` : ''}
@@ -591,7 +591,7 @@ function renderRead() {
   }
   const n = nodeRead.node;
   if (!n) {
-    box.innerHTML = `<p class="err">No ALN node answered. It may be another device, or still starting.</p><pre>${esc(nodeRead.raw)}</pre>`;
+    box.innerHTML = `<p class="err">No mesh node answered. It may be another device, or still starting.</p><pre>${esc(nodeRead.raw)}</pre>`;
     return;
   }
   learnName(n.id, n.name);
@@ -623,19 +623,19 @@ function renderRead() {
 // ---- firmware update by radio ----
 // Board images come from the web flasher (the newest build); the same list as its page.
 const FW_BOARDS = [
-  ['agn-generic-promicro-nrf52840', 'Pro Micro nRF52840'], ['agn-rak-4631-nrf52840', 'RAK4631'],
-  ['agn-seeed-xiaowio-nrf52840', 'XIAO nRF52840'], ['agn-seeed-wiotrackerl1-nrf52840', 'Wio Tracker L1 / L1 Pro'],
-  ['agn-seeed-solar-nrf52840', 'SenseCAP Solar Node'], ['agn-heltec-t114-nrf52840', 'Heltec T114'],
-  ['agn-rak-3401-nrf52840', 'RAK3401'], ['agn-seeed-t1000e-nrf52840', 'SenseCAP T1000-E'],
+  ['generic-promicro-nrf52840', 'Generic Pro Micro nRF52840'], ['rak-4631-nrf52840', 'RAK4631'],
+  ['seeed-xiaowio-nrf52840', 'Seeed XIAO nRF52840'], ['seeed-wiotrackerl1-nrf52840', 'Seeed Wio Tracker L1 / L1 Pro'],
+  ['seeed-solar-nrf52840', 'Seeed SenseCAP Solar Node'], ['heltec-t114-nrf52840', 'Heltec T114'],
+  ['rak-3401-nrf52840', 'RAK3401'], ['seeed-t1000e-nrf52840', 'Seeed SenseCAP T1000-E'],
 ];
 // boards that take no update by radio, for their names
 const OTHER_BOARDS = [
-  ['agn-heltec-v4-esp32s3', 'Heltec V4'], ['agn-heltec-v3-esp32s3', 'Heltec V3'], ['agn-seeed-xiaowio-esp32s3', 'XIAO ESP32-S3'],
-  ['agn-lilygo-tlorav21-esp32', 'LilyGo T-LoRa V2.1'], ['agn-why-2025badge-esp32c6', 'WHY2025 badge'],
+  ['heltec-v4-esp32s3', 'Heltec V4'], ['heltec-v3-esp32s3', 'Heltec V3'], ['seeed-xiaowio-esp32s3', 'Seeed XIAO ESP32-S3'],
+  ['lilygo-tlorav21-esp32', 'LilyGo T-LoRa V2.1'], ['why-2025badge-esp32c6', 'WHY2025 badge'],
 ];
-const boardLabel = (b) => (FW_BOARDS.concat(OTHER_BOARDS).find((x) => x[0] === 'agn-' + b) || [0, b])[1];
+const boardLabel = (b) => (FW_BOARDS.concat(OTHER_BOARDS).find((x) => x[0] === b) || [0, b])[1];
 // each node's board: as it reported it, or as last chosen here
-const fwBoardOf = JSON.parse(localStorage.getItem('fwboard') || '{}');
+const fwBoardOf = JSON.parse((localStorage.getItem('fwboard') || '{}').replace(/"agn-/g, '"'));   // 0.1.3 and older saved agn-<board>
 let fwSel = null, fwKey = null, fwVer = null, fwMsg = '';
 const fwActive = (f) => f && ['starting', 'erasing', 'sending'].includes(f.phase);
 async function fwVersion() {
@@ -690,10 +690,10 @@ function renderFw() {
   const v = gw && fwSel && gw.nodes[fwSel];
   if (!v) { R.innerHTML = '<div class="empty">Choose the node to update in the list.</div>'; fwKey = null; return; }
   // the form is drawn again only when the target changes, so a chosen file is kept
-  const said = v.status && v.status.board, radio = said && FW_BOARDS.some((x) => x[0] === 'agn-' + said);
-  if (said && radio && fwBoardOf[v.id] !== 'agn-' + said) { fwBoardOf[v.id] = 'agn-' + said; localStorage.setItem('fwboard', JSON.stringify(fwBoardOf)); }
+  const said = v.status && v.status.board, radio = said && FW_BOARDS.some((x) => x[0] === said);
+  if (said && radio && fwBoardOf[v.id] !== said) { fwBoardOf[v.id] = said; localStorage.setItem('fwboard', JSON.stringify(fwBoardOf)); }
   if (fwKey !== v.id + (said || '') || !$('#fwform')) {
-    const b = said ? (radio ? 'agn-' + said : '') : fwBoardOf[v.id] || '';   // never assumed: a wrong image costs the whole transfer
+    const b = said ? (radio ? said : '') : fwBoardOf[v.id] || '';   // never assumed: a wrong image costs the whole transfer
     R.innerHTML = `<div id="fwform">
       <h3>${names[v.id] ? esc(names[v.id]) : esc(shortId(v.id))}</h3>
       <div class="id muted">${esc(v.id)}</div>
@@ -801,7 +801,7 @@ $('#aboutbtn').onclick = async () => {
   $('#aboutbody').innerHTML = `<dl class="facts">
       <dt>Version</dt><dd>${esc(i.version || '?')}</dd>
       <dt>Build</dt><dd><span class="id">${esc(i.commit || '?')}</span> <span class="muted">(the commit it was built from)</span></dd>
-      <dt>Source</dt><dd>github.com/thatSFguy/agnostic-lora-net</dd>
+      <dt>Source</dt><dd>github.com/thatSFguy/reticulum-lora-mesh</dd>
       <dt>Your data</dt><dd><span class="id">${esc(i.data_dir || '?')}</span><div class="sub">history, map places and the controller key</div></dd>
       <dt>Map tiles</dt><dd><span class="id">${esc(i.tile_dir || '?')}</span><div class="sub">street map tiles, kept 30 days</div></dd>
     </dl>

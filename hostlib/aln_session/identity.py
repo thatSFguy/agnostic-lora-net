@@ -1,4 +1,4 @@
-"""Identity + static keys for the ALN session layer.
+"""Identity + static keys for the session layer.
 
 An endpoint has two keypairs:
   * an X25519 static keypair — its long-term Noise identity (proves who it is

@@ -1,3 +1,3 @@
-module agnostic-lora-net/controller
+module reticulum-lora-mesh/controller
 
 go 1.21

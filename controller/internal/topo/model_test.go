@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"agnostic-lora-net/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/ingest"
 )
 
 // Prune removes stale UNVERIFIED phantom nodes (garbled ids), but never the gateway or a node

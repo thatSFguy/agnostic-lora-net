@@ -1,4 +1,4 @@
-//! agnostic-LoRa-Net desktop app: set up and look after the nodes of a mesh.
+//! RLM desktop app: set up and look after the nodes of a mesh.
 //! The interface is `app/ui/index.html`; this is the native side: USB serial, Bluetooth, the
 //! read-only gateway and its history.
 
@@ -226,8 +226,8 @@ fn node_command(app: tauri::AppHandle, state: State<'_, AppState>, id: String, w
 // ---- Firmware update by radio ----
 
 /// Where the board images come from: the web flasher's copies of the newest build
-const FW_BASE: &str = "https://thatsfguy.github.io/agnostic-lora-net/fw/";
-const FW_AGENT: &str = concat!("ALN-desktop/", env!("CARGO_PKG_VERSION"), " (desktop app; firmware update)");
+const FW_BASE: &str = "https://thatsfguy.github.io/reticulum-lora-mesh/fw/";
+const FW_AGENT: &str = concat!("RLM-desktop/", env!("CARGO_PKG_VERSION"), " (desktop app; firmware update)");
 
 fn fw_get(name: &str, limit: u64) -> Result<Vec<u8>, String> {
     ureq::get(&format!("{FW_BASE}{name}"))
@@ -249,7 +249,7 @@ async fn fw_version() -> Result<String, String> {
 }
 
 /// Send an image to a node: a board's image from the web flasher (`board`, e.g.
-/// "agn-rak-4631-nrf52840") or a file the operator picked (`file`, base64, named `label`).
+/// "rak-4631-nrf52840") or a file the operator picked (`file`, base64, named `label`).
 #[tauri::command]
 async fn fw_start(
     app: tauri::AppHandle,
@@ -460,7 +460,7 @@ pub fn run() {
             });
             watch::start(app.handle().clone());
             if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_title(&format!("agnostic-LoRa-Net {} ({})", env!("CARGO_PKG_VERSION"), env!("ALN_COMMIT")));
+                let _ = w.set_title(&format!("RLM {} ({})", env!("CARGO_PKG_VERSION"), env!("ALN_COMMIT")));
             }
             // `--gateway <port>`: start with that USB node as the gateway
             let args: Vec<String> = std::env::args().collect();

@@ -59,44 +59,43 @@ jobs:
       - name: Firmware size report + budget check
         run: python scripts/size_report.py build_nrf52.log build_esp32.log
 
-      # Files are named agn-<board>, where <board> is the PlatformIO env (see CONTRIBUTING.md).
+      # Files are named after the board, which is the PlatformIO env (see CONTRIBUTING.md).
       - name: Package UF2s and DFU JSON (for the in-browser web flasher)
         run: |
+          mkdir -p dist
           UF2CONV=$(find ~/.platformio/packages -name uf2conv.py | head -1)
           for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-solar-nrf52840 heltec-t114-nrf52840 rak-3401-nrf52840 seeed-t1000e-nrf52840; do
-            python "$UF2CONV" ".pio/build/$b/firmware.hex" -c -f 0xADA52840 -o "agn-$b.uf2"
-            python scripts/mk_dfu_json.py ".pio/build/$b/firmware.zip" "agn-$b.dfu.json"
+            python "$UF2CONV" ".pio/build/$b/firmware.hex" -c -f 0xADA52840 -o "dist/$b.uf2"
+            python scripts/mk_dfu_json.py ".pio/build/$b/firmware.zip" "dist/$b.dfu.json"
           done
-          ls -la agn-*
+          ls -la dist
 
       # The application image alone (no loader), which is what a node receives over LoRa.
       - name: Package application images (firmware update over LoRa)
         run: |
           for b in rak-4631-nrf52840 seeed-xiaowio-nrf52840 generic-promicro-nrf52840 seeed-wiotrackerl1-nrf52840 seeed-solar-nrf52840 heltec-t114-nrf52840 rak-3401-nrf52840 seeed-t1000e-nrf52840; do
-            cp ".pio/build/$b/app.bin" "agn-$b.app.bin"
+            cp ".pio/build/$b/app.bin" "dist/$b.app.bin"
           done
 
       - name: Package ESP32 (parts + ESP Web Tools manifest)
-        run: bash scripts/pkg_esp32_webtools.sh
+        run: bash scripts/pkg_esp32_webtools.sh dist
 
       - name: Stamp version.txt (drives the flasher version badge)
         run: |
           V=$(git describe --tags --match 'v[0-9]*' --always --dirty); V=${V#v}   # firmware tags only, not app-v*
-          printf '%s' "$V" > version.txt
+          printf '%s' "$V" > dist/version.txt
           echo "staged firmware version: $V"
 
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-uf2
-          path: |
-            version.txt
-            agn-*
+          path: dist
           if-no-files-found: error
 
       # People keep these files: every name says which release it is.
       - name: Name the release's files (tag builds only)
         if: startsWith(github.ref, 'refs/tags/v')
-        run: bash scripts/release_files.sh "$GITHUB_REF_NAME" . release
+        run: bash scripts/release_files.sh "$GITHUB_REF_NAME" dist release
 
       - name: Release (tag builds only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -147,7 +146,7 @@ jobs:
         with:
           go-version-file: controller/go.mod
           cache: false          # no dependencies outside the standard library
-      - name: Vet and test agnctl
+      - name: Vet and test rlmctl
         working-directory: controller
         run: go vet ./... && go test ./...
 
@@ -182,6 +181,11 @@ jobs:
         with:
           name: firmware-uf2
           path: web/fw
+
+      # Desktop app 0.1.3 and older ask for agn-<board>.app.bin. Keep those names until
+      # nobody runs such a version any more.
+      - name: Old file names for older desktop apps
+        run: for f in web/fw/*.app.bin; do cp "$f" "web/fw/agn-$(basename "$f")"; done
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

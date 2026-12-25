@@ -126,7 +126,7 @@ UF2 needs a working bootloader to accept it, which is the thing you do not have.
 This matches `boards/generic-promicro-nrf52840.json`: SoftDevice `s140` `6.1.1` (fwid `0x00B6`),
 bootloader `settings_addr 0xFF000`. The board's UF2 drive label is `NICENANO`.
 
-**Do not reflash the OTAFix bootloader.** ALN firmware never uses BLE OTA DFU — the only
+**Do not reflash the OTAFix bootloader.** This firmware never uses BLE OTA DFU — the only
 DFU path in the codebase is `DFU_MAGIC_SERIAL_ONLY_RESET` (serial DFU) at
 `src/main.cpp:2376`, and no `BLEDfu` service is ever registered. OTAFix fixes a
 capability this project does not call.
@@ -137,7 +137,7 @@ Once the `NICENANO` drive returns:
 
 ```bash
 # from Windows Explorer, drag onto the NICENANO drive:
-web/fw/agn-generic-promicro-nrf52840.uf2
+web/fw/generic-promicro-nrf52840.uf2
 ```
 
 Or serial DFU: `pio run -e generic-promicro-nrf52840 -t upload`.

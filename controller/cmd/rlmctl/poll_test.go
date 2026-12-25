@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"agnostic-lora-net/controller/internal/ingest"
-	"agnostic-lora-net/controller/internal/topo"
+	"reticulum-lora-mesh/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/topo"
 )
 
 func dataFrame(typ int) ingest.Event {

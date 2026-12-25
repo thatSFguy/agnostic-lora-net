@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/thatSFguy/agnostic-lora-net/security/policy
+    url: https://github.com/thatSFguy/reticulum-lora-mesh/security/policy
     about: Please report security problems privately, not in a public issue.
   - name: Looking for a new feature?
-    url: https://github.com/thatSFguy/agnostic-lora-net/blob/main/CONTRIBUTING.md
+    url: https://github.com/thatSFguy/reticulum-lora-mesh/blob/main/CONTRIBUTING.md
     about: The feature set is complete for this project, so feature requests are not taken. Forks are welcome.

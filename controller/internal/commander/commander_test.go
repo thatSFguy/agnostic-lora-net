@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 func decode(t *testing.T, line string) []byte {
