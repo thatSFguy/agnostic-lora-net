@@ -110,7 +110,7 @@ try:
     check("and no wish for proof of work", LXMF.stamp_cost_from_app_data(RNS.Identity.recall_app_data(deck)) is None)
 
     router.announce(stock.hash)
-    until("the client hears the stock one", lambda: any(l.startswith(f"heard {stock.hash.hex()} {'St\u00f6ck'.encode().hex()}") for l in people()), 100)
+    until("the client hears the stock one", lambda: any(l.startswith("heard " + stock.hash.hex() + " " + "St\u00f6ck".encode().hex()) for l in people()), 100)
     got = people()
     check("knows how far it is", any(l.startswith("heard " + stock.hash.hex()) and l.endswith(" 2" if relay else " 1") for l in got))
     check("and learned the time", abs(int(got[0].split()[1]) - time.time()) < 60)   # stock Reticulum dates an announce before its proof of work
