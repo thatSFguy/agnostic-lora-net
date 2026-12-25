@@ -13,14 +13,19 @@ import * as F from './fake.mjs';
 const { GW, NEAR, FAR, NEW, OLD } = F;
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url))), UI = path.join(ROOT, 'app', 'ui');
-const WIN = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8')).app.windows[0];
+const CONF = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8')).app, WIN = CONF.windows[0];
+// The page's security rules as the packaged app applies them: Tauri adds a nonce to script-src and
+// style-src unless told not to, and with a nonce the browser ignores 'unsafe-inline'.
+const NONCED = ['script', 'style'].filter(k => !(CONF.security.dangerousDisableAssetCspModification || []).includes(k + '-src'));
+const CSP = NONCED.reduce((c, k) => c.replace(k + '-src', k + "-src 'nonce-test'"), CONF.security.csp);
 const COMMANDS = commands();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- web server, browser ----
 const types = { '.html': 'text/html', '.js': 'text/javascript' };
 const server = http.createServer((q, s) => { const p = q.url.split('?')[0], f = path.join(UI, p === '/' ? 'index.html' : path.normalize(p));
-  fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }); s.end(e ? '' : d); }); });
+  fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'application/octet-stream', 'content-security-policy': CSP });
+    s.end(e ? '' : f.endsWith('.html') ? NONCED.reduce((t, k) => t.replaceAll('<' + k, `<${k} nonce="test"`), d.toString()) : d); }); });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const URL_ = `http://127.0.0.1:${server.address().port}/`;
 const exe = process.env.CHROME || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/snap/bin/chromium'].find(f => fs.existsSync(f));
@@ -77,6 +82,7 @@ async function setFile(sel, name, bytes) {
 
 const sending = (o = {}) => F.mesh({ fw: F.fw(o) });
 const staged = o => sending({ phase: 'staged', have: 1834, text: 'Complete. Ready to install.', eta_s: null, ...o });
+const installing = (at, o, state) => sending({ phase: 'installing', have: 1834, text: 'The node holds the whole image.', eta_s: null, install: F.install(at, o, state) });
 const withNode = (id, o, snap = F.mesh()) => { Object.assign(snap.nodes[id], o); return snap; };
 
 // Every situation a person can be in, for the tests that go through all of them.
@@ -99,6 +105,9 @@ const STATES = {
   'firmware being sent': () => fresh({ snap: sending() }).then(() => click('#tab-fw')),
   'firmware ready to install': () => fresh({ snap: staged() }).then(() => click('#tab-fw')),
   'install question': () => fresh({ snap: staged() }).then(() => click('#tab-fw')).then(() => click('#fwgo')),
+  'installing': () => fresh({ snap: installing(1) }).then(() => click('#tab-fw')),
+  'new firmware on trial': () => fresh({ snap: installing(4, { mood: 'good', title: 'The node runs 0.20.0', trial_until: Math.floor(Date.now() / 1000) + 400 }) }).then(() => click('#tab-fw')),
+  'install went back': () => fresh({ snap: installing(3, { mood: 'warn', title: 'The node went back to its old firmware', over: true }, 'bad') }).then(() => click('#tab-fw')),
   'key dialog': () => fresh().then(() => click('#keybtn')),
   'about dialog': () => fresh().then(() => click('#aboutbtn')),
   'node read over USB': () => fresh({ snap: F.nothing(), ports: [F.port()], read: F.nodeRead({ node: F.info() }) }).then(() => press('Read')),
@@ -217,7 +226,7 @@ const tests = {
   async 'firmware: the board has to be chosen, and is remembered for the node'() {
     await fresh(); await click('#tab-fw'); await pickNode(NEAR); assert.ok(!await enabled('#fwsend'), 'no board is assumed');
     await ev(`(e => { e.value = 'agn-rak-4631-nrf52840'; e.dispatchEvent(new Event('change')); })(document.getElementById('fwboard'))`); await click('#fwsend');
-    assert.deepEqual(await calls('fw_start'), [{ id: NEAR, board: 'agn-rak-4631-nrf52840', file: null, label: 'RAK4631 (0.20.0)' }]);
+    assert.deepEqual(await calls('fw_start'), [{ id: NEAR, board: 'agn-rak-4631-nrf52840', file: null, label: 'RAK4631' }]);
     await pickNode(OLD); assert.equal(await ev(`document.getElementById('fwboard').value`), ''); await pickNode(NEAR); assert.equal(await ev(`document.getElementById('fwboard').value`), 'agn-rak-4631-nrf52840');
   },
   async 'firmware: a node that reports its board needs no choice'() {
@@ -248,12 +257,32 @@ const tests = {
   },
   async 'firmware: progress, then stop'() {
     await fresh({ snap: sending() }); await click('#tab-fw'); assert.match(await text('#rightbd'), /Ridge.*612 of 1834 chunks.*about 23 min left/); assert.match(await text('#gwbar'), /Sending firmware to Ridge/);
+    const filled = () => ev(`(b => b.firstElementChild.getBoundingClientRect().width / b.clientWidth)(document.querySelector('.bar'))`);
+    assert.ok(Math.abs(await filled() - 612 / 1834) < 0.02, 'the bar shows a third: ' + await filled());
     assert.ok(!await enabled('#fwsend')); assert.ok(!await enabled('#fwgo')); await emit(sending({ have: 700, text: '700 of 1834 chunks' })); assert.match(await text('#fwprog'), /700 of 1834/);
     await click('#fwstop'); assert.equal((await calls('fw_stop')).length, 1); await emit(sending({ phase: 'stopped', text: 'Stopped.' })); assert.ok(!await enabled('#fwstop')); assert.ok(!/min left/.test(await text('#fwprog')));
   },
   async 'firmware: installing is asked about first'() {
     await fresh({ snap: staged() }); await click('#tab-fw'); await click('#fwgo'); assert.match(await text('#fwgodlg'), /Ridge.*RAK4631/); await click('#fwgono'); assert.deepEqual(await calls('fw_install'), []);
     await click('#fwgo'); await click('#fwgoyes'); assert.equal((await calls('fw_install')).length, 1); assert.ok(!await seen('#fwgodlg'));
+  },
+  async 'firmware: the question says what happens and that it cannot be stopped'() {
+    await fresh({ snap: staged() }); await click('#tab-fw'); await click('#fwgo'); assert.match(await text('#fwgodlg'), /cannot be stopped.*one to two minutes.*puts the old one back by itself/); assert.equal(await text('#fwgowarn'), '');
+    const low = staged(); low.nodes[NEAR].status.batt_pct = 14; low.nodes[NEAR].status.batt_mv = 3700;
+    await fresh({ snap: low }); await click('#tab-fw'); await click('#fwgo'); assert.match(await text('#fwgowarn'), /14% \(3\.70 V\).*charge the node first/);
+  },
+  async 'firmware: an install is told step by step'() {
+    const steps = () => ev(`[...document.querySelectorAll('.steps li')].map(e => e.className).join()`), soon = Math.floor(Date.now() / 1000) + 400;
+    await fresh({ snap: staged() }); await click('#tab-fw'); await click('#fwgo'); await click('#fwgoyes'); await emit(installing(0, { title: 'Sending the install command' }));
+    assert.match(await text('#inst'), /Sending the install command/); assert.equal(await steps(), 'now,todo,todo,todo,todo');
+    await emit(installing(1)); assert.equal(await steps(), 'done,now,todo,todo,todo'); assert.match(await text('#gwbar'), /Installing on Ridge.*restarting/); assert.ok(!await enabled('#fwgo')); assert.ok(!await enabled('#fwsend'));
+    const a = await text('#instclock'); assert.match(a, /1:\d\d since/); await sleep(1300); assert.notEqual(await text('#instclock'), a, 'the clock runs');
+    await emit(installing(4, { mood: 'good', title: 'The node runs 0.20.0', trial_until: soon })); assert.match(await text('#inst'), /runs 0\.20\.0.*about 7 min left/); assert.match(await text('#leftbd'), /on trial/); assert.doesNotMatch(await text('#gwbar'), /Installing/);
+    await emit(installing(5, { mood: 'good', title: 'Update finished', over: true })); assert.equal(await steps(), 'done,done,done,done,done'); assert.ok(!await seen('#instclock')); assert.match(await text('#leftbd'), /updated/);
+  },
+  async 'firmware: an install that did not start can be pressed again'() {
+    const s = installing(0, { mood: 'warn', title: 'The install did not start', over: true }, 'bad'); s.fw.phase = 'staged';
+    await fresh({ snap: s }); await click('#tab-fw'); assert.match(await text('#inst'), /did not start/); assert.ok(await enabled('#fwgo'));
   },
   async 'firmware: the accepted announcement is not called applied'() {
     const last = F.outcome({ what: 'Firmware image', value: 'Pro Micro nRF52840 (0.20.0), 330 KB' }), text1 = 'The gateway connection was lost: unplugged.';

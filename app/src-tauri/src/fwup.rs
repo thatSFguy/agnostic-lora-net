@@ -10,6 +10,7 @@
 //! Plain logic with no I/O, so it can be tested: the gateway loop feeds it lines and the time,
 //! and sends what `next_line` returns.
 
+use crate::install::{self, Install};
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
@@ -120,6 +121,8 @@ pub struct View {
     /// Bytes a second over this run, once some chunks went out
     pub rate: Option<u32>,
     pub eta_s: Option<u64>,
+    /// From the install command on: how far the node got
+    pub install: Option<install::View>,
 }
 
 enum Step {
@@ -145,11 +148,14 @@ pub struct Transfer {
     /// `sent` and the node's count at its last answer, and the rounds since that brought nothing
     round: Option<(u32, u32)>,
     lost: u32,
+    /// The version in the image, when known
+    version: Option<String>,
+    install: Option<Install>,
 }
 
 impl Transfer {
     /// After the signed manifest has been handed to the gateway
-    pub fn new(target: &str, image: String, img: Vec<u8>, hash: [u8; HASH_BYTES], now: Instant, ts: u64) -> Transfer {
+    pub fn new(target: &str, image: String, version: Option<String>, img: Vec<u8>, hash: [u8; HASH_BYTES], now: Instant, ts: u64) -> Transfer {
         let total = img.len().div_ceil(CHUNK) as u32;
         Transfer {
             view: View {
@@ -164,6 +170,7 @@ impl Transfer {
                 started_ts: ts,
                 rate: None,
                 eta_s: None,
+                install: None,
             },
             img,
             hash,
@@ -175,6 +182,8 @@ impl Transfer {
             confirmed: now,
             round: None,
             lost: 0,
+            version,
+            install: None,
         }
     }
 
@@ -203,9 +212,35 @@ impl Transfer {
         }
     }
 
-    /// The install command went out: the node restarts into the new image
-    pub fn installing(&mut self) {
-        self.set("installing", "Install sent. The node restarts and swaps images (about a minute), then runs the new one on trial.");
+    /// The install command is about to go out; `before` is the firmware the node runs now
+    pub fn installing(&mut self, before: Option<String>, ts: u64) {
+        self.install = Some(Install::new(&self.view.target, self.version.clone(), before, ts));
+        self.set("installing", "The node holds the whole image.");
+        self.watched();
+    }
+
+    /// Feed the install watch, if one runs; true when the view changed
+    pub fn watch(&mut self, f: impl FnOnce(&mut Install)) -> bool {
+        let Some(i) = self.install.as_mut().filter(|i| !i.view.over) else { return false };
+        f(i);
+        self.watched()
+    }
+
+    fn watched(&mut self) -> bool {
+        let Some(i) = self.install.as_ref() else { return false };
+        if self.view.install.as_ref() == Some(&i.view) {
+            return false;
+        }
+        self.view.install = Some(i.view.clone());
+        if i.again {
+            self.set("staged", "The node still holds the whole image. Ready to install.");
+        }
+        true
+    }
+
+    /// Sending, or installing without a sign of the new firmware yet
+    pub fn busy(&self) -> bool {
+        self.active() || self.install.as_ref().is_some_and(|i| i.busy())
     }
 
     fn set(&mut self, phase: &str, text: &str) {
@@ -419,7 +454,7 @@ mod tests {
     fn a_whole_transfer() {
         let t0 = Instant::now();
         let img = image(CHUNK * 3 + 10); // 4 chunks
-        let mut x = Transfer::new(ID, "test".into(), img.clone(), [1; HASH_BYTES], t0, 0);
+        let mut x = Transfer::new(ID, "test".into(), None, img.clone(), [1; HASH_BYTES], t0, 0);
         assert_eq!(x.view.total, 4);
         assert_eq!(x.next_line(t0), None);
         let t = t0 + Duration::from_secs(3);
@@ -464,7 +499,7 @@ mod tests {
     #[test]
     fn gives_up_when_nobody_answers() {
         let t0 = Instant::now();
-        let mut x = Transfer::new(ID, "test".into(), image(2000), [1; HASH_BYTES], t0, 0);
+        let mut x = Transfer::new(ID, "test".into(), None, image(2000), [1; HASH_BYTES], t0, 0);
         let mut t = t0 + Duration::from_secs(3);
         let mut asked = 0;
         for _ in 0..20 {
@@ -480,7 +515,7 @@ mod tests {
     #[test]
     fn other_nodes_and_wrong_images() {
         let t0 = Instant::now();
-        let mut x = Transfer::new(ID, "test".into(), image(2000), [1; HASH_BYTES], t0, 0);
+        let mut x = Transfer::new(ID, "test".into(), None, image(2000), [1; HASH_BYTES], t0, 0);
         let t = t0 + Duration::from_secs(3);
         x.next_line(t);
         assert!(!x.line("[fwx] 00000000000000000000000000000001 state=3 have=1/1 missing=", t));
@@ -490,7 +525,7 @@ mod tests {
 
     /// Up to the first chunk line, with the node having received nothing
     fn sending(t0: Instant) -> (Transfer, Instant) {
-        let mut x = Transfer::new(ID, "test".into(), image(2000), [1; HASH_BYTES], t0, 0);
+        let mut x = Transfer::new(ID, "test".into(), None, image(2000), [1; HASH_BYTES], t0, 0);
         let t = t0 + Duration::from_secs(3);
         assert!(x.next_line(t).unwrap().starts_with("fwquery"));
         assert!(x.line(&format!("[fwx] {ID} state=2 have=0/11 missing=0+2"), t));
@@ -540,7 +575,7 @@ mod tests {
     #[test]
     fn ends_with_its_gateway() {
         let t0 = Instant::now();
-        let new = || Transfer::new(ID, "test".into(), image(2000), [1; HASH_BYTES], t0, 0);
+        let new = || Transfer::new(ID, "test".into(), None, image(2000), [1; HASH_BYTES], t0, 0);
         let mut x = new();
         x.gateway_gone(Some("unplugged"));
         assert_eq!(x.view.phase, "failed");
@@ -555,7 +590,7 @@ mod tests {
     #[test]
     fn stops() {
         let t0 = Instant::now();
-        let mut x = Transfer::new(ID, "test".into(), image(2000), [1; HASH_BYTES], t0, 0);
+        let mut x = Transfer::new(ID, "test".into(), None, image(2000), [1; HASH_BYTES], t0, 0);
         x.stop();
         assert_eq!(x.view.phase, "stopped");
         assert_eq!(x.next_line(t0 + Duration::from_secs(10)), None);
