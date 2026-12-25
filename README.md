@@ -15,8 +15,9 @@ MIT licensed.
 **The goal of this project is Reticulum over LoRa.** That is what it is built, tested and
 supported for.
 
-It is a **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
-an RNode.** Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
+It is a **standalone LoRa mesh network for [Reticulum](https://reticulum.network)**, made for
+apps that connect to an RNode. **It is not compatible with RNode radios over the air:** every
+radio in the network runs this firmware. Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
 or the Reticulum web client use it as an ordinary RNode, with no change on the host.
 Behind that node, the mesh routes each packet hop by hop to the node that serves its
 destination, with acknowledgements and retries on every hop. The mesh carries the
@@ -24,8 +25,7 @@ packets as opaque bytes and never sees inside them.
 
 What it adds to an RNode: the radios form a mesh by themselves. Repeaters need no
 computer, every hop acknowledges and retries, and nodes are managed and updated over
-LoRa ([comparison](#compared-with-a-stock-rnode)). It replaces the RNode on the host
-side only: on the air it talks to other nodes running this firmware, not to stock RNodes.
+LoRa ([comparison](#compared-with-a-stock-rnode)).
 
 What is different from Meshtastic, MeshCore and a plain RNode network: **routing by
 measured link quality, with an independent path for each direction.** A link that works
@@ -42,7 +42,7 @@ and Web Bluetooth need a Chromium browser).
 
 | Board | How far it has been tried |
 |---|---|
-| RAK4631 | the most tested |
+| RAK WisBlock 4631 | the most tested |
 | Seeed XIAO nRF52840 + Wio-SX1262 | the most tested |
 | Generic Pro Micro nRF52840 + SX1262 | the most tested |
 | Seeed XIAO ESP32-S3 + Wio-SX1262 | tested on the bench, Bluetooth included |
@@ -54,7 +54,7 @@ and Web Bluetooth need a Chromium browser).
 | WHY2025 badge (ESP32-C6, after the radio mod) | new, pins checked against MeshCore's: **first report wanted** |
 | Seeed SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
 | Heltec T114 | new, pins checked against MeshCore's: **first report wanted** |
-| RAK3401 + RAK13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
+| RAK WisBlock 3401 + 13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
 
 Flashed one of these? **[Tell me how it went](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_report.yml)**,
 also when it simply worked. I do not own every board, so your report is what moves it up this list.

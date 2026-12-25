@@ -302,6 +302,7 @@ async function fwLoad() {
   const t = remNodes.get($('rem_target').value.trim().toUpperCase());
   if (t && t.board && !$('rem_fw_file').files[0] && $('rem_fw_board').value !== t.board)
     throw new Error('the node reports its board as ' + remBoardName(t.board) + ', which this image is not for');
+  if (!$('rem_fw_file').files[0] && !$('rem_fw_board').value) throw new Error('choose the node\'s board first');
   let buf;
   if ($('rem_fw_file').files[0]) buf = await $('rem_fw_file').files[0].arrayBuffer();
   else { const url = fwBaseUrl() + $('rem_fw_board').value + '.app.bin';
