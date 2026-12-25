@@ -106,7 +106,7 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: true
 
-  # Host-side session library for custom (Path B) apps — pure Python, no
+  # Host-side session library — pure Python, no
   # firmware. Runs its own unit suite + the tunnel-wire demo.
   hostlib:
     runs-on: ubuntu-latest

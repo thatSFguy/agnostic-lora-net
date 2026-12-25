@@ -1,4 +1,4 @@
-"""Post-handshake secure session for the ALN custom-app (Path B) tunnel.
+"""Post-handshake secure session for the node tunnel.
 
 Wraps the two transport keys a Noise handshake produced into an
 encrypt/decrypt session with the low-overhead wire format from the plan:

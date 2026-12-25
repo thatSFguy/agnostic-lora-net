@@ -1,8 +1,6 @@
-"""aln_session — a small, vetted secure-session layer for ALN custom apps.
+"""aln_session — a small host-side secure-session library.
 
-For apps that speak the raw tunnel protocol (docs/tcp-bridge.md Path B) and have
-no end-to-end crypto of their own. Reticulum/LXMF apps should use Reticulum's
-own crypto instead — see docs/INTEGRATING-AGNOSTIC-LORA-NET.md.
+Not used with Reticulum, which brings its own end-to-end crypto (docs/reticulum.md).
 
 Runs entirely in host bridge code: ZERO node firmware and ZERO mobile-app
 changes. Built on `cryptography` primitives (X25519, ChaCha20-Poly1305,

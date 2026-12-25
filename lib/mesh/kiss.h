@@ -11,7 +11,7 @@
 //   cmd      : low nibble 0 = data (high nibble = port); 0xFF = exit KISS mode
 //
 // KISS carries NO addressing — the firmware pins data frames to a configured
-// destination (`kiss <node-id>`); see docs/tcp-bridge.md.
+// destination (`kiss <node-id>`); see docs/reticulum.md.
 #pragma once
 
 #include <stdint.h>

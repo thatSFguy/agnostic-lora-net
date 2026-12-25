@@ -12,7 +12,10 @@ MIT licensed.
 > **If you flash a board, please [say how it went](https://github.com/thatSFguy/agnostic-lora-net/issues/new/choose).**
 > Working, partly working or not at all: each report helps the next person with that board.
 
-A **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
+**The goal of this project is Reticulum over LoRa.** That is what it is built, tested and
+supported for.
+
+It is a **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
 an RNode.** Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
 or the Reticulum web client use it as an ordinary RNode, with no change on the host.
 Behind that node, the mesh routes each packet hop by hop to the node that serves its
@@ -96,7 +99,7 @@ neighbours with live RSSI and SNR.
   it as a Bluetooth RNode.
 - **A computer.** Plug a companion in and add a stock `RNodeInterface` on its serial
   port to your Reticulum config. No extra software to install. See
-  [`docs/tcp-bridge.md`](docs/tcp-bridge.md).
+  [`docs/reticulum.md`](docs/reticulum.md).
 - **A map and remote settings (optional).** The
   [`agnctl` controller](#control-plane--the-agnctl-controller) tethers to any node over
   USB and serves a dashboard with a live map, link quality, telemetry and signed remote
@@ -104,8 +107,6 @@ neighbours with live RSSI and SNR.
   ```bash
   cd controller && go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080
   ```
-- **Your own app, without Reticulum.** The node's tunnel protocol carries any payload;
-  start at [`docs/tcp-bridge.md`](docs/tcp-bridge.md).
 
 Per-board notes, USB under WSL and troubleshooting:
 [`docs/hardware-bringup.md`](docs/hardware-bringup.md).
@@ -247,12 +248,12 @@ lib/mesh/                 PORTABLE core (no Arduino; builds for the boards and t
     control · telemetry                                        signed commands, battery and status
 src/main.cpp              firmware: routing, forwarding, console, tunnel, RNode, BLE, signed control, power
 controller/               `agnctl` (Go): console ingest, live topology, signed control, web dashboard
-hostlib/                  aln_session: an encrypted session layer for custom (non-Reticulum) apps
+hostlib/                  aln_session: a host-side session library, not used with Reticulum
 test/test_*/              host unit tests (Unity)
 fuzz/                     fuzz targets for the wire parsers
 scripts/                  host tools: tcp_bridge · rns_echo · rns_link · size_report · gen_readme_figures
 web/index.html · hub.js · remote.js   the web page: flash, set up, remote settings and update (GitHub Pages)
-docs/                     hardware-bringup · tcp-bridge · remote-config · idle-power · size-budget ·
+docs/                     hardware-bringup · reticulum · remote-config · idle-power · size-budget ·
                           identity-vs-locator · rnode-dropin-proposal (design notes and backlog)
 ```
 
@@ -466,14 +467,6 @@ One page, `web/index.html` with `hub.js`:
 The map is in the `agnctl` dashboard.
 
 For messaging, use the [Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/).
-
-## Custom apps without Reticulum
-
-The node's `tunnel` mode turns the console (USB or Bluetooth) into a framed binary pipe
-carrying `[address][opaque payload]`. [`scripts/tcp_bridge.py`](scripts/tcp_bridge.py)
-exposes a USB node on the LAN, and `hostlib/` adds an encrypted session layer on top.
-The wire contract is in [`docs/tcp-bridge.md`](docs/tcp-bridge.md), with worked examples
-in [`docs/INTEGRATING-AGNOSTIC-LORA-NET.md`](docs/INTEGRATING-AGNOSTIC-LORA-NET.md).
 
 ## Project status
 
