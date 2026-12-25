@@ -276,7 +276,7 @@ const tests = {
     await fresh({ snap: staged() }); await click('#tab-fw'); await click('#fwgo'); await click('#fwgoyes'); await emit(installing(0, { title: 'Sending the install command' }));
     assert.match(await text('#inst'), /Sending the install command/); assert.equal(await steps(), 'now,todo,todo,todo,todo');
     await emit(installing(1)); assert.equal(await steps(), 'done,now,todo,todo,todo'); assert.match(await text('#gwbar'), /Installing on Ridge.*restarting/); assert.ok(!await enabled('#fwgo')); assert.ok(!await enabled('#fwsend'));
-    const a = await text('#instclock'); assert.match(a, /1:\d\d since/); await sleep(1300); assert.notEqual(await text('#instclock'), a, 'the clock runs');
+    const a = await text('#instclock'); assert.match(a, /1:\d\d since/); await until(`document.querySelector('#instclock').textContent.replace(/\\s+/g, ' ').trim() !== ${JSON.stringify(a)}`);   // the clock runs
     await emit(installing(4, { mood: 'good', title: 'The node runs 0.20.0', trial_until: soon })); assert.match(await text('#inst'), /runs 0\.20\.0.*about 7 min left/); assert.match(await text('#leftbd'), /on trial/); assert.doesNotMatch(await text('#gwbar'), /Installing/);
     await emit(installing(5, { mood: 'good', title: 'Update finished', over: true })); assert.equal(await steps(), 'done,done,done,done,done'); assert.ok(!await seen('#instclock')); assert.match(await text('#leftbd'), /updated/);
   },
