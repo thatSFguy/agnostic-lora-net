@@ -899,7 +899,7 @@ static void ble_setup() {
 // Service the BLE NUS. The same characteristic carries two channels, told apart with
 // zero ambiguity because HDLC frames are 0x7E-delimited and ASCII console text never
 // contains 0x7E:
-//   * HDLC frames ([type][len][id][payload])  -> the mesh tunnel (custom apps, docs/tcp-bridge.md).
+//   * HDLC frames ([type][len][id][payload])  -> the mesh tunnel.
 //   * plain text lines (CR or LF ends) -> the management console (config-over-BLE),
 //     with responses sent back over BLE. This is the field-config / retune-rescue path.
 // One KISS frame from a BLE host: frame[0] = command, the rest its payload.

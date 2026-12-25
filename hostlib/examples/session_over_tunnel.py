@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Demo: an aln_session secured message riding the Path-B tunnel wire.
-
-Shows how the session layer plugs into the custom-app tunnel protocol
-(docs/tcp-bridge.md) WITHOUT touching the node: the session frame is simply the
-opaque `[payload]` inside the tunnel's `[addr_type][addr_len][addr][payload]`
-envelope, itself HDLC-framed. The node still routes by the 16-byte node id in
-the envelope; the 2-byte flow id and the crypto live entirely in the payload the
-backbone never inspects.
-
-This is the "savings in the app layer" option from the plan: the mesh header
-keeps full node ids (zero firmware change), and the ~150 B of ad-hoc app
-addressing/crypto a custom app would otherwise carry collapses to the 21 B of
-session overhead here.
+"""Wire test, run by CI: an aln_session message inside the node's tunnel frame.
 
     python3 hostlib/examples/session_over_tunnel.py
 """

@@ -21,8 +21,7 @@ the app.
 The mesh routes on 16-byte node ids and never looks inside a payload (`Agent.md` §1,
 `lib/mesh/locator_dir.h`). An RNode link is a broadcast pipe with no addressing. So the
 tunnel (`src/main.cpp`, envelope `[addr_type][addr_len][addr][payload]`) makes the client
-name the node for every packet, and `docs/INTEGRATING-AGNOSTIC-LORA-NET.md` §8.2 gives the
-client the work that follows from it:
+name the node for every packet, which leaves the client this work:
 
 - register its destination hashes, and re-register;
 - learn "announce destination → source node" and keep a reverse table for proofs;
@@ -112,7 +111,7 @@ into the node, once.
    Still open: with 5 retries at the shorter timeout a node gives up on a silent
    neighbour after about 6 s, not 30 s. Packets to an unknown
    destination are dropped, not buffered.
-3. **Apply the §8.2 rules itself:** unicast to the learned node when the destination is
+3. **Apply those rules itself:** unicast to the learned node when the destination is
    known; pin `link_id → node` on a LINKREQUEST in either direction; keep the reverse entry
    for proofs.
 4. **Distribute announces, under a budget.** This is the hard part and the reason the mesh

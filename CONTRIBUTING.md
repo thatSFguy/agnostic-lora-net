@@ -1,7 +1,7 @@
 # Contributing
 
-This is a one-person project, built for my own mesh first and shared under the MIT license so
-others can use, fork and build on it.
+The goal of this project is Reticulum over LoRa. It is a one-person project, built for my own
+mesh first and shared under the MIT license so others can use, fork and build on it.
 
 ## What helps most
 
