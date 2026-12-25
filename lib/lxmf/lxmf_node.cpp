@@ -11,45 +11,60 @@ static const uint32_t SPACING_MS = 10000;               // between two of our an
 static const uint32_t ASK_AGAIN_MS = 10000;             // between two path requests for one person
 static const uint32_t PATH_WAIT_MS = 10000;             // for the answer to one
 static const uint32_t SAVE_LATER_MS = 60UL * 60 * 1000; // their changing keys: at most hourly, to spare the flash
+static const uint32_t PATH_AGAIN_MS = 7000;             // the same, for a way that seems to have changed (§7.1)
+static const uint32_t RATCHET_DAY = 24UL * 60 * 60;     // seconds
 static const int      ASK_TIMES = 3;                    // for a person whose key we do not have
 static const size_t   PERSON = HASH + 64 + 1 + 32 + 32 + 1;
 static_assert(PERSON == 146, "Node::io_");
+// version, private key, name, stamp there?, stamp, time of the last announce, of the newest ratchet, their number, they
+static const size_t   ME = 1 + 64 + NAME_MAX_ + 1 + STAMP_NET + 8 + 8 + 1 + Node::RATCHETS * 32;
 
 static bool plausible(uint64_t t) { return t >= 1735689600ULL && t < 4102444800ULL; }   // 2025 .. 2100
 
 // ---- start, saving ----
 void Node::begin(Host* host, Events* events, uint32_t now_ms) {
   host_ = host; ev_ = events; now_ = now_ms;
-  // version, private key, name, stamp there?, stamp, time of the last announce
-  const size_t want = 1 + 64 + NAME_MAX_ + 1 + STAMP_NET + 8;
   size_t n = host_->load("me", io_, sizeof io_);
-  if (n == want && io_[0] == 1) {
+  if (n == ME && io_[0] == 1) {
     const uint8_t* p = io_ + 1;
     me_.from_private(p); p += 64;
     copy_text(name_, sizeof name_, p, strnlen((const char*)p, NAME_MAX_ - 1), false); p += NAME_MAX_;
     has_stamp_ = *p++; memcpy(stamp_, p, STAMP_NET); p += STAMP_NET;
     for (int i = 0; i < 8; i++) last_time_ = last_time_ << 8 | *p++;
+    for (int i = 0; i < 8; i++) ratchet_time_ = ratchet_time_ << 8 | *p++;
+    ratchet_count_ = *p < RATCHETS ? *p : RATCHETS; memcpy(ratchets_, p + 1, sizeof ratchets_);
   } else {
     if (n) host_->save("me-unreadable", io_, n < sizeof io_ ? n : sizeof io_);   // never lose a key silently
     uint8_t key[64]; host_->random(key, 64); me_.from_private(key); crypto_wipe(key, 64);
   }
+  const bool fresh = !ratchet_count_;
+  if (fresh) newRatchet(0); else crypto_x25519_public_key(ratchet_pub_, ratchets_[0]);
   dest_hash(DELIVERY_NAME, me_.hash, addr_);
   uint8_t mat[ANNOUNCE_WORK], seed[8]; announce_work(me_, mat);
   if (has_stamp_ && !work_ok(mat, sizeof mat, stamp_, STAMP_NET, WORK_ANNOUNCE)) has_stamp_ = false;
   if (!has_stamp_) { host_->random(seed, 8); slow_.start(mat, sizeof mat, STAMP_NET, WORK_ANNOUNCE, seed); }
-  if (n != want) saveMe();
-  crypto_wipe(io_, want);
+  if (n != ME || fresh) saveMe();
+  crypto_wipe(io_, ME);
   loadPeople();
   if (name_[0]) want_announce_ = true;
 }
 
+void Node::newRatchet(uint64_t time) {
+  memmove(ratchets_[1], ratchets_[0], sizeof ratchets_ - 32);
+  host_->random(ratchets_[0], 32); crypto_x25519_public_key(ratchet_pub_, ratchets_[0]);
+  if (ratchet_count_ < RATCHETS) ratchet_count_++;
+  ratchet_time_ = time;
+}
+
 void Node::saveMe() {
-  uint8_t b[1 + 64 + NAME_MAX_ + 1 + STAMP_NET + 8] = {1}; uint8_t* p = b + 1;
+  uint8_t b[ME] = {1}; uint8_t* p = b + 1;
   memcpy(p, me_.prv, 64); p += 64;
   memcpy(p, name_, strlen(name_)); p += NAME_MAX_;
   *p++ = has_stamp_; if (has_stamp_) memcpy(p, stamp_, STAMP_NET);
   p += STAMP_NET;
   for (int i = 7; i >= 0; i--) *p++ = (uint8_t)(last_time_ >> (8 * i));
+  for (int i = 7; i >= 0; i--) *p++ = (uint8_t)(ratchet_time_ >> (8 * i));
+  *p++ = ratchet_count_; memcpy(p, ratchets_, sizeof ratchets_);
   host_->save("me", b, sizeof b); crypto_wipe(b, sizeof b);
 }
 
@@ -137,6 +152,7 @@ uint64_t Node::announceTime() {
 void Node::receive(const uint8_t* pkt, size_t n, uint32_t now_ms) {
   mesh::RnsPacket p;
   if (!host_ || n > MTU || mesh::rns_parse(pkt, (uint16_t)n, &p) != mesh::RNS_PARSE_OK) return;
+  if (p.hops >= 128) return;                             // malformed (§2.4)
   up_ms_ += now_ms - now_; now_ = now_ms;
   if (p.packet_type == mesh::RNS_ANNOUNCE) onAnnounce(pkt, n);
   else if (p.packet_type == mesh::RNS_DATA && p.dest_type == mesh::RNS_DEST_SINGLE && !memcmp(p.dest, addr_, HASH)) onData(pkt, n, p.data, p.data_len);
@@ -165,13 +181,17 @@ void Node::onAnnounce(const uint8_t* pkt, size_t n) {
   p->ahead = plausible(a.time) ? (int64_t)a.time - (int64_t)(up_ms_ / 1000) : 0;
   if (a.name[0]) memcpy(p->name, a.name, sizeof p->name);
   p->heard_ms = now_ ? now_ : 1;
+  for (auto& l : out_) if (l.stage == READY && l.attempt && !memcmp(l.to, p->addr, HASH)) l.due = now_;   // the way was asked for: go
   if (p->contact) { if (news) savePeople(); else if (key && !dirty_) { dirty_ = true; dirty_at_ = now_; } }
 }
 
 void Node::onData(const uint8_t* pkt, size_t n, const uint8_t* data, size_t len) {
   static uint8_t tok[MTU];
   memcpy(tok, data, len);
-  int got = token_open(me_, tok, len); if (got < 0) return;
+  int got = -1;
+  for (int i = 0; i < ratchet_count_ && got < 0; i++) got = token_open(ratchets_[i], me_.hash, tok, len);
+  if (got < 0) got = token_open(me_, tok, len);          // they have not heard a ratchet of ours
+  if (got < 0) return;
   Message m; if (!parse_message(tok + 48, (size_t)got, addr_, m)) return;
   Peer* p = get(m.from);
   // Without their announce nobody can say who wrote it. Ask for it and stay silent: the sender,
@@ -289,8 +309,9 @@ void Node::step(Letter& l) {
     case SENT:
       if (!past(l.due)) return;
       if (l.attempt >= ATTEMPTS) { finish(l, FAILED); return; }
-      if (l.attempt == 2) ask(l.to);                     // the way there may have changed
-      l.stage = READY; l.due = now_; return;
+      l.stage = READY; l.due = now_;
+      if (l.attempt == 2) { ask(l.to); l.due += PATH_AGAIN_MS; }     // the way there may have changed
+      return;
     default: return;
   }
 }
@@ -327,7 +348,8 @@ void Node::work() {
 void Node::sendAnnounce() {
   uint8_t pkt[MTU], rnd[5]; host_->random(rnd, 5);
   uint64_t t = announceTime();
-  if (!host_->send(pkt, build_announce(me_, name_, rnd, t, stamp_, want_response_ && !want_announce_, pkt))) { announced_at_ = now_ - SPACING_MS + 1000; announced_ = true; return; }
+  if (t - ratchet_time_ >= RATCHET_DAY) { newRatchet(t); saveMe(); }     // kept before anyone can use it
+  if (!host_->send(pkt, build_announce(me_, name_, ratchet_pub_, rnd, t, stamp_, want_response_ && !want_announce_, pkt))) { announced_at_ = now_ - SPACING_MS + 1000; announced_ = true; return; }
   last_time_ = t; saveMe();
   want_announce_ = want_response_ = false; announced_ = true; announced_at_ = now_;
 }

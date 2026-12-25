@@ -42,7 +42,9 @@ void dest_hash(const uint8_t name[10], const uint8_t identity[HASH], uint8_t out
 size_t token_seal(const uint8_t to_x25519[32], const uint8_t to_identity[HASH], const uint8_t eph_prv[32],
                   const uint8_t iv[16], const uint8_t* plain, size_t n, uint8_t* out);
 // Opens in place: the text starts at tok + 48. Returns its length, -1 if it is not for us.
-int  token_open(const Identity& me, uint8_t* tok, size_t n);
+// The key is the first half of our private key or a ratchet's; a wrong key leaves tok as it was.
+int  token_open(const uint8_t x25519_prv[32], const uint8_t identity[HASH], uint8_t* tok, size_t n);
+inline int token_open(const Identity& me, uint8_t* tok, size_t n) { return token_open(me.prv, me.hash, tok, n); }
 
 // Proof of work (§5.7.2): find bytes that make SHA-256(material, bytes) small enough. The search
 // is cut into slices so that a screen and a radio can run beside it.

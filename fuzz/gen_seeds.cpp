@@ -67,9 +67,11 @@ int main(int argc, char** argv) {
         lxmf::Identity me; uint8_t key[64], pkt[lxmf::MTU + 1], id[32], rnd[5] = {1, 2, 3, 4, 5}, stamp[32] = {9}, addr[16];
         for (int i = 0; i < 64; i++) key[i] = (uint8_t)(i * 7 + 1);
         me.from_private(key); lxmf::dest_hash(lxmf::DELIVERY_NAME, me.hash, addr);
-        size_t len = lxmf::build_announce(me, "Someone", rnd, 1766000000, stamp, false, pkt + 1);
+        size_t len = lxmf::build_announce(me, "Someone", nullptr, rnd, 1766000000, stamp, false, pkt + 1);
         pkt[0] = 0; dump("lxmf", "announce", pkt, len + 1);
         pkt[0] = 2; dump("lxmf", "announce_parse", pkt, len + 1);
+        len = lxmf::build_announce(me, "Someone", key, rnd, 1766000000, stamp, false, pkt + 1);
+        pkt[0] = 2; dump("lxmf", "announce_ratchet", pkt, len + 1);
         len = lxmf::build_message(me, addr, addr, 1766000000.5, "hello", 5, pkt + 1, id);
         pkt[0] = 1; dump("lxmf", "message", pkt, len + 1);
         len = lxmf::add_stamp(pkt + 1, len, stamp);

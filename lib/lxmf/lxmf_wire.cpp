@@ -108,21 +108,22 @@ static size_t app_data(const char* name, uint8_t* out) {
   return o.n;
 }
 
-size_t build_announce(const Identity& me, const char* name, const uint8_t random[5], uint64_t time,
+size_t build_announce(const Identity& me, const char* name, const uint8_t* ratchet, const uint8_t random[5], uint64_t time,
                       const uint8_t stamp[STAMP_NET], bool path_response, uint8_t out[MTU]) {
-  uint8_t work[ANNOUNCE_WORK], app[6 + NAME_MAX_ + EXT_LEN], rnd[10], sig[64], msg[ANNOUNCE_WORK + 10 + sizeof app];
+  uint8_t work[ANNOUNCE_WORK], app[6 + NAME_MAX_ + EXT_LEN], rnd[10], sig[64], msg[ANNOUNCE_WORK + 10 + 32 + sizeof app];
   announce_work(me, work);
   Out a{app}; a.n = app_data(name, app);
   a.put(EXT); a.put(0x00); a.put(stamp, STAMP_NET); a.put(0x40); a.put(0x03);   // links would cost 3.25 bits, as LXMF asks
   memcpy(rnd, random, 5); for (int i = 0; i < 5; i++) rnd[5 + i] = (uint8_t)(time >> (32 - 8 * i));
-  Out s{msg}; s.put(work, sizeof work); s.put(rnd, 10); s.put(app, a.n);
+  Out s{msg}; s.put(work, sizeof work); s.put(rnd, 10); if (ratchet) s.put(ratchet, 32); s.put(app, a.n);
   me.sign(msg, s.n, sig);
-  Out o{out}; o.put(0x01); o.put(0x00); o.put(work, HASH); o.put(path_response ? CTX_PATH_RESPONSE : CTX_NONE);
-  o.put(work + HASH, 74); o.put(rnd, 10); o.put(sig, 64); o.put(app, a.n);
+  Out o{out}; o.put(ratchet ? 0x21 : 0x01); o.put(0x00); o.put(work, HASH); o.put(path_response ? CTX_PATH_RESPONSE : CTX_NONE);
+  o.put(work + HASH, 74); o.put(rnd, 10); if (ratchet) o.put(ratchet, 32); o.put(sig, 64); o.put(app, a.n);
   return o.n;
 }
 
-static uint8_t whole_bits(double c) { return c > 0 && c < 100 ? (uint8_t)ceil(c) : 0; }
+// Under 1 means no work is wanted (§5.7.4).
+static uint8_t whole_bits(double c) { return c >= 1 && c < 100 ? (uint8_t)ceil(c) : 0; }
 
 bool parse_announce(const uint8_t* pkt, size_t n, Announce& a) {
   mesh::RnsPacket p;

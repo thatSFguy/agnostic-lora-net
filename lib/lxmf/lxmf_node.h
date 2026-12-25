@@ -1,8 +1,9 @@
 // A small LXMF client: one address, the people it hears, short messages both ways.
 // It speaks whole Reticulum packets to a Host and knows nothing of radios, files or screens.
 //
-// What it does not do: messages longer than one packet (they need a link), propagation nodes,
-// keys of its own that change over time ("ratchets"; it does use those of others).
+// What it does not do: links, so no messages longer than one packet, and none from programs that
+// open a link for short ones too (LXMF's default; Sideband and NomadNet do not, as long as they
+// know our ratchet); propagation nodes.
 //
 // Not thread-safe: call everything from one task. No heap; about 30 KB, so make it static.
 #pragma once
@@ -47,6 +48,7 @@ struct Peer {
 class Node {
 public:
   static constexpr int PEERS = 64, CONTACTS = 32, OUTBOX = 8, ATTEMPTS = 5;
+  static constexpr int RATCHETS = 12;       // days a message encrypted to an older announce can still be read
   static constexpr uint8_t MAX_COST = 20;   // more work than this per message is refused
 
   // Loads the identity or makes one. Everything else only after this.
@@ -101,6 +103,7 @@ private:
   void   ask(const uint8_t* want);
   void   work();
   void   sendAnnounce();
+  void   newRatchet(uint64_t time);
   void   step(Letter& l);
   bool   transmit(Letter& l, Peer& p);
   void   finish(Letter& l, Stage s);
@@ -116,6 +119,9 @@ private:
   uint8_t  addr_[HASH];
   char     name_[NAME_MAX_] = "";
   uint8_t  stamp_[STAMP_NET]; bool has_stamp_ = false;
+  uint8_t  ratchets_[RATCHETS][32] = {};    // private keys that change daily (§7.3), the newest first
+  uint8_t  ratchet_pub_[32], ratchet_count_ = 0;
+  uint64_t ratchet_time_ = 0;               // when the newest was made, by our announces' clock
   uint64_t last_time_ = 0;                  // of our last announce; the next must be later, over restarts too
 
   uint32_t now_ = 0; uint64_t up_ms_ = 0;

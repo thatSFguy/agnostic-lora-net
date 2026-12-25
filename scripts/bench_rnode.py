@@ -163,12 +163,13 @@ class App:
 
 
 PATH_REQ_DEST = RNS.Destination.hash(None, "rnstransport", "path", "request")
-def path_request():   return bytes([0x08, 0]) + PATH_REQ_DEST + b"\0" + os.urandom(16) + os.urandom(16)
+def path_request():   return bytes([0x08, 0]) + PATH_REQ_DEST + b"\0" + os.urandom(32) + b"\xc1\0" + os.urandom(14)   # with room for a stamp, as since RNS 1.6
 def data_to(dest, n): return bytes([0x00, 0]) + dest + b"\0" + os.urandom(n)
-def linkreq(dest):    return bytes([0x02, 0]) + dest + b"\0" + os.urandom(64)
+def linkreq(dest):    return bytes([0x02, 0]) + dest + b"\0" + os.urandom(64) + b"\x20\x01\xf4"   # keys, then mode and MTU
 def lrproof(link):    return bytes([0x0F, 0]) + link + b"\xff" + os.urandom(99)
 def link_data(link, n): return bytes([0x0C, 0]) + link + b"\0" + os.urandom(n)
 def proof_for(pkt):   return bytes([0x03, 0]) + pkt_hash(pkt) + b"\0" + os.urandom(64)
+def link_id(lr):       return pkt_hash(lr[:19 + 64])               # mode and MTU do not count
 def pkt_hash(pkt):    return hashlib.sha256(bytes([pkt[0] & 0x0F]) + pkt[2:]).digest()[:16]
 
 
@@ -228,7 +229,7 @@ def run(a, b):
     a.send(dx)
 
     # 6. a link, both directions
-    lr = linkreq(B.dest); link = pkt_hash(lr)
+    lr = linkreq(B.dest); link = link_id(lr)
     a.send(lr)
     check("link request reaches B", b.expect(lr, T_UNICAST) is not None)
     lp = lrproof(link); b.send(lp)

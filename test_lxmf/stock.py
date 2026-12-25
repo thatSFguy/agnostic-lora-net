@@ -126,7 +126,9 @@ try:
 
     to = RNS.Destination(RNS.Identity.recall(deck), RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
     for text in ("Hello deck \U0001F44B", "y" * 270):
-        m = LXMF.LXMessage(to, stock, text, title="", desired_method=LXMF.LXMessage.OPPORTUNISTIC)
+        # As Sideband and NomadNet choose: one packet if a ratchet was announced, else over a link, which we do not answer.
+        ratchet = not router.delivery_link_available(deck) and RNS.Identity.current_ratchet_id(deck) is not None
+        m = LXMF.LXMessage(to, stock, text, title="", desired_method=LXMF.LXMessage.OPPORTUNISTIC if ratchet else LXMF.LXMessage.DIRECT)
         router.handle_outbound(m)
         until("a stock message arrives", lambda: line(f"message {stock.hash.hex()} {text.encode().hex()}"))
         until("and stock LXMF gets the proof", lambda: m.state == LXMF.LXMessage.DELIVERED)
@@ -136,6 +138,7 @@ try:
     RNS.Transport.request_path(deck)
     until("a path request brings it back", lambda: RNS.Transport.has_path(deck), 60)
 
+    check("our ratchet is known", RNS.Identity.current_ratchet_id(deck) is not None)
     router2, quiet = person("Quiet")                                     # never announces: the client has only the address
     tell(f"add {quiet.hash.hex()}"); ticket = deck_sends(quiet.hash, "found you")
     until("the client finds someone who never announced", lambda: any(n == "Quiet" and m.content_as_string() == "found you" and m.signature_validated for n, m in inbox), 100)

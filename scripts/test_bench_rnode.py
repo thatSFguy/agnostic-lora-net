@@ -24,6 +24,7 @@ FAULTS = {
     "announces not learned": ["packet for B's", "its proof", "link request", "link proof", "link packet A", "link packet B", "in one piece, A", "in one piece, B"],
     "no reverse route": ["its proof"],
     "links not pinned": ["link proof", "link packet A", "link packet B"],
+    "link id over all": ["link proof", "link packet A", "link packet B"],
     "fragments lost": ["in one piece, A", "in one piece, B", "-byte announce reaches", "stored announce"],
     "no path requests": ["path request"],
     "256-byte limit": ["-byte announce reaches", "stored announce"],
@@ -110,7 +111,7 @@ class Sim:
             if kind == 1 and (self.fault == "announces lost" or (self.fault == "256-byte limit" and len(p) > 256)): return
             if self.fault == "announce changed": p = p[:-1] + bytes([p[-1] ^ 1])
         elif dest not in (self.links if dtype == 3 else self.where) and not (kind == 3 and dest in self.back) and self.fault != "unknown broadcast": return
-        if kind == 2 and self.fault != "links not pinned": self.links.add(bench.pkt_hash(p))
+        if kind == 2 and self.fault != "links not pinned": self.links.add((bench.pkt_hash if self.fault == "link id over all" else bench.link_id)(p))
         self.air(p)
 
     def air(self, p):
@@ -121,7 +122,7 @@ class Sim:
         kind, dtype, dest = p[0] & 3, p[0] >> 2 & 3, p[2:18]
         if kind == 1: self.store[dest] = p
         if kind == 1 and self.fault != "announces not learned": self.where.add(dest)
-        if kind == 2 and self.fault != "links not pinned": self.links.add(bench.pkt_hash(p))
+        if kind == 2 and self.fault != "links not pinned": self.links.add((bench.pkt_hash if self.fault == "link id over all" else bench.link_id)(p))
         if kind == 0 and dtype == 0 and self.fault != "no reverse route": self.back.add(bench.pkt_hash(p))
         if self.radio: self.host(p)
 

@@ -165,11 +165,11 @@ size_t token_seal(const uint8_t to_x25519[32], const uint8_t to_identity[HASH], 
   return 48 + c + 32;
 }
 
-int token_open(const Identity& me, uint8_t* tok, size_t n) {
+int token_open(const uint8_t prv[32], const uint8_t identity[HASH], uint8_t* tok, size_t n) {
   if (n < TOKEN_OVERHEAD + 16 || (n - TOKEN_OVERHEAD) % 16) return -1;
   uint8_t shared[32], keys[64], mac[32]; size_t c = n - TOKEN_OVERHEAD;
-  crypto_x25519(shared, me.prv, tok);
-  hkdf_sha256(shared, 32, me.hash, HASH, keys, 64);
+  crypto_x25519(shared, prv, tok);
+  hkdf_sha256(shared, 32, identity, HASH, keys, 64);
   Bytes in{tok + 32, 16 + c}; hmac_sha256(keys, 32, &in, 1, mac);
   int got = -1;
   if (crypto_verify32(mac, tok + 48 + c) == 0) got = aes256_cbc_decrypt(keys + 32, tok + 32, tok + 48, c);

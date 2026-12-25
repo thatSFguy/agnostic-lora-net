@@ -97,11 +97,14 @@ static void test_work_is_found_for_every_size() {
 }
 static void test_announce_there_and_back() {
   Identity me; me.from_private(hex(IDS[0].prv).data()); uint8_t rnd[5] = {1, 2, 3, 4, 5}, st[14] = {9}, pkt[MTU]; Announce a;
-  size_t n = build_announce(me, "Zo\xC3\xAB", rnd, 1766000000, st, false, pkt);
+  size_t n = build_announce(me, "Zo\xC3\xAB", nullptr, rnd, 1766000000, st, false, pkt);
   TEST_ASSERT_TRUE(parse_announce(pkt, n, a)); TEST_ASSERT_EQUAL_STRING("Zo\xC3\xAB", a.name); TEST_ASSERT_EQUAL(1766000000, a.time); TEST_ASSERT_EQUAL(1, a.hops); TEST_ASSERT_EQUAL(0, a.cost); TEST_ASSERT_FALSE(a.has_via);
   for (size_t i = 2; i < n; i++) if (i != 18) { pkt[i] ^= 4; TEST_ASSERT_FALSE(parse_announce(pkt, n, a)); pkt[i] ^= 4; }
   for (size_t i = 0; i < n; i++) TEST_ASSERT_FALSE(parse_announce(pkt, i, a));
-  n = build_announce(me, "a name far too long for the thirty-two bytes there are", rnd, 5, st, true, pkt);
+  TEST_ASSERT_FALSE(a.has_ratchet); uint8_t key[32]; memset(key, 0x5A, 32); n = build_announce(me, "Zo", key, rnd, 1766000000, st, false, pkt);
+  TEST_ASSERT_TRUE(parse_announce(pkt, n, a)); TEST_ASSERT_TRUE(a.has_ratchet); SAME(key, a.ratchet, 32); TEST_ASSERT_EQUAL_STRING("Zo", a.name);
+  pkt[0] ^= 0x20; TEST_ASSERT_FALSE(parse_announce(pkt, n, a));
+  n = build_announce(me, "a name far too long for the thirty-two bytes there are", nullptr, rnd, 5, st, true, pkt);
   TEST_ASSERT_TRUE(parse_announce(pkt, n, a)); TEST_ASSERT_EQUAL(31, strlen(a.name)); TEST_ASSERT_EQUAL(CTX_PATH_RESPONSE, pkt[18]);
 }
 static void test_text_is_cleaned() {
@@ -141,7 +144,7 @@ struct Net {
 static const char* STAMPS[] = {"01000000000000000000006457ef", "02000000000000000000002e4435", "03000000000000000000001ceee4"};
 Client::Client(Net* n, int w, bool worked) : net(n), who(w), rng(w * 7919u) {
   Buf me = {1}; for (int i = 0; i < 64; i++) me.push_back((uint8_t)(w * 37 + i * 11));
-  me.resize(1 + 64 + 32); me.push_back(worked); Buf s = hex(STAMPS[w - 1]); me.insert(me.end(), s.begin(), s.end()); me.resize(me.size() + 8);
+  me.resize(1 + 64 + 32); me.push_back(worked); Buf s = hex(STAMPS[w - 1]); me.insert(me.end(), s.begin(), s.end()); me.resize(me.size() + 8 + 8 + 1 + Node::RATCHETS * 32);
   files["me"] = me; node = nullptr; restart(); net->all.push_back(this);
 }
 void Client::restart() { delete node; node = new Node(); node->tries_per_loop = 3000; node->begin(this, this, net->now); }
@@ -228,6 +231,49 @@ static void test_work_for_those_who_ask_and_relays() {
   Identity alice; alice.from_private(&a.files["me"][1]); TEST_ASSERT_TRUE(check_message(&pkt[35 + 48], n, addr, alice.pub));
   Buf greedy = stranger(6, "Greedy", 1766000000, 40); hear(a, greedy); TEST_ASSERT_EQUAL(0, a.node->send(&greedy[18], "x"));
 }
+static Announce last_announce(Net& net) { Announce x; TEST_ASSERT_TRUE(parse_announce(net.log.back().data(), net.log.back().size(), x)); return x; }
+static void test_our_ratchets() {
+  Net net; Client a(&net, 1), b(&net, 2); b.node->setName("Bob"); a.node->setTime(1766000000); a.node->setName("Alice"); net.run(1000);
+  hear(b, net.log.front()); Announce first; for (auto& p : net.log) { Announce x; if (parse_announce(p.data(), p.size(), x) && !memcmp(x.dest, a.node->address(), HASH)) first = x; }
+  TEST_ASSERT_TRUE(first.has_ratchet); SAME(first.ratchet, b.node->find(a.node->address())->ratchet, 32);
+  // A message to the ratchet cannot be read with the long-lived key: that is what it is for.
+  size_t before = net.log.size(); b.node->send(a.node->address(), "one"); net.run(1000); TEST_ASSERT_EQUAL(1, a.got.size());
+  Identity me; me.from_private(&a.files["me"][1]); Buf pkt; for (size_t i = before; i < net.log.size() && pkt.empty(); i++) if (is(net.log[i], 0) && !memcmp(&net.log[i][2], a.node->address(), HASH)) pkt = net.log[i];
+  Buf t(pkt.begin() + 19, pkt.end()), u = t; TEST_ASSERT_EQUAL(-1, token_open(me, t.data(), t.size())); TEST_ASSERT_TRUE(t == u);
+  // Kept over a restart, changed after a day, and the old ones still work: every one there is room for, and the long-lived key.
+  a.restart(); a.node->setTime(1766003000); net.run(1000); SAME(first.ratchet, last_announce(net).ratchet, 32);
+  auto from_bob = [&](const uint8_t* key, const char* text) {
+    Identity bob; bob.from_private(&b.files["me"][1]); uint8_t body[BODY_MAX], id[32], eph[48], tok[MTU], out[MTU]; b.random(eph, 48);
+    size_t n = build_message(bob, b.node->address(), a.node->address(), 1766000000, text, strlen(text), body, id);
+    n = token_seal(key, me.hash, eph, eph + 32, body, n, tok); n = build_data(a.node->address(), nullptr, tok, n, out); size_t had = a.got.size();
+    a.node->receive(out, n, net.now); return a.got.size() - had;
+  };
+  Announce now = first;
+  for (int day = 1; day <= Node::RATCHETS; day++) {
+    char text[8]; snprintf(text, sizeof text, "d%d", day); TEST_ASSERT_EQUAL(1, from_bob(first.ratchet, text));
+    a.node->setTime(1766003000 + day * 90000); a.node->announce(); net.run(11000); Announce x = last_announce(net); TEST_ASSERT_TRUE(memcmp(x.ratchet, now.ratchet, 32)); now = x;
+  }
+  TEST_ASSERT_EQUAL(0, from_bob(first.ratchet, "too old")); TEST_ASSERT_EQUAL(1, from_bob(now.ratchet, "newest")); TEST_ASSERT_EQUAL(1, from_bob(me.pub, "long-lived"));
+}
+static void test_less_than_one_bit_is_no_work() {   // SPEC 5.7.4
+  Net net; Client a(&net, 1); uint8_t key[64]; stranger(9, "Half", 1766000000, 0, key); Identity him; him.from_private(key);
+  for (double cost : {0.0, 0.5, 1.0, 8.5, -3.0}) {
+    uint8_t w[ANNOUNCE_WORK]; announce_work(him, w); uint64_t v; memcpy(&v, &cost, 8); Buf app = {0x94, 0xC0, 0xC0, 0x90, 0xCB}; for (int i = 7; i >= 0; i--) app.push_back((uint8_t)(v >> (8 * i)));
+    uint8_t rnd[10] = {1}, sig[64]; Buf s(w, w + sizeof w); s.insert(s.end(), rnd, rnd + 10); s.insert(s.end(), app.begin(), app.end()); him.sign(s.data(), s.size(), sig);
+    Buf p = {0x01, 0x00}; p.insert(p.end(), w, w + 16); p.push_back(0); p.insert(p.end(), w + 16, w + sizeof w); p.insert(p.end(), rnd, rnd + 10); p.insert(p.end(), sig, sig + 64); p.insert(p.end(), app.begin(), app.end());
+    Announce x; TEST_ASSERT_TRUE(parse_announce(p.data(), p.size(), x)); TEST_ASSERT_EQUAL(cost == 8.5 ? 9 : cost == 1.0 ? 1 : 0, x.cost);
+    p[1] = 128; hear(a, p); TEST_ASSERT_NULL(a.node->find(w)); p[1] = 127; Client c(&net, 3); hear(c, p); TEST_ASSERT_NOT_NULL(c.node->find(w)); net.all.pop_back();   // 128 hops: malformed
+  }
+}
+static void test_a_new_way_is_waited_for() {   // the third attempt goes the new way, once that is known
+  Net net; Client a(&net, 1); Buf ann = stranger(5, "Far", 1766000000); hear(a, ann); a.node->send(&ann[18], "x");
+  auto sent = [&] { int n = 0; for (auto& p : net.log) n += is(p, 0) && p[2] != 0x6b; return n; };
+  while (sent() < 2) net.run(50);
+  bool asked = false; for (int i = 0; i < 500 && !asked; i++) { net.run(50); for (auto& p : net.log) asked |= p[2] == 0x6b; }
+  TEST_ASSERT_TRUE(asked); TEST_ASSERT_EQUAL(2, sent()); net.run(1000); TEST_ASSERT_EQUAL(2, sent());
+  Buf again = stranger(5, "Far", 1766000050); for (int i = 0; i < 16; i++) again[2 + i] = 0xDD;       // now through another relay
+  hear(a, again); net.run(100); TEST_ASSERT_EQUAL(3, sent()); TEST_ASSERT_EQUAL(0xDD, net.log.back()[2]);
+}
 static void test_the_clock() {
   Net net; Client a(&net, 1); TEST_ASSERT_EQUAL(0, a.node->now());
   hear(a, stranger(1, "boot time", 4000)); TEST_ASSERT_EQUAL(0, a.node->now());
@@ -280,6 +326,7 @@ int main() {
   RUN_TEST(test_announces_of_stock_rns); RUN_TEST(test_work_is_found_for_every_size); RUN_TEST(test_announce_there_and_back); RUN_TEST(test_text_is_cleaned);
   RUN_TEST(test_two_people_talk); RUN_TEST(test_lost_packets_are_sent_again); RUN_TEST(test_nobody_answers_then_a_late_proof); RUN_TEST(test_a_restart_keeps_everything);
   RUN_TEST(test_a_message_from_someone_unknown); RUN_TEST(test_an_address_typed_in); RUN_TEST(test_work_for_those_who_ask_and_relays); RUN_TEST(test_the_clock);
+  RUN_TEST(test_our_ratchets); RUN_TEST(test_less_than_one_bit_is_no_work); RUN_TEST(test_a_new_way_is_waited_for);
   RUN_TEST(test_a_crowd); RUN_TEST(test_old_announces_change_nothing); RUN_TEST(test_we_do_not_talk_too_much); RUN_TEST(test_a_busy_radio); RUN_TEST(test_many_at_once); RUN_TEST(test_garbage);
   return UNITY_END();
 }

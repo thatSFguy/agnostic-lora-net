@@ -20,11 +20,13 @@ bash test_lxmf/run.sh                           # the messages to and from stock
 What the messages can and cannot do:
 
 - Up to 253 bytes of text, in one packet. Longer ones need Reticulum links, which are not there yet,
-  so long messages sent to the T-Deck do not arrive.
+  so long messages sent to the T-Deck do not arrive. Nor do short ones from a program that opens a
+  link for them. Sideband and NomadNet use a single packet once they have heard the T-Deck's announce.
 - Five attempts, 15 seconds apart. "Delivered" means the other side signed for it.
 - Current Reticulum ignores an address without proof of work. The T-Deck searches for its own at the
   first start, once, probably for a few minutes; until then nobody can see it.
-- No forward secrecy for messages to the T-Deck: whoever gets its key later can read recorded ones.
+- The key others encrypt to (the "ratchet") changes daily, and the T-Deck keeps the last twelve: who
+  gets hold of it can read recorded messages of about the last twelve days, not older ones.
 - Recipients that want more than 20 bits of proof of work per message are refused.
 
 The screens come from the K.I.S.S. Messenger in

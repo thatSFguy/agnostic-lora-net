@@ -36,7 +36,9 @@ struct Announce {
 // The proof of work of an announce covers this: address, public key, name hash.
 constexpr size_t ANNOUNCE_WORK = HASH + 64 + 10;
 void   announce_work(const Identity& me, uint8_t out[ANNOUNCE_WORK]);
-size_t build_announce(const Identity& me, const char* name, const uint8_t random[5], uint64_t time,
+// `ratchet`: the public key to encrypt to for now (§7.3), or nullptr. Without one Sideband and
+// NomadNet send even the shortest message over a link.
+size_t build_announce(const Identity& me, const char* name, const uint8_t* ratchet, const uint8_t random[5], uint64_t time,
                       const uint8_t stamp[STAMP_NET], bool path_response, uint8_t out[MTU]);
 // False unless it is a correctly signed lxmf.delivery announce. Announces without proof of work are
 // accepted: older Reticulum versions send none.

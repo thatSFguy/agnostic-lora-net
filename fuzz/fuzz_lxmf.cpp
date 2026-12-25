@@ -12,7 +12,7 @@
 using namespace lxmf;
 
 struct Quiet : Host, Events {
-    uint8_t me[1 + 64 + 32 + 1 + 14 + 8] = {1};
+    uint8_t me[1 + 64 + 32 + 1 + 14 + 8 + 8 + 1 + Node::RATCHETS * 32] = {1};
     uint32_t r = 1;
     bool send(const uint8_t*, size_t n) override { if (n > MTU) abort(); return true; }
     void random(uint8_t* o, size_t n) override { while (n--) { r = r * 1664525u + 1013904223u; *o++ = (uint8_t)(r >> 24); } }
