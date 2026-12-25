@@ -124,6 +124,10 @@ private:
 static NonBlockingUSB usb_serial;
 #define Serial usb_serial   // all of main.cpp's console/tunnel I/O goes through the guard
 
+// Enter sends CR alone in most terminal programs (screen, picocom, minicom, PuTTY), LF or CR LF in
+// others: either ends a line, and the empty line between CR and LF is nothing.
+static inline bool line_end(uint8_t c) { return c == '\r' || c == '\n'; }
+
 static RadioHal        radio;
 static node_id_t       my_id;
 static mesh::Router*   router    = nullptr;  // constructed in setup() once my_id is known
@@ -895,7 +899,7 @@ static void ble_setup() {
 // zero ambiguity because HDLC frames are 0x7E-delimited and ASCII console text never
 // contains 0x7E:
 //   * HDLC frames ([type][len][id][payload])  -> the mesh tunnel (custom apps, docs/tcp-bridge.md).
-//   * plain text lines ending in '\n'   -> the management console (config-over-BLE),
+//   * plain text lines (CR or LF ends) -> the management console (config-over-BLE),
 //     with responses sent back over BLE. This is the field-config / retune-rescue path.
 // One KISS frame from a BLE host: frame[0] = command, the rest its payload.
 static void ble_kiss_frame(const uint8_t* fr, uint16_t n) {
@@ -960,8 +964,7 @@ static void ble_poll() {
             continue;
         }
         // Outside any frame: accumulate a text console line (config-over-BLE).
-        if (c == '\r') continue;
-        if (c == '\n') {
+        if (line_end(c)) {
             if (cn > 0) { cl[cn] = 0; cn = 0; console_exec(cl, &bleuart); }
         } else if (cn < sizeof(cl) - 1) {
             cl[cn++] = (char)c;
@@ -4145,8 +4148,7 @@ static void poll_console() {
         }
 
         if (!tunnel_mode) {
-            if (c == '\r') continue;
-            if (c == '\n') {
+            if (line_end(c)) {
                 if (len > 0) { buf[len] = 0; Serial.print("> "); Serial.println((char*)buf); console_exec((char*)buf, &Serial); len = 0; }
             } else if (len < sizeof(buf) - 1) {
                 buf[len++] = (char)c;
@@ -4166,9 +4168,7 @@ static void poll_console() {
                 if (c == HDLC_ESC) esc = true;
                 else { frame[flen++] = esc ? (c ^ HDLC_ESC_MASK) : c; esc = false; }
             }
-        } else if (c == '\r') {
-            // ignore
-        } else if (c == '\n') {
+        } else if (line_end(c)) {
             if (len > 0) { buf[len] = 0; console_exec((char*)buf, &Serial); len = 0; }
         } else if (len < sizeof(buf) - 1) {
             buf[len++] = (char)c;

@@ -166,7 +166,7 @@
 // wipes the P4 (https://wiki.why2025.org/Project:Meshtastic_on_the_WHY2025_badge). Pins from
 // MeshCore's WHY2025_badge (variants/xiao_c6/platformio.ini): crystal, no TCXO; no DIO2 antenna
 // switch, a TX-enable line instead. The screen and keyboard belong to the P4: only their
-// backlights are on the C6 (GPIO 15 and 10), held off here. No battery sense is known on the C6.
+// backlights are on the C6 (GPIO 15 and 10), held off here. No battery sense: the power-bank chip reports to no one (badge owner, issue #3).
 #  define LORA_SPI_NSS   4
 #  define LORA_DIO1      5
 #  define LORA_NRST      1
