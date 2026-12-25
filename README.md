@@ -249,10 +249,9 @@ lib/mesh/                 PORTABLE core (no Arduino; builds for the boards and t
     control · telemetry                                        signed commands, battery and status
 src/main.cpp              firmware: routing, forwarding, console, tunnel, RNode, BLE, signed control, power
 controller/               `rlmctl` (Go): console ingest, live topology, signed control, web dashboard
-hostlib/                  aln_session: a host-side session library, not used with Reticulum
 test/test_*/              host unit tests (Unity)
 fuzz/                     fuzz targets for the wire parsers
-scripts/                  host tools: tcp_bridge · rns_echo · rns_link · size_report · gen_readme_figures
+scripts/                  host tools: rns_echo · rns_link · size_report · gen_readme_figures
 web/index.html · hub.js · remote.js   the web page: flash, set up, remote settings and update (GitHub Pages)
 docs/                     hardware-bringup · reticulum · remote-config · idle-power · size-budget ·
                           identity-vs-locator · rnode-dropin-proposal (design notes and backlog)

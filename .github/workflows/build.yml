@@ -126,23 +126,13 @@ jobs:
           .pio/test_lxmf/venv/bin/python -m pip install -q pyserial
           timeout 200 .pio/test_lxmf/venv/bin/python scripts/test_bench_rnode.py
 
-  # Host-side session library — pure Python, no
-  # firmware. Runs its own unit suite + the tunnel-wire demo.
-  hostlib:
+  scripts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install deps
-        run: pip install -r hostlib/requirements.txt
-      - name: Unit tests (aln_session)
-        working-directory: hostlib
-        run: python -m unittest discover -s tests -v
-      - name: Tunnel-wire demo
-        working-directory: hostlib
-        run: python examples/session_over_tunnel.py
       - name: Soak analyzer tests (idle-power verifier)
         working-directory: scripts
         run: python -m unittest test_soak_analyze -v
