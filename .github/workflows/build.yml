@@ -122,6 +122,10 @@ jobs:
           python-version: '3.11'
       - name: Messages to and from stock LXMF, directly and through a relay
         run: timeout 300 bash test_lxmf/run.sh
+      - name: The two-node bench test itself, with simulated nodes
+        run: |
+          .pio/test_lxmf/venv/bin/python -m pip install -q pyserial
+          timeout 200 .pio/test_lxmf/venv/bin/python scripts/test_bench_rnode.py
 
   # Host-side session library for custom (Path B) apps — pure Python, no
   # firmware. Runs its own unit suite + the tunnel-wire demo.
