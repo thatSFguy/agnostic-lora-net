@@ -759,7 +759,7 @@ $('#prov_key').onclick=()=>{ if(!ctrlPub){ clog('controller has no key — mint 
 window.addEventListener('pagehide',()=>cfgCloseUsb());
 
 // ===================== FLASH: nRF52 serial DFU to a local node (ported from hub.js) =====================
-const flFile=board=>'agn-'+board, flIsEsp=board=>/-esp32(s3)?$/.test(board);   // board = the PlatformIO env
+const flFile=board=>board, flIsEsp=board=>/-esp32(s3)?$/.test(board);   // board = the PlatformIO env
 const FL_RELEASE='/fw/';   // served by agnctl from -fwdir (same-origin); override in the field below
 function flog(m){ const l=$('#fl_log'); l.textContent=(l.textContent+m+'\n').split('\n').slice(-200).join('\n'); l.scrollTop=l.scrollHeight; }
 function flState(t,cls){ const e=$('#fl_state'); e.textContent=t; e.className='pill'+(cls?' '+cls:''); }

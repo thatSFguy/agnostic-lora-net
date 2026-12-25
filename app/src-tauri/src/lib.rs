@@ -249,7 +249,7 @@ async fn fw_version() -> Result<String, String> {
 }
 
 /// Send an image to a node: a board's image from the web flasher (`board`, e.g.
-/// "agn-rak-4631-nrf52840") or a file the operator picked (`file`, base64, named `label`).
+/// "rak-4631-nrf52840") or a file the operator picked (`file`, base64, named `label`).
 #[tauri::command]
 async fn fw_start(
     app: tauri::AppHandle,

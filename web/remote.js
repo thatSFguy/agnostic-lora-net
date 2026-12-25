@@ -100,8 +100,8 @@ function remoteLine(t) {
   }
 }
 // The node says which board it is: choose its image. One that is not in the list takes no image by radio.
-function remBoard(n) { const s = $('rem_fw_board'), v = 'agn-' + n.board; if (!fwRun && [...s.options].some(o => o.value === v)) s.value = v; }
-const remBoardName = b => { const o = [...$('rem_fw_board').options].find(o => o.value === 'agn-' + b); return o ? o.textContent : b; };
+function remBoard(n) { const s = $('rem_fw_board'), v = n.board; if (!fwRun && [...s.options].some(o => o.value === v)) s.value = v; }
+const remBoardName = b => { const o = [...$('rem_fw_board').options].find(o => o.value === b); return o ? o.textContent : b; };
 function remNode(id) { if (!remNodes.has(id)) remNodes.set(id, { hops: 0 }); return remNodes.get(id); }
 function remDraw() {
   const box = $('rem_nodes'), sel = $('rem_target').value.trim().toUpperCase();
@@ -300,7 +300,7 @@ async function fwAwake(on) {
 document.addEventListener('visibilitychange', () => { if (fwRun && document.visibilityState === 'visible') fwAwake(true); });
 async function fwLoad() {
   const t = remNodes.get($('rem_target').value.trim().toUpperCase());
-  if (t && t.board && !$('rem_fw_file').files[0] && $('rem_fw_board').value !== 'agn-' + t.board)
+  if (t && t.board && !$('rem_fw_file').files[0] && $('rem_fw_board').value !== t.board)
     throw new Error('the node reports its board as ' + remBoardName(t.board) + ', which this image is not for');
   let buf;
   if ($('rem_fw_file').files[0]) buf = await $('rem_fw_file').files[0].arrayBuffer();

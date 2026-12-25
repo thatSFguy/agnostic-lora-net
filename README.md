@@ -305,9 +305,9 @@ Flash it over the bottom USB-C port, with an antenna on. The C6 needs Arduino co
 board alone builds on pioarduino's platform. Its radio module has a crystal, not a TCXO, and
 is corrected the same way as the T-LoRa's. No battery reading: the badge has no way to measure it.
 
-The browser flasher writes all four ESP32 files. By hand, `agn-<board>.bin` alone does not start:
+The browser flasher writes all four ESP32 files. By hand, `<board>.bin` alone does not start:
 bootloader at `0x0` (`0x1000` on the T-LoRa V2.1), partitions at `0x8000`, bootapp0 at `0xE000`
-and `agn-<board>.bin` at `0x10000`.
+and `<board>.bin` at `0x10000`.
 
 The **Heltec V4** is sold with the V3's OLED, with a colour screen or with none. It looks for the
 OLED at start-up and shows the page if one answers. The colour screen is not used yet.

@@ -6,8 +6,8 @@
 const $ = id => document.getElementById(id);
 // Firmware is served same-origin from ./fw/ (the Pages deploy + refresh_web_fw.sh stage it
 // there; the agnctl dashboard serves /fw/ itself).
-// A board's files are called agn-<board>, <board> being its value in the list (the PlatformIO env).
-const boardFile = board => 'agn-'+board;
+// A board's files are called after its value in the list (the PlatformIO env).
+const boardFile = board => board;
 // ESP32 boards don't use the nRF52 serial-DFU path: they flash via ESP Web Tools (Web Serial),
 // from the manifest under ./fw/.
 const isEsp32 = board => /-esp32(s3|c6)?$/.test(board);
@@ -15,7 +15,7 @@ const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e', NUS_RX='6e400002-b5a3-f393-e0a
 
 function log(m) { const el=$('log'); el.textContent=(el.textContent+m+'\n').split('\n').slice(-200).join('\n'); el.scrollTop=el.scrollHeight; }
 // Save a UF2 under a name that says which release it is:
-// agn-rak-4631-nrf52840-v0.18.0-74-gabc1234.uf2. The file on the server keeps its fixed name.
+// rak-4631-nrf52840-v0.18.0-74-gabc1234.uf2. The file on the server keeps its fixed name.
 // From another site neither the version nor the name
 // can be had; the browser then saves it as it is called there.
 async function saveUf2(base, file) {

@@ -137,7 +137,7 @@ Once the `NICENANO` drive returns:
 
 ```bash
 # from Windows Explorer, drag onto the NICENANO drive:
-web/fw/agn-generic-promicro-nrf52840.uf2
+web/fw/generic-promicro-nrf52840.uf2
 ```
 
 Or serial DFU: `pio run -e generic-promicro-nrf52840 -t upload`.
