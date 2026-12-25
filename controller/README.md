@@ -1,4 +1,4 @@
-# agnctl — Tier-1 controller
+# alnctl — Tier-1 controller
 
 The Tier-1 controller, written in Go so it runs on a laptop and deploys to a small
 SBC (e.g. an RPi Zero 2 W) unchanged. It stays **optional** — kill it and the Tier-0
@@ -18,7 +18,7 @@ into the mesh. **No external deps (Go stdlib only)** — builds offline; Ed25519
 
 ```
 controller/
-  cmd/agnctl/         CLI entrypoint + interactive command REPL
+  cmd/alnctl/         CLI entrypoint + interactive command REPL
   internal/ingest/    serial/file sources + the console line parser (Go port of web/map.html)
   internal/topo/      live global graph (nodes + per-direction links)
   internal/capture/   passive airtime/chattiness recorder → CSV
@@ -35,13 +35,13 @@ controller/
 
 ```bash
 # Replay the bundled sample — no hardware, proves the pipeline:
-go run ./cmd/agnctl -file testdata/session.log -summary 1s -snapshot topo.json
+go run ./cmd/alnctl -file testdata/session.log -summary 1s -snapshot topo.json
 
 # Live, against a tethered node (enables `trace on` + polls info/nbrdump):
-go run ./cmd/agnctl -port /dev/ttyACM0 -csv capture.csv
+go run ./cmd/alnctl -port /dev/ttyACM0 -csv capture.csv
 
 # Pipe any console log in:
-cat session.log | go run ./cmd/agnctl -file -
+cat session.log | go run ./cmd/alnctl -file -
 
 go test ./...    # parser, codec, keystore, commander unit tests
 ```
@@ -52,9 +52,9 @@ With a tethered node, the controller signs and pushes commands. Pick key custody
 
 ```bash
 # reuse the browser controller key (export a backup from the map app first):
-go run ./cmd/agnctl -port /dev/ttyACM0 -import-backup agnlora-controller-backup.json
+go run ./cmd/alnctl -port /dev/ttyACM0 -import-backup agnlora-controller-backup.json
 # or mint a fresh production key (prints the pubkey + the `ctrlkey` line to provision):
-go run ./cmd/agnctl -port /dev/ttyACM0 -mint
+go run ./cmd/alnctl -port /dev/ttyACM0 -mint
 ```
 
 The key + replay counter persist under `-keydir` (default `state/`). Provision each node
@@ -83,20 +83,20 @@ resumes when started again with the same image.
 
 ```bash
 # one shot; prints progress, exits 0 when the image is staged and the install command was sent
-agnctl fwsend -serial /dev/ttyACM0 -target <32 hex id> -image ../.pio/build/rak4631/app.bin \
+alnctl fwsend -serial /dev/ttyACM0 -target <32 hex id> -image ../.pio/build/rak4631/app.bin \
       [-key backup.json|seed.hex] [-keydir state] [-no-install] [-kiss-exit]
 ```
 
-`-key` takes the browser's "Back up key to a file" JSON (or `agnctl -export` output) or a file
+`-key` takes the browser's "Back up key to a file" JSON (or `alnctl -export` output) or a file
 of 64 hex characters (the Ed25519 seed), so one key works in both tools; without it the key in
 `-keydir` is used. The replay counter is shared with that key's store (a different key gets its
 own store under `<keydir>/key-<prefix>/`). `-no-install` leaves the image staged. `-kiss-exit`
-sends `C0 FF C0 0A` first, for a gateway left in RNode/KISS mode (agnctl does not send it on
+sends `C0 FF C0 0A` first, for a gateway left in RNode/KISS mode (alnctl does not send it on
 its own).
 
 In the running controller (`-http`), the dashboard has a card "Firmware update over LoRa" under
 Nodes: pick the target, the `app.bin`, press **Send firmware**; **Stop** and **Install**
-(for a stage-only transfer) sit beside it. The transfer runs in the agnctl process, so closing
+(for a stage-only transfer) sit beside it. The transfer runs in the alnctl process, so closing
 the browser does not stop it, and the remote-node telemetry poll (`status <id>`) pauses while it
 runs. One transfer at a time. API (localhost only, like the rest):
 
@@ -117,7 +117,7 @@ reachable; raising power needs no confirm. There is no automatic power tuning: p
 set by hand.
 
 ```bash
-go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080
+go run ./cmd/alnctl -port /dev/ttyACM0 -http :8080
 ```
 
 Outputs: `capture.csv` (one row per console event; `airframe=1` marks real on-air

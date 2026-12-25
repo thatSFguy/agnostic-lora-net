@@ -146,7 +146,7 @@ jobs:
         with:
           go-version-file: controller/go.mod
           cache: false          # no dependencies outside the standard library
-      - name: Vet and test agnctl
+      - name: Vet and test alnctl
         working-directory: controller
         run: go vet ./... && go test ./...
 

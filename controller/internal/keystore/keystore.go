@@ -118,7 +118,7 @@ func ParseBackupPriv(b []byte) (ed25519.PrivateKey, error) {
 }
 
 // ParseKeyFile accepts either a controller backup JSON (the browser's "Back up key to a
-// file", or agnctl -export) or a bare 32-byte Ed25519 seed as 64 hex characters.
+// file", or alnctl -export) or a bare 32-byte Ed25519 seed as 64 hex characters.
 func ParseKeyFile(b []byte) (ed25519.PrivateKey, error) {
 	t := strings.TrimSpace(string(b))
 	if len(t) == 2*ed25519.SeedSize {

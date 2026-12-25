@@ -356,7 +356,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if s.ks == nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": "this controller has no key store — restore on a fresh install with the CLI: agnctl -restore backup.json"})
+			writeJSON(w, map[string]any{"ok": false, "msg": "this controller has no key store — restore on a fresh install with the CLI: alnctl -restore backup.json"})
 			return
 		}
 		b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))

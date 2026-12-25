@@ -623,14 +623,14 @@ function renderRead() {
 // ---- firmware update by radio ----
 // Board images come from the web flasher (the newest build); the same list as its page.
 const FW_BOARDS = [
-  ['generic-promicro-nrf52840', 'Pro Micro nRF52840'], ['rak-4631-nrf52840', 'RAK4631'],
-  ['seeed-xiaowio-nrf52840', 'XIAO nRF52840'], ['seeed-wiotrackerl1-nrf52840', 'Wio Tracker L1 / L1 Pro'],
-  ['seeed-solar-nrf52840', 'SenseCAP Solar Node'], ['heltec-t114-nrf52840', 'Heltec T114'],
-  ['rak-3401-nrf52840', 'RAK3401'], ['seeed-t1000e-nrf52840', 'SenseCAP T1000-E'],
+  ['generic-promicro-nrf52840', 'Generic Pro Micro nRF52840'], ['rak-4631-nrf52840', 'RAK4631'],
+  ['seeed-xiaowio-nrf52840', 'Seeed XIAO nRF52840'], ['seeed-wiotrackerl1-nrf52840', 'Seeed Wio Tracker L1 / L1 Pro'],
+  ['seeed-solar-nrf52840', 'Seeed SenseCAP Solar Node'], ['heltec-t114-nrf52840', 'Heltec T114'],
+  ['rak-3401-nrf52840', 'RAK3401'], ['seeed-t1000e-nrf52840', 'Seeed SenseCAP T1000-E'],
 ];
 // boards that take no update by radio, for their names
 const OTHER_BOARDS = [
-  ['heltec-v4-esp32s3', 'Heltec V4'], ['heltec-v3-esp32s3', 'Heltec V3'], ['seeed-xiaowio-esp32s3', 'XIAO ESP32-S3'],
+  ['heltec-v4-esp32s3', 'Heltec V4'], ['heltec-v3-esp32s3', 'Heltec V3'], ['seeed-xiaowio-esp32s3', 'Seeed XIAO ESP32-S3'],
   ['lilygo-tlorav21-esp32', 'LilyGo T-LoRa V2.1'], ['why-2025badge-esp32c6', 'WHY2025 badge'],
 ];
 const boardLabel = (b) => (FW_BOARDS.concat(OTHER_BOARDS).find((x) => x[0] === b) || [0, b])[1];

@@ -5,7 +5,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 // Firmware is served same-origin from ./fw/ (the Pages deploy + refresh_web_fw.sh stage it
-// there; the agnctl dashboard serves /fw/ itself).
+// there; the alnctl dashboard serves /fw/ itself).
 // A board's files are called after its value in the list (the PlatformIO env).
 const boardFile = board => board;
 // ESP32 boards don't use the nRF52 serial-DFU path: they flash via ESP Web Tools (Web Serial),

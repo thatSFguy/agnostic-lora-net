@@ -4074,7 +4074,7 @@ static void console_exec(char* line, Print* out) {
 // open is not read either, so what the console printed last stays in the output FIFO.
 // Meaningful only while the console prints, i.e. not in RNode mode.
 // With a separate serial chip there is nothing to see at all: the port counts as open for 30 s
-// after the host last sent something. agnctl asks every 3 s; the set-up page wakes the node again.
+// after the host last sent something. alnctl asks every 3 s; the set-up page wakes the node again.
 static uint32_t usb_rx_ms = 0;
 static bool usb_port_open() {
 #if defined(AGN_USB_UART)

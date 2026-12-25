@@ -44,15 +44,15 @@ and Web Bluetooth need a Chromium browser).
 |---|---|
 | RAK4631 | the most tested |
 | Seeed XIAO nRF52840 + Wio-SX1262 | the most tested |
-| Pro Micro nRF52840 + SX1262 | the most tested |
+| Generic Pro Micro nRF52840 + SX1262 | the most tested |
 | Seeed XIAO ESP32-S3 + Wio-SX1262 | tested on the bench, Bluetooth included |
 | LilyGo T-LoRa V2.1-1.6 | tested on the bench |
 | Seeed Wio Tracker L1 / L1 Pro (not the L1 Pro 1W, a different board) | run by its contributor |
-| SenseCAP T1000-E | little hardware time: **reports welcome** |
+| Seeed SenseCAP T1000-E | little hardware time: **reports welcome** |
 | Heltec V4 | little hardware time, Bluetooth not tried: **reports welcome** |
 | Heltec V3 | new, pins checked against MeshCore's: **first report wanted** |
 | WHY2025 badge (ESP32-C6, after the radio mod) | new, pins checked against MeshCore's: **first report wanted** |
-| SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
+| Seeed SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
 | Heltec T114 | new, pins checked against MeshCore's: **first report wanted** |
 | RAK3401 + RAK13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
 
@@ -101,11 +101,11 @@ neighbours with live RSSI and SNR.
   port to your Reticulum config. No extra software to install. See
   [`docs/reticulum.md`](docs/reticulum.md).
 - **A map and remote settings (optional).** The
-  [`agnctl` controller](#control-plane--the-agnctl-controller) tethers to any node over
+  [`alnctl` controller](#control-plane--the-alnctl-controller) tethers to any node over
   USB and serves a dashboard with a live map, link quality, telemetry and signed remote
   settings:
   ```bash
-  cd controller && go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080
+  cd controller && go run ./cmd/alnctl -port /dev/ttyACM0 -http :8080
   ```
 
 Per-board notes, USB under WSL and troubleshooting:
@@ -222,7 +222,7 @@ boards. One Pro Micro has run as an unattended mast-top repeater since v0.18.0.
 | Bluetooth and LoRa at the same time, PIN-paired | `-DAGN_BLE` |
 | **Signed control**: POWER, CONFIRM, BLOCK, UNBLOCK, BLE, RETUNE, SET, with a replay counter | `lib/mesh/control.*`, `controller/internal/sign` |
 | **Repeater power**: processor sleep between radio events, low-battery cut-off, hardware watchdog | `src/main.cpp`, [`docs/idle-power.md`](docs/idle-power.md) |
-| Web dashboard: map, telemetry, node settings, configure, flash | `controller/` (`agnctl`) |
+| Web dashboard: map, telemetry, node settings, configure, flash | `controller/` (`alnctl`) |
 
 The routing, codec, relay, ARQ and fragmentation logic is **portable C++ in `lib/mesh`**
 with no Arduino dependency. It is unit-tested on the host (**179 cases,
@@ -247,7 +247,7 @@ lib/mesh/                 PORTABLE core (no Arduino; builds for the boards and t
     kiss · rnode · rns_edge · rns_fanout · rns_replay          RNode host protocol, Reticulum edge
     control · telemetry                                        signed commands, battery and status
 src/main.cpp              firmware: routing, forwarding, console, tunnel, RNode, BLE, signed control, power
-controller/               `agnctl` (Go): console ingest, live topology, signed control, web dashboard
+controller/               `alnctl` (Go): console ingest, live topology, signed control, web dashboard
 hostlib/                  aln_session: a host-side session library, not used with Reticulum
 test/test_*/              host unit tests (Unity)
 fuzz/                     fuzz targets for the wire parsers
@@ -388,8 +388,8 @@ A repeater has no host and is meant to be left alone on a mast.
 T1000-E), which are built with the update loader. Only the Pro Micro has been tried on
 hardware. A node flashed before the loader layout needs one cable flash first. The
 ESP32 boards cannot receive an update, but relay one and can send one. A node on USB sends the image
-through the mesh: from the web page (*Remote nodes*), or unattended with `agnctl fwsend`
-or the `agnctl` dashboard:
+through the mesh: from the web page (*Remote nodes*), or unattended with `alnctl fwsend`
+or the `alnctl` dashboard:
 
 1. A signed manifest gives the target the image size and its blake2b hash. The target
    erases its spare slot.
@@ -407,7 +407,7 @@ A transfer fills the channel while it runs. Not tried yet: more than one hop, a 
 target. All
 nodes must still run the same version.
 
-## Control plane — the `agnctl` controller
+## Control plane — the `alnctl` controller
 
 `controller/` is an optional controller in Go (standard library only). It tethers to
 one node over USB, reads the console stream into a live picture of the whole mesh, and,
@@ -416,8 +416,8 @@ mesh keeps running.
 
 ```bash
 cd controller
-go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080        # live, with the dashboard
-go run ./cmd/agnctl -file testdata/session.log -http :8080  # replay a log, no hardware
+go run ./cmd/alnctl -port /dev/ttyACM0 -http :8080        # live, with the dashboard
+go run ./cmd/alnctl -file testdata/session.log -http :8080  # replay a log, no hardware
 ```
 
 - **Signed control** (`lib/mesh/control` and `controller/internal/sign`, byte-identical
@@ -464,7 +464,7 @@ One page, `web/index.html` with `hub.js`:
   node you cannot reach with a cable. The browser makes the controller key pair itself
   and keeps it in its own storage; back it up to a file from the page.
 
-The map is in the `agnctl` dashboard.
+The map is in the `alnctl` dashboard.
 
 For messaging, use the [Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/).
 

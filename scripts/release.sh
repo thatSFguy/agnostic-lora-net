@@ -37,4 +37,4 @@ PATH="$HOME/.platformio/penv/bin:$PATH" bash scripts/refresh_web_fw.sh
 echo
 echo "released $TAG — web/fw rebuilt at version $VER."
 echo "  push the tag:   git push origin $TAG"
-echo "  flash nodes from the agnctl Flash tab; the banner will read: fw $VER"
+echo "  flash nodes from the alnctl Flash tab; the banner will read: fw $VER"

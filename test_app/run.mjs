@@ -246,6 +246,9 @@ const tests = {
     const radio = ini.filter(e => /-DAGN_FW_LOADER/.test(e)).map(e => e.match(/^\[env:(.+)\]/)[1]).sort();
     assert.deepEqual((await ev(`FW_BOARDS.map(b => b[0])`)).sort(), radio, 'the app: boards updated by radio');
     assert.deepEqual(sorted(file('web/index.html').match(/<select id="rem_fw_board">[\s\S]*?<\/select>/)[0].matchAll(/value="([^"]+)"/g)), radio, 'the web page');
+    // what people see starts with the manufacturer, as the name does
+    const seen = [...await ev(`FW_BOARDS.concat(OTHER_BOARDS)`), ...['web/index.html', 'controller/internal/httpd/index.html'].flatMap(f => [...file(f).matchAll(/<option value="([a-z0-9]+-[a-z0-9]+-[a-z0-9]+)">([^<]+)/g)].map(m => [m[1], m[2]]))];
+    assert.ok(seen.length > 30); assert.deepEqual(seen.filter(([k, label]) => !label.toLowerCase().startsWith(k.split('-')[0])), [], 'names people see');
   },
   async 'firmware: a file is sent as it is'() {
     await fresh(); await click('#tab-fw'); await pickNode(NEAR); await setFile('#fwfile', 'my.app.bin', [0, 1, 254, 255]); await click('#fwsend');

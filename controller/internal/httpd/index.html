@@ -127,16 +127,16 @@
     <div class="grid" style="margin-top:.6rem">
       <label>Board<select id="fl_board">
         <option value="rak-4631-nrf52840">RAK4631 (nRF52840 + SX1262)</option>
-        <option value="seeed-xiaowio-nrf52840">XIAO nRF52840 + Wio-SX1262</option>
-        <option value="generic-promicro-nrf52840">Pro Micro nRF52840 ("faketec")</option>
-        <option value="seeed-t1000e-nrf52840">SenseCAP T1000-E (LR1110)</option>
-        <option value="seeed-wiotrackerl1-nrf52840">Wio Tracker L1 / L1 Pro (nRF52840 + SX1262)</option>
-        <option value="seeed-solar-nrf52840">SenseCAP Solar Node P1 / P1-Pro (nRF52840 + SX1262)</option>
+        <option value="seeed-xiaowio-nrf52840">Seeed XIAO nRF52840 + Wio-SX1262</option>
+        <option value="generic-promicro-nrf52840">Generic Pro Micro nRF52840 ("faketec")</option>
+        <option value="seeed-t1000e-nrf52840">Seeed SenseCAP T1000-E (LR1110)</option>
+        <option value="seeed-wiotrackerl1-nrf52840">Seeed Wio Tracker L1 / L1 Pro (nRF52840 + SX1262)</option>
+        <option value="seeed-solar-nrf52840">Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840 + SX1262)</option>
         <option value="heltec-t114-nrf52840">Heltec T114 (nRF52840 + SX1262)</option>
         <option value="rak-3401-nrf52840">RAK3401 + RAK13302 1 W (nRF52840 + SX1262)</option>
         <option value="heltec-v3-esp32s3">Heltec V3 (ESP32 — flash via CLI)</option>
         <option value="heltec-v4-esp32s3">Heltec V4 (ESP32 — flash via CLI)</option>
-        <option value="seeed-xiaowio-esp32s3">XIAO ESP32-S3 + Wio-SX1262 (ESP32 — flash via CLI)</option>
+        <option value="seeed-xiaowio-esp32s3">Seeed XIAO ESP32-S3 + Wio-SX1262 (ESP32 — flash via CLI)</option>
       </select></label>
       <label>Firmware base URL<input id="fl_base" style="width:100%" placeholder="(/fw/ — served by the control plane)"></label>
     </div>
@@ -243,7 +243,7 @@
     <a class="primary" style="display:inline-block;margin-top:.5rem;padding:4px 10px;border:1px solid var(--acc);border-radius:6px;text-decoration:none;color:var(--txt)" href="/api/backup" download="agnlora-controller-backup.json">⤓ Download backup</a>
   </div>
   <div class="cfgcard"><h3>Restore</h3>
-    <div class="kv">Load a backup JSON: adopts its controller key (replay counter re-seeds so it clears each node's floor) and restores node aliases/positions. Applies live to this running controller. On a brand-new install with no key, use the CLI instead: <code>agnctl -restore backup.json</code>.</div>
+    <div class="kv">Load a backup JSON: adopts its controller key (replay counter re-seeds so it clears each node's floor) and restores node aliases/positions. Applies live to this running controller. On a brand-new install with no key, use the CLI instead: <code>alnctl -restore backup.json</code>.</div>
     <div class="row" style="margin-top:.5rem"><input id="set_file" type="file" accept="application/json,.json"><button id="set_restore" class="primary">Restore</button></div>
     <div class="kv" id="set_status" style="margin-top:.4rem"></div>
   </div>
@@ -760,7 +760,7 @@ window.addEventListener('pagehide',()=>cfgCloseUsb());
 
 // ===================== FLASH: nRF52 serial DFU to a local node (ported from hub.js) =====================
 const flFile=board=>board, flIsEsp=board=>/-esp32(s3)?$/.test(board);   // board = the PlatformIO env
-const FL_RELEASE='/fw/';   // served by agnctl from -fwdir (same-origin); override in the field below
+const FL_RELEASE='/fw/';   // served by alnctl from -fwdir (same-origin); override in the field below
 function flog(m){ const l=$('#fl_log'); l.textContent=(l.textContent+m+'\n').split('\n').slice(-200).join('\n'); l.scrollTop=l.scrollHeight; }
 function flState(t,cls){ const e=$('#fl_state'); e.textContent=t; e.className='pill'+(cls?' '+cls:''); }
 // The saved file's name says which release it is (version.txt next to the firmware).

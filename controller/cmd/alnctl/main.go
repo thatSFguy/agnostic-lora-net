@@ -1,16 +1,16 @@
-// Command agnctl is the Phase 4 controller (Go, laptop-first). It reads a tethered
+// Command alnctl is the Phase 4 controller (Go, laptop-first). It reads a tethered
 // node's console stream (or replays a saved log), builds the live topology, passively
 // records RF-utilisation/chattiness data, and — with a controller key — signs and pushes
 // POWER/BLOCK commands into the mesh. See controller/README.md.
 //
 //	# live: collect + capture + issue signed commands (interactive, on stdin):
-//	agnctl -port /dev/ttyACM0 -csv capture.csv
+//	alnctl -port /dev/ttyACM0 -csv capture.csv
 //	# reuse the browser controller key from a map-app backup (one time):
-//	agnctl -port /dev/ttyACM0 -import-backup agnlora-controller-backup.json
+//	alnctl -port /dev/ttyACM0 -import-backup agnlora-controller-backup.json
 //	# production: mint a fresh controller key:
-//	agnctl -port /dev/ttyACM0 -mint
+//	alnctl -port /dev/ttyACM0 -mint
 //	# replay a saved console log (no hardware, no commands):
-//	agnctl -file session.log
+//	alnctl -file session.log
 //
 // Interactive commands (serial mode): power <id> <dbm> | confirm <id> <dbm> |
 // block <recip> <victim> [ttlMin] | unblock <recip> <victim> | pub | help
@@ -191,7 +191,7 @@ func main() {
 	if serial {
 		srcName = *port
 	}
-	fmt.Fprintf(os.Stderr, "agnctl: reading %s → capture %s (Ctrl-C to stop)\n", srcName, *csvPath)
+	fmt.Fprintf(os.Stderr, "alnctl: reading %s → capture %s (Ctrl-C to stop)\n", srcName, *csvPath)
 
 	lines := src.Lines()
 	sumTick := time.NewTicker(*summary)

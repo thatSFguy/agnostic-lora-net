@@ -24,7 +24,7 @@ The design assumes a clear boundary between trusted local control and the untrus
   POWER/CONFIRM/BLOCK/UNBLOCK. Treat it like a root key (`state/`, gitignored; the CLI
   controller keeps it in a file with OS permissions). If you use the browser map app, note
   it stores the key in `localStorage` — convenient but **not encrypted at rest**; prefer the
-  CLI `agnctl` for any key you actually care about.
+  CLI `alnctl` for any key you actually care about.
 - **End-to-end payloads — opaque.** Reticulum rides as ciphertext; the backbone never sees
   plaintext. App-level peer authentication is the app's job, not the mesh's.
 
@@ -62,7 +62,7 @@ still is):
 
 - **Controller-key rotation / re-key is not implemented yet.** The controller key is the
   network's write credential; protect it accordingly (`state/`, gitignored). The browser map
-  app keeps it in unencrypted `localStorage` — use the CLI `agnctl` for a key you care about.
+  app keeps it in unencrypted `localStorage` — use the CLI `alnctl` for a key you care about.
 - **The `-DAGN_NODE_ID=…` build override** mints a node id with no keypair (bench/debug
   only) — such a node cannot sign its announces. Don't ship production firmware built with it;
   a build that uses it is unsigned and self-announces unverifiably.
