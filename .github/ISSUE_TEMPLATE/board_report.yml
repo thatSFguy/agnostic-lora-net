@@ -13,18 +13,19 @@ body:
     attributes:
       label: Board
       options:
-        - RAK4631
-        - Seeed XIAO nRF52840 + Wio-SX1262
         - Generic Pro Micro nRF52840 + SX1262
-        - Seeed Wio Tracker L1 / L1 Pro
-        - Seeed SenseCAP Solar Node P1 / P1-Pro
-        - Seeed SenseCAP T1000-E
         - Heltec T114
-        - RAK3401 + RAK13302 1 W
-        - Seeed XIAO ESP32-S3 + Wio-SX1262
         - Heltec V3
         - Heltec V4
         - LilyGo T-LoRa V2.1-1.6
+        - RAK WisBlock 3401 + 13302 1 W
+        - RAK WisBlock 4631
+        - Seeed SenseCAP Solar Node P1 / P1-Pro
+        - Seeed SenseCAP T1000-E
+        - Seeed Wio Tracker L1 / L1 Pro
+        - Seeed XIAO ESP32-S3 + Wio-SX1262
+        - Seeed XIAO nRF52840 + Wio-SX1262
+        - WHY2025 badge
         - Another one (name it below)
     validations:
       required: true

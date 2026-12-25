@@ -42,7 +42,7 @@ and Web Bluetooth need a Chromium browser).
 
 | Board | How far it has been tried |
 |---|---|
-| RAK4631 | the most tested |
+| RAK WisBlock 4631 | the most tested |
 | Seeed XIAO nRF52840 + Wio-SX1262 | the most tested |
 | Generic Pro Micro nRF52840 + SX1262 | the most tested |
 | Seeed XIAO ESP32-S3 + Wio-SX1262 | tested on the bench, Bluetooth included |
@@ -54,7 +54,7 @@ and Web Bluetooth need a Chromium browser).
 | WHY2025 badge (ESP32-C6, after the radio mod) | new, pins checked against MeshCore's: **first report wanted** |
 | Seeed SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
 | Heltec T114 | new, pins checked against MeshCore's: **first report wanted** |
-| RAK3401 + RAK13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
+| RAK WisBlock 3401 + 13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
 
 Flashed one of these? **[Tell me how it went](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_report.yml)**,
 also when it simply worked. I do not own every board, so your report is what moves it up this list.

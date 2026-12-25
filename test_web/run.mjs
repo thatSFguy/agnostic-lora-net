@@ -117,6 +117,7 @@ const tests = {
   },
   async 'an ESP32-S3 board with firmware without Bluetooth can be set up in both roles'() {
     await fresh(); mesh.hasBle = false; mesh.kiss = mesh.kissSaved = false; await click('mode-flash');
+    await ev(`doFlash()`); assert.equal(await ev(`board.value + '|' + step1.classList.contains('hide') + boardMsg.classList.contains('hide')`), '|falsefalse', 'no board chosen: asks for it');
     await ev(`board.value = 'seeed-xiaowio-esp32s3'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/seeed-xiaowio-esp32s3\.manifest\.json$/);
     await ev(`board.value = 'lilygo-tlorav21-esp32'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/lilygo-tlorav21-esp32\.manifest\.json$/);
     await ev(`board.value = 'why-2025badge-esp32c6'; doFlash()`); assert.match(await ev(`espBtn.getAttribute('manifest')`), /fw\/why-2025badge-esp32c6\.manifest\.json$/);
@@ -203,9 +204,9 @@ const tests = {
   async 'firmware: the image follows the board the node reports'() {
     await fresh(); await connect(); await pick(SOLAR); mesh.nodes[SOLAR].board = 'rak-4631-nrf52840';
     await click('rem_read'); await until('!remReading && !!remNodes.get(rem_target.value).read', 20000);
-    assert.match(await text('rem_info'), /BoardRAK4631/); assert.equal(await ev('rem_fw_board.value'), 'rak-4631-nrf52840');
+    assert.match(await text('rem_info'), /BoardRAK WisBlock 4631/); assert.equal(await ev('rem_fw_board.value'), 'rak-4631-nrf52840');
     await ev(`rem_fw_board.value = 'heltec-t114-nrf52840'`); const sent = mesh.lines.filter(l => l.startsWith('ctrlsend')).length;
-    await click('rem_fw_start'); await until('!fwRun', 10000); assert.match(await text('rem_fw_txt'), /reports its board as RAK4631/);
+    await click('rem_fw_start'); await until('!fwRun', 10000); assert.match(await text('rem_fw_txt'), /reports its board as RAK WisBlock 4631/);
     assert.equal(mesh.lines.filter(l => l.startsWith('ctrlsend')).length, sent, 'nothing was sent');
   },
   async 'a node with another key ignores commands'() {
@@ -223,13 +224,13 @@ const tests = {
   },
   async 'firmware: lost chunks are sent again, the image is verified, then installed'() {
     await fresh(); await connect(); await pick(SOLAR); const n = mesh.nodes[SOLAR]; n.dropChunks = new Set([0, 5, 10]);
-    await click('rem_fw_start'); await until('!fwRun', 30000); assert.match(await text('rem_fw_txt'), /complete and verified/);
+    await ev(`rem_fw_board.value = 'generic-promicro-nrf52840'`); await click('rem_fw_start'); await until('!fwRun', 30000); assert.match(await text('rem_fw_txt'), /complete and verified/);
     assert.equal(n.fw.hash, IMAGE_HASH); assert.ok(n.fw.image.equals(IMAGE)); assert.equal(n.installed, null, 'not installed unasked');
     await click('rem_fw_install'); await logHas('applied: firmware install'); assert.ok(n.installed.equals(IMAGE));
   },
   async 'firmware: a stopped transfer continues where it left off'() {
     await fresh(); await connect(); await pick(SOLAR); const n = mesh.nodes[SOLAR];
-    await click('rem_fw_start'); for (let i = 0; i < 400 && n.fw.got.size < 3; i++) await sleep(25);
+    await ev(`rem_fw_board.value = 'generic-promicro-nrf52840'`); await click('rem_fw_start'); for (let i = 0; i < 400 && n.fw.got.size < 3; i++) await sleep(25);
     await click('rem_fw_stop'); await until('!fwRun', 15000); const had = n.fw.got.size; assert.ok(had >= 3 && had < 11, `stopped at ${had}`);
     const from = mesh.lines.length; await click('rem_fw_start'); await until('!fwRun', 30000); assert.equal(n.fw.state, 3);
     assert.equal(new Set(mesh.lines.slice(from).filter(l => l.startsWith('fwsend')).map(l => l.split(' ')[2])).size, 11 - had, 'only the missing chunks');

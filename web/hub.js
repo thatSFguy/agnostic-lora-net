@@ -61,6 +61,8 @@ function setStep(n) {
 // ---------- flashing ----------
 async function doFlash() {
   const board = $('board').value;
+  $('boardMsg').classList.toggle('hide', !!board);
+  if (!board) { $('board').focus(); return; }
   $('flashBoard').textContent = $('board').selectedOptions[0].text;
 
   // ESP32-S3 boards: hand off to ESP Web Tools (point its install button at the manifest).
