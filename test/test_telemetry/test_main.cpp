@@ -191,6 +191,7 @@ static void test_board_names() {
     }
     TEST_ASSERT_EQUAL_STRING("generic-promicro-nrf52840", board_name(2));   // numbers are on the air: fixed
     TEST_ASSERT_EQUAL_STRING("why-2025badge-esp32c6", board_name(13));
+    TEST_ASSERT_EQUAL_STRING("lilygo-tdeck-esp32s3", board_name(14));
 }
 
 static void test_cache_upsert_and_eviction() {

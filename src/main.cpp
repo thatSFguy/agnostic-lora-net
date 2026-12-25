@@ -361,6 +361,9 @@ static void rf_save(const RadioCfg& c) {
 #elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
   #define AGN_VBAT_PIN 35                 // half the battery voltage
   #define AGN_VBAT_MV_SCALE 2.0f          // read in calibrated mV, so usable without `batt cal`
+#elif defined(AGN_BOARD_LILYGO_TDECK_ESP32S3)
+  #define AGN_VBAT_PIN 4                  // half the battery voltage (100k/100k)
+  #define AGN_VBAT_MV_SCALE 2.0f          // read in calibrated mV, so usable without `batt cal`
 #elif defined(PIN_VBAT)
   #define AGN_VBAT_PIN PIN_VBAT
 #endif
@@ -4210,6 +4213,10 @@ extern "C" __attribute__((naked)) void HardFault_Handler(void) {
 void setup() {
     boot_ms = millis();
     Serial.begin(115200);
+#ifdef AGN_HIGH_PINS
+    { static const uint8_t hi[] = AGN_HIGH_PINS;   // select lines of other chips on the radio's SPI wires
+      for (uint8_t p : hi) { digitalWrite(p, HIGH); pinMode(p, OUTPUT); digitalWrite(p, HIGH); } }
+#endif
 #ifdef AGN_OFF_PINS
     { static const uint8_t off[] = AGN_OFF_PINS;   // lines the board leaves to us: held low (off)
       for (uint8_t p : off) { pinMode(p, OUTPUT); digitalWrite(p, LOW); } }

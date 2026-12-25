@@ -617,7 +617,7 @@ const FW_BOARDS = [
 // boards that take no update by radio, for their names
 const OTHER_BOARDS = [
   ['agn-heltec-v4-esp32s3', 'Heltec V4'], ['agn-heltec-v3-esp32s3', 'Heltec V3'], ['agn-seeed-xiaowio-esp32s3', 'XIAO ESP32-S3'],
-  ['agn-lilygo-tlorav21-esp32', 'LilyGo T-LoRa V2.1'], ['agn-why-2025badge-esp32c6', 'WHY2025 badge'],
+  ['agn-lilygo-tlorav21-esp32', 'LilyGo T-LoRa V2.1'], ['agn-lilygo-tdeck-esp32s3', 'LilyGo T-Deck'], ['agn-why-2025badge-esp32c6', 'WHY2025 badge'],
 ];
 const boardLabel = (b) => (FW_BOARDS.concat(OTHER_BOARDS).find((x) => x[0] === 'agn-' + b) || [0, b])[1];
 // each node's board: as it reported it, or as last chosen here
