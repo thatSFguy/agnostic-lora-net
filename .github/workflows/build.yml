@@ -112,6 +112,17 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: true
 
+  # The T-Deck's Reticulum messages (lib/lxmf) against stock Reticulum and LXMF.
+  lxmf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Messages to and from stock LXMF, directly and through a relay
+        run: timeout 300 bash test_lxmf/run.sh
+
   # Host-side session library for custom (Path B) apps — pure Python, no
   # firmware. Runs its own unit suite + the tunnel-wire demo.
   hostlib:

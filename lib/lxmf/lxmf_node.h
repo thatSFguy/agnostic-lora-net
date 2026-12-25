@@ -1,0 +1,139 @@
+// A small LXMF client: one address, the people it hears, short messages both ways.
+// It speaks whole Reticulum packets to a Host and knows nothing of radios, files or screens.
+//
+// What it does not do: messages longer than one packet (they need a link), propagation nodes,
+// keys of its own that change over time ("ratchets"; it does use those of others).
+//
+// Not thread-safe: call everything from one task. No heap; about 30 KB, so make it static.
+#pragma once
+
+#include "lxmf_wire.h"
+
+namespace lxmf {
+
+class Host {
+public:
+  virtual ~Host() {}
+  virtual bool send(const uint8_t* pkt, size_t n) = 0;          // false = not now, it is tried again
+  virtual void random(uint8_t* out, size_t n) = 0;              // real random numbers: keys come from it
+  // Small files by name. load returns the file's length (it may be more than cap), 0 if there is none.
+  virtual size_t load(const char* file, uint8_t* out, size_t cap) = 0;
+  virtual bool   save(const char* file, const uint8_t* data, size_t n) = 0;   // all or nothing
+};
+
+enum class Sent : uint8_t { TRYING, DELIVERED, FAILED };
+
+class Events {
+public:
+  virtual ~Events() {}
+  virtual void onMessage(const uint8_t from[HASH], const char* text) = 0;
+  virtual void onDelivery(uint32_t ticket, Sent s, uint8_t attempt) = 0;    // FAILED can still become DELIVERED
+};
+
+struct Peer {
+  uint8_t  addr[HASH];
+  uint8_t  pub[64];      bool has_key;
+  uint8_t  ratchet[32];  bool has_ratchet;
+  uint8_t  via[HASH];    bool has_via;
+  uint8_t  random[10];                      // of the last announce
+  char     name[NAME_MAX_];
+  uint64_t time;                            // of the last announce, by their clock
+  int64_t  ahead;                           // that clock minus our time since the start, in seconds
+  uint32_t heard_ms;                        // 0 = not since the start
+  uint8_t  hops, cost;
+  bool     used, contact;
+};
+
+class Node {
+public:
+  static constexpr int PEERS = 64, CONTACTS = 32, OUTBOX = 8, ATTEMPTS = 5;
+  static constexpr uint8_t MAX_COST = 20;   // more work than this per message is refused
+
+  // Loads the identity or makes one. Everything else only after this.
+  void begin(Host* host, Events* events, uint32_t now_ms);
+  void loop(uint32_t now_ms);
+  void receive(const uint8_t* pkt, size_t n, uint32_t now_ms);
+
+  const uint8_t* address() const { return addr_; }
+  const char* name() const { return name_; }
+  void setName(const char* name);           // also announces it
+  // Goes out as soon as the address has its proof of work: minutes after the very first start.
+  void announce() { want_announce_ = true; }
+  bool ready() const { return has_stamp_; }
+
+  int  peerCount() const { return PEERS; }
+  const Peer* peer(int i) const { return i >= 0 && i < PEERS && peers_[i].used ? &peers_[i] : nullptr; }
+  const Peer* find(const uint8_t addr[HASH]) const { return const_cast<Node*>(this)->get(addr); }
+  bool addContact(const uint8_t addr[HASH]);
+  void removeContact(const uint8_t addr[HASH]);
+
+  // A ticket for onDelivery, or 0: unknown person, too long, too many waiting, too much work asked.
+  uint32_t send(const uint8_t to[HASH], const char* text);
+
+  uint32_t now() const;                     // Unix time, learned from others' announces; 0 = unknown
+  void setTime(uint32_t unix_time);         // from something better, like GPS
+
+  // Tuning.
+  uint32_t tries_per_loop = 400;            // proof of work per loop(): a few milliseconds
+  uint32_t retry_ms = 15000;                // how long a delivery proof may take
+  uint32_t announce_every_ms = 30UL * 60 * 1000;   // once there is a name; 0 = only when asked
+
+private:
+  enum Stage : uint8_t { FREE, NEW, PATH, READY, STAMPING, SENT, DELIVERED, FAILED };
+  struct Letter {
+    Stage    stage;
+    uint8_t  attempt, asked;
+    bool     stamped;
+    uint32_t ticket, due;
+    uint8_t  to[HASH], id[32];
+    size_t   len;
+    uint8_t  body[BODY_MAX];
+    uint8_t  hash[ATTEMPTS][32];            // every attempt is a packet of its own; any may be answered
+  };
+  struct Ask { uint8_t want[HASH], tag[16]; uint32_t at; bool used, pending; };
+
+  Peer*  get(const uint8_t* addr);
+  Peer*  room();
+  void   onAnnounce(const uint8_t* pkt, size_t n);
+  void   onData(const uint8_t* pkt, size_t n, const uint8_t* data, size_t len);
+  void   onPathRequest(const uint8_t* d, size_t n);
+  void   onProof(const uint8_t* to, const uint8_t* d, size_t n);
+  void   ask(const uint8_t* want);
+  void   work();
+  void   sendAnnounce();
+  void   step(Letter& l);
+  bool   transmit(Letter& l, Peer& p);
+  void   finish(Letter& l, Stage s);
+  void   saveMe();
+  void   savePeople();
+  void   loadPeople();
+  uint64_t announceTime();
+  bool   past(uint32_t t) const { return (int32_t)(now_ - t) >= 0; }
+
+  Host*    host_ = nullptr;
+  Events*  ev_ = nullptr;
+  Identity me_;
+  uint8_t  addr_[HASH];
+  char     name_[NAME_MAX_] = "";
+  uint8_t  stamp_[STAMP_NET]; bool has_stamp_ = false;
+  uint64_t last_time_ = 0;                  // of our last announce; the next must be later, over restarts too
+
+  uint32_t now_ = 0; uint64_t up_ms_ = 0;
+  int64_t  set_ahead_ = 0; bool time_set_ = false;
+
+  Peer     peers_[PEERS] = {};
+  Letter   out_[OUTBOX] = {};
+  uint32_t next_ticket_ = 0;
+  uint8_t  seen_[64][HASH] = {}; uint8_t seen_at_ = 0;     // messages already shown
+  uint8_t  tags_[16][16] = {};   uint8_t tags_at_ = 0;     // path requests already answered
+  Ask      asks_[4] = {};
+
+  Work     slow_, quick_;                   // the announce's; a message's or path request's
+  int      quick_ask_ = -1, quick_out_ = -1;
+  bool     want_announce_ = false, want_response_ = false, announced_ = false;
+  uint32_t announced_at_ = 0;
+  bool     dirty_ = false; uint32_t dirty_at_ = 0;
+  uint8_t  io_[2 + CONTACTS * 146];
+};
+
+} // namespace lxmf

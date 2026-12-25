@@ -18,18 +18,20 @@ CXX      := clang++
 SECS     ?= 60
 JOBS_MEM ?= 2048
 
-TARGETS  := announce control telemetry loc sar arq kiss frame
+TARGETS  := announce control telemetry loc sar arq kiss frame lxmf
 
 SAN      := -fsanitize=address,undefined -fno-sanitize-recover=all
 COMMON   := -g -O1 -Wall -Wextra \
-            -I$(REPO)/include -I$(REPO)/lib/mesh -I$(REPO)/lib/monocypher
+            -I$(REPO)/include -I$(REPO)/lib/mesh -I$(REPO)/lib/monocypher -I$(REPO)/lib/lxmf
 CXXFLAGS := -std=c++17 $(COMMON) $(SAN) -fsanitize=fuzzer-no-link
 CFLAGS   := $(COMMON) $(SAN) -fsanitize=fuzzer-no-link
 
 LIB_CPP  := $(wildcard $(REPO)/lib/mesh/*.cpp)
+LXMF_CPP := $(wildcard $(REPO)/lib/lxmf/*.cpp)
 LIB_C    := $(wildcard $(REPO)/lib/monocypher/*.c)
 OBJDIR   := build
 LIB_OBJ  := $(patsubst $(REPO)/lib/mesh/%.cpp,$(OBJDIR)/mesh_%.o,$(LIB_CPP)) \
+            $(patsubst $(REPO)/lib/lxmf/%.cpp,$(OBJDIR)/lxmf_%.o,$(LXMF_CPP)) \
             $(patsubst $(REPO)/lib/monocypher/%.c,$(OBJDIR)/mono_%.o,$(LIB_C))
 
 BINS     := $(TARGETS:%=$(OBJDIR)/fuzz_%)
@@ -42,6 +44,9 @@ $(OBJDIR):
 $(OBJDIR)/mesh_%.o: $(REPO)/lib/mesh/%.cpp | $(OBJDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+$(OBJDIR)/lxmf_%.o: $(REPO)/lib/lxmf/%.cpp | $(OBJDIR)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
 $(OBJDIR)/mono_%.o: $(REPO)/lib/monocypher/%.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -50,8 +55,8 @@ $(OBJDIR)/fuzz_%: fuzz_%.cpp $(LIB_OBJ)
 
 # Seed generator: plain host build, no sanitizers (it only runs trusted
 # builders). Depends on the lib sources so an encoder change regenerates seeds.
-$(OBJDIR)/gen_seeds: gen_seeds.cpp $(LIB_CPP) $(LIB_C) | $(OBJDIR)
-	$(CXX) -std=c++17 $(COMMON) gen_seeds.cpp $(LIB_CPP) $(LIB_C) -o $@
+$(OBJDIR)/gen_seeds: gen_seeds.cpp $(LIB_CPP) $(LXMF_CPP) $(LIB_C) | $(OBJDIR)
+	$(CXX) -std=c++17 $(COMMON) gen_seeds.cpp $(LIB_CPP) $(LXMF_CPP) $(LIB_C) -o $@
 
 seeds: $(OBJDIR)/gen_seeds
 	mkdir -p $(TARGETS:%=corpus/%)
