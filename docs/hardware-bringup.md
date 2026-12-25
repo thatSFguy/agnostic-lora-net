@@ -56,8 +56,8 @@ double-tap RST so the RAK mounts as a USB drive, and copy:
 # nRF52840 UF2 family id = 0xADA52840
 UF2=~/.platformio/packages/framework-arduinoadafruitnrf52/tools/uf2conv/uf2conv.py
 python3 "$UF2" .pio/build/rak-4631-nrf52840/firmware.hex -c -f 0xADA52840 \
-        -o /mnt/c/Users/<you>/Downloads/agn-rak-4631-nrf52840.uf2
-# then in Windows Explorer, drag agn-rak-4631-nrf52840.uf2 onto the RAK's bootloader drive
+        -o /mnt/c/Users/<you>/Downloads/rak-4631-nrf52840.uf2
+# then in Windows Explorer, drag rak-4631-nrf52840.uf2 onto the RAK's bootloader drive
 ```
 
 Flash **both** RAK4631s the same way.

@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Just flashed a board and want to say how it went? Use the **Board report** form instead.
-        Security problem? Please report it [privately](https://github.com/thatSFguy/agnostic-lora-net/security/policy).
+        Security problem? Please report it [privately](https://github.com/thatSFguy/reticulum-lora-mesh/security/policy).
   - type: textarea
     id: what
     attributes:
@@ -29,7 +29,7 @@ body:
       options:
         - Firmware on the node
         - Web page (flashing, setup, remote management)
-        - Controller (agnctl)
+        - Controller (rlmctl)
         - Desktop app
         - Documentation
         - Not sure

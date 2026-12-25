@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"agnostic-lora-net/controller/internal/ingest"
-	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/sign"
-	"agnostic-lora-net/controller/internal/topo"
+	"reticulum-lora-mesh/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/keystore"
+	"reticulum-lora-mesh/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/topo"
 )
 
 func TestServe(t *testing.T) {

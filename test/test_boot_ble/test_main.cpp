@@ -57,8 +57,8 @@ static void check_name(const char* want, bool rnode, const char* name) {
 static void test_ble_name() {
     check_name("RNode SeeedProDev",          true,  "SeeedProDev");
     check_name("RNode 3B48",                 true,  "");
-    check_name("ALN-Mischmesh SMA",          false, "Mischmesh SMA");
-    check_name("ALN-3B48E8AD",               false, "");
+    check_name("RLM-Mischmesh SMA",          false, "Mischmesh SMA");
+    check_name("RLM-3B48E8AD",               false, "");
     check_name("RNode 12345678901234567890", true,  "12345678901234567890");   // longest name, whole
 }
 

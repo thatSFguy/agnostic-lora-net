@@ -1,8 +1,8 @@
-# Identity vs. locator — where addresses live in agnostic-LoRa-Net
+# Identity vs. locator — where addresses live in RLM
 
-A design boundary that's load-bearing for both the firmware and any app riding on the
-mesh (e.g. a Reticulum mobile app). Short version: **the mesh routes on *locators*
-(node ids); apps address on *identities* (e.g. RNS destination hashes); the two stay
+A design boundary that's load-bearing for both the firmware and the Reticulum apps riding
+on the mesh. Short version: **the mesh routes on *locators*
+(node ids); apps address on *identities* (RNS destination hashes); the two stay
 separate.** This note says why, and folds the "node id = 16-byte node-pubkey hash"
 decision into the §5 plan.
 
@@ -13,8 +13,8 @@ decision into the §5 plan.
 | | Locator | Identity |
 |---|---|---|
 | Answers | *where* — which physical node to hand the packet to | *who* — which app endpoint/user |
-| Owned by | the **mesh** (our backbone) | the **app** (RNS, or any app) |
-| Value | a **node id** | e.g. an **RNS destination hash** (16 B / 32 hex) |
+| Owned by | the **mesh** (our backbone) | the **app** (RNS) |
+| Value | a **node id** | an **RNS destination hash** (16 B / 32 hex) |
 | Routed by | our per-direction link-quality DV | RNS Transport (announces, hop counts), above the wire |
 | Stability | tied to a physical node (mostly fixed) | follows the *user/app*, moves between nodes |
 
@@ -41,9 +41,9 @@ opaque payload**; the mesh only needs a *locator* to deliver it to.
 
 **(C) Apps address by their own identity end-to-end.** A Reticulum app uses RNS
 destination hashes for contacts/conversations; RNS Transport handles discovery + mobility
-+ crypto. Node ids never appear in the app UI. The single per-app config — the **uplink
-locator** (which node is my entry point) — is auto-fillable from the `AgnLoRa-<id>` BLE
-name. See [`tcp-bridge.md`](tcp-bridge.md) / [`remote-config.md`](remote-config.md).
++ crypto. Node ids never appear in the app UI. In RNode mode the node
+learns by itself which node serves which destination, so the app has no locator to configure.
+See [`reticulum.md`](reticulum.md) / [`remote-config.md`](remote-config.md).
 
 ---
 
@@ -51,10 +51,9 @@ name. See [`tcp-bridge.md`](tcp-bridge.md) / [`remote-config.md`](remote-config.
 
 It's tempting — "one address everywhere, no node-id field" — but it breaks the design:
 
-1. **It makes the backbone RNS-specific.** The core premise is an *app-agnostic*
-   transport that moves opaque addressed packets like IP moves IP. If mesh routing keys
-   on RNS destination hashes, the backbone *is* Reticulum, and a non-RNS app — or a
-   second RNS aspect on the same phone — has no address.
+1. **It ties the mesh to Reticulum's packet format.** Relays forward opaque packets and
+   route on node ids. Only the node a host is attached to reads Reticulum headers, so a
+   change in Reticulum does not reach the routing core.
 2. **A phone is not one hash.** An RNS identity has *many* destination hashes (one per app
    aspect). "Inherit the phone's hash" has no single answer, and it breaks the
    1 node : 1 address assumption the DV relies on.
@@ -96,9 +95,8 @@ radio             SX1262 PHY
 
 - Use **RNS hashes** for everything the user sees (contacts, conversations). The node id
   is plumbing.
-- Configure **one uplink locator** (the node id of your RNS entry/gateway), defaulted
-  from the connected node's `AgnLoRa-<id>` BLE name, overridable by type/scan. Don't
-  hardcode it; don't surface it as identity.
+- There is no locator to configure: in RNode mode the node finds the right node for each
+  destination.
 - Don't treat a node id as proof of *who* a peer is — that's the identity layer's job
   (RNS gives it cryptographically today; node-level signed identity arrives with §5).
 

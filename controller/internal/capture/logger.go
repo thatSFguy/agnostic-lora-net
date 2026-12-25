@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"agnostic-lora-net/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/ingest"
 )
 
 var header = []string{"ts_unix_ms", "kind", "airframe", "id", "peer", "type", "seq", "len", "rssi", "snr"}

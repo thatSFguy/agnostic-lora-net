@@ -13,7 +13,7 @@ use tauri::http::{Request, Response, StatusCode};
 /// When true, only cached tiles are served
 pub static OFFLINE: AtomicBool = AtomicBool::new(false);
 const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
-const USER_AGENT: &str = concat!("ALN-desktop/", env!("CARGO_PKG_VERSION"), " (desktop app; tile cache)");
+const USER_AGENT: &str = concat!("RLM-desktop/", env!("CARGO_PKG_VERSION"), " (desktop app; tile cache)");
 
 fn parse(path: &str) -> Option<(u32, u32, u32)> {
     let p = path.trim_start_matches('/').strip_suffix(".png")?;

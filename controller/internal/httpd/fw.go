@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"agnostic-lora-net/controller/internal/fwxfer"
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/fwxfer"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 // Firmware update over LoRa. The transfer runs in the controller process (fwxfer.Manager),

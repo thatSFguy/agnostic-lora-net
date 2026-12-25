@@ -182,7 +182,7 @@ public:
             off_ = 0;
             return NimBLEDevice::getAdvertising()->start();
         }
-        char name[32] = "ALN";
+        char name[32] = "RLM";
     private:
         uint32_t tick_ms_ = 0; uint8_t off_ = 0;
         bool restart_ = true; uint16_t fast_ = 32, slow_ = 244;
@@ -203,7 +203,7 @@ public:
     void configPrphBandwidth(int) {}
     void autoConnLed(bool) {}
     bool begin() {
-        if (!NimBLEDevice::init("ALN")) return false;
+        if (!NimBLEDevice::init("RLM")) return false;
         NimBLEDevice::setMTU(247);                                                      // as on the nRF52
         NimBLEDevice::setSecurityAuth(/*bonding*/ true, /*PIN*/ true, /*secure connections*/ true);
         NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);

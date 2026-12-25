@@ -2,7 +2,7 @@
 # One role of a Reticulum echo test. The server announces an echo destination and
 # auto-proves probes; the client waits for a path (which can only arrive over the
 # LoRa mesh interface), then sends a probe packet and reports whether it was
-# delivered+proven — i.e. a packet that round-tripped through agnostic-LoRa-Net.
+# delivered+proven — i.e. a packet that round-tripped through RLM.
 import RNS, sys, time, argparse
 
 APP = "agnlora"; ASPECT = "echo"

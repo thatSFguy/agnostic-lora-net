@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ALN",
+  "productName": "RLM",
   "version": "0.1.3",
   "identifier": "io.github.thatsfguy.aln-desktop",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "agnostic-LoRa-Net",
+        "title": "RLM",
         "width": 1200,
         "height": 800,
         "minWidth": 760,
@@ -27,7 +27,7 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "shortDescription": "Set up and look after an agnostic-LoRa-Net mesh",
+    "shortDescription": "Set up and look after an RLM mesh",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

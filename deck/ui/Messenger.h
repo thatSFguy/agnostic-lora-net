@@ -1,7 +1,7 @@
 #pragma once
 
 // What the T-Deck's screens need from a messaging network, and nothing about how it is done.
-// The demo (deck/demo) answers with made-up people; the real one will be LXMF over ALN.
+// The demo (deck/demo) answers with made-up people; the real one will be LXMF over RLM.
 //
 // A person is a 16-byte address, as in Reticulum. Texts are UTF-8, NUL-terminated.
 

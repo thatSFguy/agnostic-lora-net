@@ -161,7 +161,7 @@
 
 #elif defined(AGN_BOARD_WHY_2025BADGE_ESP32C6)
 #  define AGN_BOARD_ID mesh::BOARD_WHY_2025BADGE_ESP32C6
-// WHY2025 badge: ESP32-P4 (screen, keyboard) + ESP32-C6 + an Ai-Thinker Ra-01SH (SX1262). ALN
+// WHY2025 badge: ESP32-P4 (screen, keyboard) + ESP32-C6 + an Ai-Thinker Ra-01SH (SX1262). The firmware
 // runs on the C6, which reaches the radio only after the owner solders two wires between them and
 // wipes the P4 (https://wiki.why2025.org/Project:Meshtastic_on_the_WHY2025_badge). Pins from
 // MeshCore's WHY2025_badge (variants/xiao_c6/platformio.ini): crystal, no TCXO; no DIO2 antenna

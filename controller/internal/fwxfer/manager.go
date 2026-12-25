@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 // Manager runs at most one transfer at a time inside the controller process, so closing a

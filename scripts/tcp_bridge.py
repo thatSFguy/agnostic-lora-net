@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-# tcp_bridge.py — expose a USB-attached mesh node on the LAN (docs/tcp-bridge.md §4).
+# tcp_bridge.py — expose a USB-attached mesh node's console and tunnel on the LAN.
 #
 # Bridges the node's tunnel (HDLC frames + console text over serial) to any number
 # of TCP clients:
 #
-#   your app ──TCP──► tcp_bridge ──serial──► node ──► LoRa mesh
+#   client ──TCP──► tcp_bridge ──serial──► node ──► LoRa mesh
 #
 # - Node → clients: every byte fans out to ALL connected clients (frames and
-#   console lines alike — each client runs its own HDLC/text demux, §4.2).
+#   console lines alike — each client runs its own HDLC/text demux).
 # - Clients → node: writes are reassembled into ATOMIC units per client (one
 #   complete HDLC frame, or one newline-terminated text line) and written to the
 #   serial port under a lock — two chatty clients can never interleave bytes
-#   mid-frame (the §0.6 writer-lock rule, enforced centrally).
+#   mid-frame.
 # - The serial side reconnects forever: a node reboot/replug just causes a gap.
 #
 # Usage:
 #   python3 scripts/tcp_bridge.py [--port /dev/ttyACM0] [--listen 0.0.0.0:7878]
 #
 # Reticulum users do not need this bridge: put the node in `kiss auto` and use
-# Reticulum's own RNodeInterface (see docs/tcp-bridge.md section 3).
+# Reticulum's own RNodeInterface (see docs/reticulum.md).
 
 import argparse, glob, socket, threading, time
 import serial

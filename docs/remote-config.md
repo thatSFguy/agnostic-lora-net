@@ -6,11 +6,11 @@ bandwidth, spreading factor, coding rate, sync word, TX power, preamble) — is 
 It also defines the **safety protocol** the central node MUST follow for a network-wide
 retune, because a careless PHY change can strand nodes.
 
-> Status (2026-06): the **local** path (USB / BLE console, plus the `agnctl` dashboard's
+> Status (2026-06): the **local** path (USB / BLE console, plus the `rlmctl` dashboard's
 > Configure tab) is implemented and persisted. The **signed remote** path now ships for
 > POWER / CONFIRM / BLOCK / UNBLOCK (Ed25519, replay-countered, byte-identical Go signer
 > in `controller/internal/sign` ↔ firmware `lib/mesh/control`; auto-revert rails), plus
-> **RETUNE** (remote PHY change — `agnctl` dashboard **Retune** tab or the `retune` console
+> **RETUNE** (remote PHY change — `rlmctl` dashboard **Retune** tab or the `retune` console
 > command; the node stages the PHY, turns BLE on, ACKs, reboots; **no** auto-revert). Signed
 > **ROUTE override** is still TODO. The network-wide retune safety protocol below applies to
 > every retune, local or remote.
@@ -111,10 +111,10 @@ the node and not acknowledged.
 | 10 | location | 4 bytes, a map cell; all zero removes it (3.3) | `loc <cell>\|off` |
 
 Key 7 is signed by the key it replaces. A node given a key nobody holds can only be
-recovered at its USB or BLE console, so `agnctl` exposes it in the HTTP API only, behind
+recovered at its USB or BLE console, so `rlmctl` exposes it in the HTTP API only, behind
 an explicit confirmation, and the all-zero key is refused.
 
-Senders: `agnctl set <id> ...`, the dashboard's "Node settings" card, and the map page's
+Senders: `rlmctl set <id> ...`, the dashboard's "Node settings" card, and the map page's
 "Node settings (signed)" panel.
 
 ### 3.2 Low-battery cut-off

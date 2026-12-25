@@ -1,7 +1,7 @@
 [package]
-name = "aln-desktop"
+name = "rlm-desktop"
 version = "0.1.3"
-description = "Set up and look after an agnostic-LoRa-Net mesh"
+description = "Set up and look after an RLM mesh"
 edition = "2021"
 publish = false
 

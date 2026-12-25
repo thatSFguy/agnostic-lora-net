@@ -18,11 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"agnostic-lora-net/controller/internal/commander"
-	"agnostic-lora-net/controller/internal/fwxfer"
-	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/sign"
-	"agnostic-lora-net/controller/internal/topo"
+	"reticulum-lora-mesh/controller/internal/commander"
+	"reticulum-lora-mesh/controller/internal/fwxfer"
+	"reticulum-lora-mesh/controller/internal/keystore"
+	"reticulum-lora-mesh/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/topo"
 )
 
 //go:embed index.html
@@ -82,7 +82,7 @@ func (s *Server) Console(line string) {
 }
 
 // BackupName is the suggested filename for an exported controller backup.
-const BackupName = "agnlora-controller-backup.json"
+const BackupName = "rlm-controller-backup.json"
 
 // backupJSON assembles a map-app-compatible controller backup (key + counter + aliases +
 // positions). priv = base64 PKCS#8, pub = hex — round-trips through ImportBrowserBackup.
@@ -107,7 +107,7 @@ func backupJSON(ks *keystore.Store, aliases map[string]string, positions map[str
 		Positions         map[string][]float64 `json:"positions"`
 		Allowlist         map[string]int64     `json:"allowlist,omitempty"`
 	}{
-		Warning:           "agnostic-lora-net controller backup — contains the network WRITE key. Keep it secret; re-importing seeds a fresh replay counter.",
+		Warning:           "RLM controller backup — contains the network WRITE key. Keep it secret; re-importing seeds a fresh replay counter.",
 		Exported:          time.Now().UTC().Format(time.RFC3339),
 		ControllerKey:     ckey{Priv: priv, Pub: pub},
 		ControllerCounter: ctr,
@@ -356,7 +356,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if s.ks == nil {
-			writeJSON(w, map[string]any{"ok": false, "msg": "this controller has no key store — restore on a fresh install with the CLI: agnctl -restore backup.json"})
+			writeJSON(w, map[string]any{"ok": false, "msg": "this controller has no key store — restore on a fresh install with the CLI: rlmctl -restore backup.json"})
 			return
 		}
 		b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))

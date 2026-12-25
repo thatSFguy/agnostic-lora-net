@@ -15,10 +15,10 @@ body:
       options:
         - RAK4631
         - Seeed XIAO nRF52840 + Wio-SX1262
-        - Pro Micro nRF52840 + SX1262
+        - Generic Pro Micro nRF52840 + SX1262
         - Seeed Wio Tracker L1 / L1 Pro
-        - SenseCAP Solar Node P1 / P1-Pro
-        - SenseCAP T1000-E
+        - Seeed SenseCAP Solar Node P1 / P1-Pro
+        - Seeed SenseCAP T1000-E
         - Heltec T114
         - RAK3401 + RAK13302 1 W
         - Seeed XIAO ESP32-S3 + Wio-SX1262

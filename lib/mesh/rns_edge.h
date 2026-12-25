@@ -2,16 +2,16 @@
 // it over the unicast-only mesh. Sits at the node a client (USB KISS / BLE) is attached to;
 // forwarding nodes never see it. Nothing is decrypted. Host-testable, no Arduino, no heap.
 //
-// It moves the client-side rules of docs/INTEGRATING-AGNOSTIC-LORA-NET.md §7/§8 into the
-// node (each was a shipped bug there):
-//   * ANNOUNCE from the client -> FANOUT; its dest hash becomes LOCAL (§8.2.2)
-//   * PLAIN destination (path requests…) -> FANOUT, never buffered (§8.2.3)
-//   * LINKREQUEST either way pins link_id -> node; link traffic uses the pin only (§8.2.4)
+// It applies these rules in the node, so the client needs none of them (each was a shipped
+// bug when clients did this themselves):
+//   * ANNOUNCE from the client -> FANOUT; its dest hash becomes LOCAL
+//   * PLAIN destination (path requests…) -> FANOUT, never buffered
+//   * LINKREQUEST either way pins link_id -> node; link traffic uses the pin only
 //   * inbound DATA pins truncated-packet-hash -> node for delivery PROOFs; a PROOF with
-//     no route is DROPPED, never buffered (§8.2.5)
-//   * inbound ANNOUNCE binds dest hash -> source node (§8.2.6)
-//   * learn BEFORE delivery (§7); no learning from our own node id or for LOCAL
-//     destinations (loopbacks, §8.1.1-3); a route that resolves to our own node = no route.
+//     no route is DROPPED, never buffered
+//   * inbound ANNOUNCE binds dest hash -> source node
+//   * learn BEFORE delivery; no learning from our own node id or for LOCAL
+//     destinations (loopbacks); a route that resolves to our own node = no route.
 //
 // Wire format and hashes verified against RNS 1.3.5 (Packet.py, Link.py, Transport.py):
 //   header  : flags(1) hops(1) [transport_id(16) if HEADER_2] dest(16) context(1) data…

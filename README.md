@@ -1,7 +1,7 @@
-# agnostic-LoRa-Net
+# RLM: Reticulum LoRa Mesh
 
-[![build](https://github.com/thatSFguy/agnostic-lora-net/actions/workflows/build.yml/badge.svg)](https://github.com/thatSFguy/agnostic-lora-net/actions/workflows/build.yml)
-[![release](https://img.shields.io/github/v/release/thatSFguy/agnostic-lora-net)](https://github.com/thatSFguy/agnostic-lora-net/releases/latest)
+[![build](https://github.com/thatSFguy/reticulum-lora-mesh/actions/workflows/build.yml/badge.svg)](https://github.com/thatSFguy/reticulum-lora-mesh/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/thatSFguy/reticulum-lora-mesh)](https://github.com/thatSFguy/reticulum-lora-mesh/releases/latest)
 [![status: alpha](https://img.shields.io/badge/status-alpha-blue)](#project-status)
 MIT licensed.
 
@@ -9,10 +9,13 @@ MIT licensed.
 > were measured on it. Alpha means the radio format can still change between versions, so
 > update all your nodes together.
 >
-> **If you flash a board, please [say how it went](https://github.com/thatSFguy/agnostic-lora-net/issues/new/choose).**
+> **If you flash a board, please [say how it went](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new/choose).**
 > Working, partly working or not at all: each report helps the next person with that board.
 
-A **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
+**The goal of this project is Reticulum over LoRa.** That is what it is built, tested and
+supported for.
+
+It is a **LoRa mesh for [Reticulum](https://reticulum.network), and a drop-in replacement for
 an RNode.** Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
 or the Reticulum web client use it as an ordinary RNode, with no change on the host.
 Behind that node, the mesh routes each packet hop by hop to the node that serves its
@@ -41,26 +44,26 @@ and Web Bluetooth need a Chromium browser).
 |---|---|
 | RAK4631 | the most tested |
 | Seeed XIAO nRF52840 + Wio-SX1262 | the most tested |
-| Pro Micro nRF52840 + SX1262 | the most tested |
+| Generic Pro Micro nRF52840 + SX1262 | the most tested |
 | Seeed XIAO ESP32-S3 + Wio-SX1262 | tested on the bench, Bluetooth included |
 | LilyGo T-LoRa V2.1-1.6 | tested on the bench |
 | Seeed Wio Tracker L1 / L1 Pro (not the L1 Pro 1W, a different board) | run by its contributor |
-| SenseCAP T1000-E | little hardware time: **reports welcome** |
+| Seeed SenseCAP T1000-E | little hardware time: **reports welcome** |
 | Heltec V4 | little hardware time, Bluetooth not tried: **reports welcome** |
 | Heltec V3 | new, pins checked against MeshCore's: **first report wanted** |
 | WHY2025 badge (ESP32-C6, after the radio mod) | starts and sets up its radio (first report); not yet heard by a second node |
 | LilyGo T-Deck / T-Deck Plus (screen and keyboard not used yet) | new, pins checked against MeshCore's and Meshtastic's: not run yet |
-| SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
+| Seeed SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
 | Heltec T114 | new, pins checked against MeshCore's: **first report wanted** |
 | RAK3401 + RAK13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
 
-Flashed one of these? **[Tell me how it went](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml)**,
+Flashed one of these? **[Tell me how it went](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_report.yml)**,
 also when it simply worked. I do not own every board, so your report is what moves it up this list.
 
 The RAK3401's amplifier turns the radio's 22 dBm into about 1 W, more than many regions allow with
 a gain antenna. Its power setting is what goes into the amplifier, so lower it if you need to.
 
-**2. Flash.** Open **<https://thatsfguy.github.io/agnostic-lora-net/>**.
+**2. Flash.** Open **<https://thatsfguy.github.io/reticulum-lora-mesh/>**.
 Pick your board and follow the two steps: ① connect the serial port (the page
 reboots the board into its bootloader), ② pick the bootloader port that appears
 and flash. ESP32 boards flash on the same page via ESP Web Tools. (UF2
@@ -97,16 +100,14 @@ neighbours with live RSSI and SNR.
   it as a Bluetooth RNode.
 - **A computer.** Plug a companion in and add a stock `RNodeInterface` on its serial
   port to your Reticulum config. No extra software to install. See
-  [`docs/tcp-bridge.md`](docs/tcp-bridge.md).
+  [`docs/reticulum.md`](docs/reticulum.md).
 - **A map and remote settings (optional).** The
-  [`agnctl` controller](#control-plane--the-agnctl-controller) tethers to any node over
+  [`rlmctl` controller](#control-plane--the-rlmctl-controller) tethers to any node over
   USB and serves a dashboard with a live map, link quality, telemetry and signed remote
   settings:
   ```bash
-  cd controller && go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080
+  cd controller && go run ./cmd/rlmctl -port /dev/ttyACM0 -http :8080
   ```
-- **Your own app, without Reticulum.** The node's tunnel protocol carries any payload;
-  start at [`docs/tcp-bridge.md`](docs/tcp-bridge.md).
 
 Per-board notes, USB under WSL and troubleshooting:
 [`docs/hardware-bringup.md`](docs/hardware-bringup.md).
@@ -189,7 +190,7 @@ Same radios, same physics, different job. Meshtastic and MeshCore are complete
 messengers. This is a transport for Reticulum, which brings the encryption, the
 addressing and the apps.
 
-| | Meshtastic / MeshCore | **agnostic-LoRa-Net** |
+| | Meshtastic / MeshCore | **RLM** |
 |---|---|---|
 | Encryption | AES channel keys; public-key DMs | **Reticulum end to end**; the mesh only sees opaque bytes |
 | Delivery confirmation | optional, non-cryptographic ACK | **cryptographic delivery proof** from the recipient (Reticulum) |
@@ -222,7 +223,7 @@ boards. One Pro Micro has run as an unattended mast-top repeater since v0.18.0.
 | Bluetooth and LoRa at the same time, PIN-paired | `-DAGN_BLE` |
 | **Signed control**: POWER, CONFIRM, BLOCK, UNBLOCK, BLE, RETUNE, SET, with a replay counter | `lib/mesh/control.*`, `controller/internal/sign` |
 | **Repeater power**: processor sleep between radio events, low-battery cut-off, hardware watchdog | `src/main.cpp`, [`docs/idle-power.md`](docs/idle-power.md) |
-| Web dashboard: map, telemetry, node settings, configure, flash | `controller/` (`agnctl`) |
+| Web dashboard: map, telemetry, node settings, configure, flash | `controller/` (`rlmctl`) |
 
 The routing, codec, relay, ARQ and fragmentation logic is **portable C++ in `lib/mesh`**
 with no Arduino dependency. It is unit-tested on the host (**179 cases,
@@ -247,13 +248,13 @@ lib/mesh/                 PORTABLE core (no Arduino; builds for the boards and t
     kiss · rnode · rns_edge · rns_fanout · rns_replay          RNode host protocol, Reticulum edge
     control · telemetry                                        signed commands, battery and status
 src/main.cpp              firmware: routing, forwarding, console, tunnel, RNode, BLE, signed control, power
-controller/               `agnctl` (Go): console ingest, live topology, signed control, web dashboard
-hostlib/                  aln_session: an encrypted session layer for custom (non-Reticulum) apps
+controller/               `rlmctl` (Go): console ingest, live topology, signed control, web dashboard
+hostlib/                  aln_session: a host-side session library, not used with Reticulum
 test/test_*/              host unit tests (Unity)
 fuzz/                     fuzz targets for the wire parsers
 scripts/                  host tools: tcp_bridge · rns_echo · rns_link · size_report · gen_readme_figures
 web/index.html · hub.js · remote.js   the web page: flash, set up, remote settings and update (GitHub Pages)
-docs/                     hardware-bringup · tcp-bridge · remote-config · idle-power · size-budget ·
+docs/                     hardware-bringup · reticulum · remote-config · idle-power · size-budget ·
                           identity-vs-locator · rnode-dropin-proposal (design notes and backlog)
 ```
 
@@ -298,17 +299,17 @@ screen shows the node's name, how many nodes it reaches, signal, traffic, the Bl
 while a phone can pair, battery and uptime. It goes off after a
 minute; the button on GPIO 12 lights it again. On a node set to sleep it only comes on by the button.
 
-The **WHY2025 badge** runs ALN on its ESP32-C6, as a repeater or as a radio for a Reticulum app on
+The **WHY2025 badge** runs RLM on its ESP32-C6, as a repeater or as a radio for a Reticulum app on
 a phone or computer. Its screen and keyboard belong to the badge's other chip (an ESP32-P4), so
-ALN does not use them. Before flashing, the C6 has to be wired to the radio (two wires) and the
+RLM does not use them. Before flashing, the C6 has to be wired to the radio (two wires) and the
 P4 wiped, as for [Meshtastic and MeshCore on the badge](https://wiki.why2025.org/Project:Meshtastic_on_the_WHY2025_badge).
 Flash it over the bottom USB-C port, with an antenna on. The C6 needs Arduino core 3.x, so this
 board alone builds on pioarduino's platform. Its radio module has a crystal, not a TCXO, and
 is corrected the same way as the T-LoRa's. No battery reading: the badge has no way to measure it.
 
-The browser flasher writes all four ESP32 files. By hand, `agn-<board>.bin` alone does not start:
+The browser flasher writes all four ESP32 files. By hand, `<board>.bin` alone does not start:
 bootloader at `0x0` (`0x1000` on the T-LoRa V2.1), partitions at `0x8000`, bootapp0 at `0xE000`
-and `agn-<board>.bin` at `0x10000`.
+and `<board>.bin` at `0x10000`.
 
 The **Heltec V4** is sold with the V3's OLED, with a colour screen or with none. It looks for the
 OLED at start-up and shows the page if one answers. The colour screen is not used yet.
@@ -326,7 +327,7 @@ To the host, a node is an RNode: same protocol on USB and Bluetooth, same
 `RNodeInterface` in Reticulum, same pairing in Sideband. The difference is what happens
 behind it.
 
-| | Stock RNode firmware | **agnostic-LoRa-Net** |
+| | Stock RNode firmware | **RLM** |
 |---|---|---|
 | Host side | RNode protocol on USB and Bluetooth | **the same**, so no host changes |
 | What the radio does | a modem: sends what the host hands it, to whoever is in range | **a mesh node**: finds the next hop for each packet |
@@ -389,8 +390,8 @@ A repeater has no host and is meant to be left alone on a mast.
 T1000-E), which are built with the update loader. Only the Pro Micro has been tried on
 hardware. A node flashed before the loader layout needs one cable flash first. The
 ESP32 boards cannot receive an update, but relay one and can send one. A node on USB sends the image
-through the mesh: from the web page (*Remote nodes*), or unattended with `agnctl fwsend`
-or the `agnctl` dashboard:
+through the mesh: from the web page (*Remote nodes*), or unattended with `rlmctl fwsend`
+or the `rlmctl` dashboard:
 
 1. A signed manifest gives the target the image size and its blake2b hash. The target
    erases its spare slot.
@@ -408,7 +409,7 @@ A transfer fills the channel while it runs. Not tried yet: more than one hop, a 
 target. All
 nodes must still run the same version.
 
-## Control plane — the `agnctl` controller
+## Control plane — the `rlmctl` controller
 
 `controller/` is an optional controller in Go (standard library only). It tethers to
 one node over USB, reads the console stream into a live picture of the whole mesh, and,
@@ -417,8 +418,8 @@ mesh keeps running.
 
 ```bash
 cd controller
-go run ./cmd/agnctl -port /dev/ttyACM0 -http :8080        # live, with the dashboard
-go run ./cmd/agnctl -file testdata/session.log -http :8080  # replay a log, no hardware
+go run ./cmd/rlmctl -port /dev/ttyACM0 -http :8080        # live, with the dashboard
+go run ./cmd/rlmctl -file testdata/session.log -http :8080  # replay a log, no hardware
 ```
 
 - **Signed control** (`lib/mesh/control` and `controller/internal/sign`, byte-identical
@@ -443,7 +444,7 @@ See [`controller/README.md`](controller/README.md) for flags and key custody.
 
 ## Web pages
 
-Published at <https://thatsfguy.github.io/agnostic-lora-net/> (CI stages the latest
+Published at <https://thatsfguy.github.io/reticulum-lora-mesh/> (CI stages the latest
 firmware next to the pages, so the flasher works from the hosted page). To run them
 locally:
 
@@ -465,17 +466,9 @@ One page, `web/index.html` with `hub.js`:
   node you cannot reach with a cable. The browser makes the controller key pair itself
   and keeps it in its own storage; back it up to a file from the page.
 
-The map is in the `agnctl` dashboard.
+The map is in the `rlmctl` dashboard.
 
 For messaging, use the [Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/).
-
-## Custom apps without Reticulum
-
-The node's `tunnel` mode turns the console (USB or Bluetooth) into a framed binary pipe
-carrying `[address][opaque payload]`. [`scripts/tcp_bridge.py`](scripts/tcp_bridge.py)
-exposes a USB node on the LAN, and `hostlib/` adds an encrypted session layer on top.
-The wire contract is in [`docs/tcp-bridge.md`](docs/tcp-bridge.md), with worked examples
-in [`docs/INTEGRATING-AGNOSTIC-LORA-NET.md`](docs/INTEGRATING-AGNOSTIC-LORA-NET.md).
 
 ## Project status
 
@@ -487,7 +480,7 @@ person, for their own mesh first.
 - **Update your nodes together.** The radio format, the console commands and the controller
   protocol can still change between versions.
 - **Feedback is the most useful thing you can give.** Use the
-  [issue forms](https://github.com/thatSFguy/agnostic-lora-net/issues/new/choose): a board report
+  [issue forms](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new/choose): a board report
   after flashing, or a bug report when something is off.
 - **Boards grow, features do not.** Popular boards are being added; ask for yours with the board
   request form. The feature set is complete for what I need, and the work from here is hardening
@@ -496,7 +489,7 @@ person, for their own mesh first.
 
 ## Contributing
 
-The easiest contribution is a **[board report](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml)**:
+The easiest contribution is a **[board report](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_report.yml)**:
 flash a board and say how it went. Bug fixes, new boards, security reports, and docs or test
 improvements are welcome too. Feature requests and feature PRs are not taken
 ([CONTRIBUTING.md](CONTRIBUTING.md) says why).

@@ -1,6 +1,6 @@
 # T-Deck messenger (in the making)
 
-A Reticulum messenger on the LilyGo T-Deck, with ALN as its radio. The screens and the messages
+A Reticulum messenger on the LilyGo T-Deck, with RLM as its radio. The screens and the messages
 exist, but not yet together on the device: there the screens still show made-up people and nothing
 is sent.
 

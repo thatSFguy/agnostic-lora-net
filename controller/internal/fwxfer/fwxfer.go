@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"agnostic-lora-net/controller/internal/blake2b"
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/blake2b"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 // Target states reported by [fwx] status lines (lib/mesh/fwxfer.h FwxState).

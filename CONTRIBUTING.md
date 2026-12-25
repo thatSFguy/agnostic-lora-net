@@ -1,17 +1,17 @@
 # Contributing
 
-This is a one-person project, built for my own mesh first and shared under the MIT license so
-others can use, fork and build on it.
+The goal of this project is Reticulum over LoRa. It is a one-person project, built for my own
+mesh first and shared under the MIT license so others can use, fork and build on it.
 
 ## What helps most
 
 1. **Board reports.** Flashed a board? Say how it went with the
-   [board report form](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml),
+   [board report form](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_report.yml),
    also when everything worked. I do not own every supported board, so these reports are how a
    board goes from "should work" to "works".
 2. **Bug reports and bug fixes**, for behaviour that doesn't match the docs.
 3. **New board support.** Ask for a popular board with the
-   [board request form](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_request.yml),
+   [board request form](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_request.yml),
    or send a PR; see the rules below.
 4. **Security reports**: see [SECURITY.md](SECURITY.md). Please don't open a public issue for a
    vulnerability.
@@ -67,8 +67,11 @@ sold with different ones.
 The name is used unchanged for the PlatformIO env, the files in `boards/` and `variants/`, the
 board lists of the web flasher and the controller, the size budget, and the list in
 `lib/mesh/board_id.h` (add yours at the end: its number goes over the air). In C++ it becomes
-`AGN_BOARD_HELTEC_V4_ESP32S3`. Firmware files are called `agn-<name>`, and on the release page
-they end in the version: `agn-heltec-v4-esp32s3-v0.19.0.bin` (`scripts/release_files.sh`).
+`AGN_BOARD_HELTEC_V4_ESP32S3`. Firmware files are called `<name>`, and on the release page
+they end in the version: `heltec-v4-esp32s3-v0.19.0.bin` (`scripts/release_files.sh`).
+
+The name people see in a list starts with the manufacturer too: `Seeed XIAO ESP32-S3`, not
+`XIAO ESP32-S3`.
 
 ## Keep the core portable and unchanged
 

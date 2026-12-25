@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 // Network-wide retune tracking (docs/remote-config.md §4). The server — not the browser —
 // remembers each remote retune it sent and whether the node ACKed it, so the state survives
-// page reloads and console-buffer scroll, every step lands in agnctl's log, and the gateway retune (the step that strands anyone left behind) is refused until
+// page reloads and console-buffer scroll, every step lands in rlmctl's log, and the gateway retune (the step that strands anyone left behind) is refused until
 // every known remote node has ACKed the same PHY.
 
 const cmdRetune = 6 // CTRL_RETUNE
@@ -52,7 +52,7 @@ type retuneRec struct {
 
 var reRetuneAck = regexp.MustCompile(`^\[ctrl\] ack ([0-9A-Fa-f]{32}) cmd=(\d+) applied=(-?\d+) provisional=\d+ counter=(\d+)`)
 
-// note records a retune step on stderr (agnctl's log).
+// note records a retune step on stderr (rlmctl's log).
 func (s *Server) note(kind, node, msg string) {
 	now := time.Now()
 	fmt.Fprintf(os.Stderr, "%s  %s  [%s] %s\n", now.Format("15:04:05"), node, kind, msg)

@@ -1,4 +1,4 @@
-# Proposal: an ALN node as a drop-in RNode for Reticulum apps
+# Proposal: a mesh node as a drop-in RNode for Reticulum apps
 
 > **[PROPOSAL — largely built; see the Status notes below.]** Written 2026-12-13 from a read of the repo at
 > `de7f66b` and from results in a sibling gateway project (a Reticulum gateway on a Linux
@@ -7,10 +7,10 @@
 
 ## The idea
 
-Reflash a Meshtastic- or MeshCore-class node with ALN and have **any Reticulum app connect
-to it as if it were an RNode**: no ALN-specific code in the app, no `register` / `resolve`,
+Reflash a Meshtastic- or MeshCore-class node with this firmware and have **any Reticulum app connect
+to it as if it were an RNode**: no mesh-specific code in the app, no `register` / `resolve`,
 no tunnel envelope. The app runs Reticulum as it always does; the node stands where the
-LoRa modem would, and the ALN mesh carries the packets with link-quality routing instead
+LoRa modem would, and the mesh carries the packets with link-quality routing instead
 of Reticulum's flooding over a shared channel.
 
 It replaces the **RNode**, not Reticulum. Identities, encryption, links and LXMF stay in
@@ -21,8 +21,7 @@ the app.
 The mesh routes on 16-byte node ids and never looks inside a payload (`Agent.md` §1,
 `lib/mesh/locator_dir.h`). An RNode link is a broadcast pipe with no addressing. So the
 tunnel (`src/main.cpp`, envelope `[addr_type][addr_len][addr][payload]`) makes the client
-name the node for every packet, and `docs/INTEGRATING-AGNOSTIC-LORA-NET.md` §8.2 gives the
-client the work that follows from it:
+name the node for every packet, which leaves the client this work:
 
 - register its destination hashes, and re-register;
 - learn "announce destination → source node" and keep a reverse table for proofs;
@@ -66,7 +65,7 @@ into the node, once.
    from a passing announce is only as good as that announce: the node should check the
    announce's signature before learning from it, or anyone who can inject one can redirect
    a destination's traffic. That is an Ed25519 verify per new announce on the edge node
-   (the node already verifies ALN announces; mind the stack, which that path has overflowed
+   (the node already verifies mesh announces; mind the stack, which that path has overflowed
    before).
    **Status:** implemented as `lib/mesh/rns_edge.*` (with a small SHA-256, needed for
    link ids and packet hashes) and wired in as `kiss auto`; `kiss <id>` keeps the fixed
@@ -112,7 +111,7 @@ into the node, once.
    Still open: with 5 retries at the shorter timeout a node gives up on a silent
    neighbour after about 6 s, not 30 s. Packets to an unknown
    destination are dropped, not buffered.
-3. **Apply the §8.2 rules itself:** unicast to the learned node when the destination is
+3. **Apply those rules itself:** unicast to the learned node when the destination is
    known; pin `link_id → node` on a LINKREQUEST in either direction; keep the reverse entry
    for proofs.
 4. **Distribute announces, under a budget.** This is the hard part and the reason the mesh
@@ -157,12 +156,12 @@ for clients that want addressing in their own hands.
 
 - **Memory:** nRF52 builds are at about 36 % of app flash and 27 % of RAM
   (`docs/size-budget.md`). The destination table exists. The replay store for Reticulum
-  announces is a **new** structure: `ann_cache[8]` in `src/main.cpp` holds ALN's own signed
+  announces is a **new** structure: `ann_cache[8]` in `src/main.cpp` holds the mesh's own signed
   node announces, keyed by source node, and cannot be reused for it. At about 220 B per
   destination, 32 entries is about 7 kB. A link-pin table and the RNode command handler are
   small. *Estimate:* under 10 kB of RAM in all, inside budget, to be confirmed by the CI
   size check.
-- **Bluetooth:** ALN is BLE-only and BLE is built only for nRF52. Apps would use their
+- **Bluetooth:** the firmware is BLE-only and BLE is built only for nRF52. Apps would use their
   BLE RNode transport, not Bluetooth Classic. ESP32 boards (Heltec V4) could not serve a
   phone until BLE is built for them.
 - **Pairing:** the current link requires MITM-protected pairing; an RNode-style connection
@@ -357,9 +356,9 @@ It does not get 500 bytes into two frames.
 `lib/mesh` already compiles and runs on a PC with injected time, and `test/test_mesh` has
 a small synchronous distance-vector simulator. What is missing is a channel: airtime,
 collisions, half-duplex timing, loss. The sibling project has a simulator with those and a
-set of scenarios; the scenarios are worth rebuilding around ALN's real code:
+set of scenarios; the scenarios are worth rebuilding around the real code:
 
-- **forward and reverse paths that differ.** ALN chooses each direction's path from its
+- **forward and reverse paths that differ.** The mesh chooses each direction's path from its
   own cost (Req 3), so paths differ by design, far more often than in a mesh with a
   symmetric cost. The reported failure of Reticulum on RNodes was exactly this: every node
   heard every other, yet when the reply took a different path the sender never got its
@@ -389,7 +388,7 @@ set of scenarios; the scenarios are worth rebuilding around ALN's real code:
    Bluetooth settings first, then pick the device in Sideband or set
    `port = ble://RNode xxxx` for rnsd. A USB host and a BLE host are not served at once:
    a BLE host that has done the handshake takes delivery. The web tools scan for names
-   starting `ALN` or `RNode`, so a node in KISS mode can still be configured over BLE.
+   starting `RLM-` or `RNode`, so a node in KISS mode can still be configured over BLE.
 6. Re-measure the §9 timings at the default PHY; then a three-node bench with paths that
    differ.
 7. Fragment bursts, independently of the above: they speed up every SAR transfer, tunnel
