@@ -1,6 +1,6 @@
-# ALN desktop app
+# RLM desktop app
 
-A desktop app to set up and look after the nodes of an agnostic-LoRa-Net mesh, for Windows,
+A desktop app to set up and look after the nodes of an RLM mesh, for Windows,
 macOS and Linux, built with [Tauri 2](https://tauri.app). It will replace the controller in
 `controller/` and the set-up page in `web/`. Work in progress.
 
@@ -40,8 +40,9 @@ then DTR. A companion in RNode mode is taken back to its console with `C0 FF C0 
 connection pauses until the app closes the port, about 2 to 3 seconds per read.
 
 **Bluetooth.** The firmware's console service, with an encrypted link paired by PIN. Nodes show
-up as `ALN-<name>`, or as `RNode <name>` in RNode mode. Only an answer to `info` shows that a
-device is an ALN node. A node takes one Bluetooth connection, so a phone connected to it is
+up as `RLM-<name>` (`ALN-<name>` up to firmware 0.20),
+or as `RNode <name>` in RNode mode. Only an answer to `info` shows that a
+device is a mesh node. A node takes one Bluetooth connection, so a phone connected to it is
 paused while the app reads it.
 
 | | Windows | macOS | Linux |

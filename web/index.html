@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- index.html: the one web page for agnostic-LoRa-Net nodes. Flash a board, then set it up
+<!-- index.html: the one web page for RLM nodes. Flash a board, then set it up
      as a companion or a repeater over USB. Firmware is served same-origin from ./fw/ (the
      GitHub Pages deploy and scripts/refresh_web_fw.sh stage it there). Needs a secure
      context (HTTPS or localhost) and a Chromium browser for Web Serial / Web Bluetooth.
@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>agnostic-LoRa-Net: flash and set up a node</title>
+<title>RLM, Reticulum LoRa Mesh: flash and set up a node</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1620'/%3E%3Cpath d='M16 8.5 7.5 23h17z' fill='none' stroke='%2358a6ff' stroke-width='2.4'/%3E%3Cg fill='%2358a6ff'%3E%3Ccircle cx='16' cy='8.5' r='4.2'/%3E%3Ccircle cx='7.5' cy='23' r='4.2'/%3E%3Ccircle cx='24.5' cy='23' r='4.2'/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="nrf-dfu.js"></script>
@@ -98,13 +98,13 @@
 </head>
 <body>
 <header>
-  <h1>agnostic-LoRa-Net</h1>
+  <h1>RLM</h1>
   <span id="fwver" class="pill" title="firmware version served from ./fw/">fw …</span>
   <nav>
     <button id="mode-flash" class="on" onclick="setMode('flash')">Flash &amp; set up</button>
     <button id="mode-remote" onclick="setMode('remote')">Remote nodes</button>
     <a href="https://thatsfguy.github.io/reticulum-webclient/" target="_blank" rel="noopener">Web client ↗</a>
-    <a href="https://github.com/thatSFguy/agnostic-lora-net#readme" target="_blank" rel="noopener">Docs ↗</a>
+    <a href="https://github.com/thatSFguy/reticulum-lora-mesh#readme" target="_blank" rel="noopener">Docs ↗</a>
   </nav>
 </header>
 <script>
@@ -289,7 +289,7 @@
       </div>
       <p class="hint">Enabling BLE saves the setting; on most nRF52 boards it only takes effect after a
         <b>reset / power-cycle</b> (the node then boots advertising). ③ On your phone: pair with
-        <b>ALN-…</b> (or <b>RNode …</b> when Reticulum mode is on) and enter the PIN above.</p>
+        <b>RLM-…</b> (<b>ALN-…</b> with older firmware, or <b>RNode …</b> when Reticulum mode is on) and enter the PIN above.</p>
     </div>
 
     <div class="card">
@@ -424,7 +424,7 @@
         and connect to it over Bluetooth, or plug it into a computer and use it as an RNode.
         A repeater: power it and put it up.</p>
       <p class="hint" style="margin-bottom:0"><b>How did it go?</b> A short
-        <a href="https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml" target="_blank" rel="noopener">board report</a>
+        <a href="https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_report.yml" target="_blank" rel="noopener">board report</a>
         helps the next person with this board, also when everything worked.</p>
     </div>
     <div class="row" style="margin-top:16px">
@@ -544,7 +544,7 @@
       plugged in, until it says complete.</b> The page asks before closing and tries to stop the
       computer sleeping, but a closed lid or a hidden tab can still pause it. If that happens
       nothing is lost: press <i>Send image</i> again and only the missing part is sent. For an
-      unattended update use the <code>alnctl</code> program.</p>
+      unattended update use the <code>rlmctl</code> program.</p>
   </div>
 
   <div class="card">
@@ -554,8 +554,8 @@
 </section>
 
 <p class="foot">Needs Chrome or Edge on a computer (Web Serial). Firmware and this page:
-  <a href="https://github.com/thatSFguy/agnostic-lora-net">github.com/thatSFguy/agnostic-lora-net</a>.
-  Trouble, or good news? <a href="https://github.com/thatSFguy/agnostic-lora-net/issues/new/choose">Open an issue</a>.</p>
+  <a href="https://github.com/thatSFguy/reticulum-lora-mesh">github.com/thatSFguy/reticulum-lora-mesh</a>.
+  Trouble, or good news? <a href="https://github.com/thatSFguy/reticulum-lora-mesh/issues/new/choose">Open an issue</a>.</p>
 </main>
 <script src="sixcell.js"></script>
 <script src="hub.js"></script>

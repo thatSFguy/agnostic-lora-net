@@ -24,7 +24,7 @@ export const install = (at, o = {}, state = 'now') => like('install.rs', 'View',
   title: 'The node is restarting', text: 'Silence is normal now.', mood: 'wait', over: false, trial_until: null, log: [note({ ts: now() - 75, text: 'Install command sent.' })] })(o);
 const snapshot = like('gateway.rs', 'Snapshot', { running: true, via: 'USB COM5', gateway: GW, error: null, nodes: {}, asking: null, now: 0, key_pub: '1fcd07ee' + '0'.repeat(56), fw: null });
 export const port = like('serial.rs', 'PortInfo', { name: 'COM7', label: 'USB Serial', usb: '239a:8029', serial: null, family: 'nrf52' });
-export const ble = like('ble.rs', 'BleNode', { address: 'AA:BB:CC:DD:EE:FF', name: 'ALN-Attic', rssi: -60, paired: true });
+export const ble = like('ble.rs', 'BleNode', { address: 'AA:BB:CC:DD:EE:FF', name: 'RLM-Attic', rssi: -60, paired: true });
 export const radio = like('console.rs', 'Radio', { freq_hz: 906625000, bw_hz: 62500, sf: 7, cr: 5, power_dbm: 20, sync: '0x4D', preamble: 16 });
 export const info = like('console.rs', 'NodeInfo', { id: NEW, fw: '0.20.0', built: 'Dec 24', board: 'heltec-v3-esp32s3', name: 'Attic', role: 'repeater', neighbors: 1, routes: 3, blocked: [], cell: null, batt_mv: 4000, batt_pct: 80, batt_note: null,
   sleep: false, lowbatt: [3300, 3600], radio_restarts: 0, arq_dropped: 0, nbrs: [nbr({ id: GW })], rf: radio(), routes_to: [] });

@@ -17,7 +17,7 @@ for b in seeed-xiaowio-esp32s3:ESP32-S3:0 heltec-v3-esp32s3:ESP32-S3:0 heltec-v4
   cp "$BOOT_APP0"                      "$OUT/$name-bootapp0.bin"
   cp ".pio/build/$env/firmware.bin"    "$OUT/$name.bin"
   cat > "$OUT/$name.manifest.json" <<EOF
-{"name":"agnostic-LoRa-Net $name","new_install_prompt_erase":true,"builds":[{"chipFamily":"$chip","parts":[{"path":"$name-bootloader.bin","offset":$boot},{"path":"$name-partitions.bin","offset":32768},{"path":"$name-bootapp0.bin","offset":57344},{"path":"$name.bin","offset":65536}]}]}
+{"name":"RLM $name","new_install_prompt_erase":true,"builds":[{"chipFamily":"$chip","parts":[{"path":"$name-bootloader.bin","offset":$boot},{"path":"$name-partitions.bin","offset":32768},{"path":"$name-bootapp0.bin","offset":57344},{"path":"$name.bin","offset":65536}]}]}
 EOF
 done
 ls -la "$OUT"/*-esp32*

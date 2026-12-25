@@ -1,4 +1,4 @@
-# Mobile-app test procedure (BLE → agnostic-LoRa-Net)
+# Mobile-app test procedure (BLE → RLM)
 
 How to bring up and validate a Reticulum phone app (Sideband, the Reticulum web client, any
 app with an RNode BLE transport) that uses the mesh over **BLE**. The app connects to the
@@ -16,7 +16,7 @@ Read alongside: [`reticulum.md`](reticulum.md) (RNode mode), [`remote-config.md`
    or console `ble on` + `blepin <6 digits>`.
 3. Pair the phone with the node in the OS Bluetooth settings using that PIN. The node
    advertises as `RNode <node name>`, or `RNode` and the first 4 hex of its id if unnamed
-   (`ALN-…` while RNode mode is off).
+   (`RLM-…` while RNode mode is off).
 4. Confirm the mesh is up: each node's heartbeat shows `nbrs>=1 routes>=…`.
 
 ---

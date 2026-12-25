@@ -1,6 +1,6 @@
 # Connecting Reticulum to a node
 
-The goal of agnostic-LoRa-Net is to carry [Reticulum](https://reticulum.network) over LoRa.
+The goal of RLM (Reticulum LoRa Mesh) is to carry [Reticulum](https://reticulum.network) over LoRa.
 A node with RNode mode on presents itself to the host as a stock RNode, so Reticulum,
 Sideband, MeshChat and the Reticulum web client use it unmodified, over USB or Bluetooth.
 There is no bridge to run and no custom interface to install.

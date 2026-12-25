@@ -1,4 +1,4 @@
-# Identity vs. locator — where addresses live in agnostic-LoRa-Net
+# Identity vs. locator — where addresses live in RLM
 
 A design boundary that's load-bearing for both the firmware and the Reticulum apps riding
 on the mesh. Short version: **the mesh routes on *locators*

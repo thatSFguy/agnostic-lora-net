@@ -5,7 +5,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 // Firmware is served same-origin from ./fw/ (the Pages deploy + refresh_web_fw.sh stage it
-// there; the alnctl dashboard serves /fw/ itself).
+// there; the rlmctl dashboard serves /fw/ itself).
 // A board's files are called after its value in the list (the PlatformIO env).
 const boardFile = board => board;
 // ESP32 boards don't use the nRF52 serial-DFU path: they flash via ESP Web Tools (Web Serial),
@@ -205,7 +205,7 @@ function makeConn() {
       return 'USB';
     },
     async ble() {
-      dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ALN'},{namePrefix:'RNode'}], optionalServices:[NUS]});
+      dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'RLM-'},{namePrefix:'ALN-'},{namePrefix:'RNode'}], optionalServices:[NUS]});
       const srv = await (await dev.gatt.connect()).getPrimaryService(NUS);
       const rx = await srv.getCharacteristic(NUS_RX), tx = await srv.getCharacteristic(NUS_TX);
       await tx.startNotifications();
@@ -296,8 +296,8 @@ prov.onLine = t => {
   for (const a of [...asks]) if (a.re.test(t)) a.done(t);
   if (typeof remoteLine === 'function') remoteLine(t);
   let m;
-  // Node id = the full 32-hex from id=/node=/registered…at; fall back to the ALN- adv name.
-  if ((m=t.match(/(?:\bid=|node[= ]|registered.* at )([0-9A-F]{8,64})/i)) || (m=t.match(/ALN-([0-9A-F]{8,64})/i))) {
+  // Node id = the full 32-hex from id=/node=/registered…at; fall back to the RLM- adv name.
+  if ((m=t.match(/(?:\bid=|node[= ]|registered.* at )([0-9A-F]{8,64})/i)) || (m=t.match(/(?:RLM|ALN)-([0-9A-F]{8,64})/i))) {
     provNodeId = m[1].toUpperCase(); $('provNode').textContent = provNodeId; $('provNode').className='pill ok';
   }
   if ((m=t.match(/^fw[= ](\S+)/))) $('provFw').textContent='fw '+m[1];
@@ -335,7 +335,7 @@ prov.onLine = t => {
     if(on){ mark('ck-pin','ok','✓ BLE on'); bleEnableTried=false; }
     else if(bleEnableTried){ mark('ck-pin','warn','saved — RESET the node to advertise');
       plog('runtime BLE-enable didn’t take (known on these boards). The setting is SAVED —'
-         +' press the node’s RESET button / power-cycle it, and it boots advertising as ALN-…'); } }
+         +' press the node’s RESET button / power-cycle it, and it boots advertising as RLM-…'); } }
   // radio config:  [rf] freq_hz=… bw_hz=… sf=… cr=… power_dbm=… sync=0x4D preamble=… (active)
   if (t.startsWith('[rf]') && t.includes('(active)')) {
     const g=k=>{ const mm=t.match(new RegExp(k+'=(-?(?:0x)?[0-9A-Fa-f]+)')); return mm?mm[1]:null; };

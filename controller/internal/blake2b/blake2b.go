@@ -1,5 +1,5 @@
 // Package blake2b is a small unkeyed BLAKE2b (RFC 7693) with a variable digest length,
-// because the standard library has none and alnctl takes no dependencies. It exists for
+// because the standard library has none and rlmctl takes no dependencies. It exists for
 // the firmware-update manifest, which carries a 28-byte (BLAKE2b-224) image hash.
 package blake2b
 

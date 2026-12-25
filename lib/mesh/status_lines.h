@@ -9,7 +9,7 @@
 namespace mesh {
 
 struct NodeStatus {
-    const char* title = "";          // friendly name, or ALN-<id>
+    const char* title = "";          // friendly name, or RLM-<id>
     unsigned nodes = 0, direct = 0;  // other nodes reachable / heard directly
     int      rssi_best = 0, rssi_worst = 0;   // of the nodes heard directly, dBm
     uint32_t sent = 0, heard = 0;    // radio frames

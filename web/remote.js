@@ -202,7 +202,7 @@ $('rem_key_export').onclick = () => {
     controllerCounter: localStorage.getItem('agn-ctrl-counter') || '0' };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
-  a.download = 'agnlora-controller-backup.json'; a.click();
+  a.download = 'rlm-controller-backup.json'; a.click();
 };
 $('rem_key_import').onclick = () => $('rem_key_file').click();
 $('rem_key_file').onchange = async e => {

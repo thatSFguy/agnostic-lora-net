@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Popular boards that MeshCore already supports come first. The hardware must be at least as good as a
-        Pro Micro nRF52840 with an SX1262 ([details](https://github.com/thatSFguy/agnostic-lora-net/blob/main/CONTRIBUTING.md#new-boards-must-be-at-least-as-good-as-a-pro-micro)).
+        Pro Micro nRF52840 with an SX1262 ([details](https://github.com/thatSFguy/reticulum-lora-mesh/blob/main/CONTRIBUTING.md#new-boards-must-be-at-least-as-good-as-a-pro-micro)).
   - type: input
     id: board
     attributes:

@@ -1,16 +1,16 @@
-// Command alnctl is the Phase 4 controller (Go, laptop-first). It reads a tethered
+// Command rlmctl is the Phase 4 controller (Go, laptop-first). It reads a tethered
 // node's console stream (or replays a saved log), builds the live topology, passively
 // records RF-utilisation/chattiness data, and — with a controller key — signs and pushes
 // POWER/BLOCK commands into the mesh. See controller/README.md.
 //
 //	# live: collect + capture + issue signed commands (interactive, on stdin):
-//	alnctl -port /dev/ttyACM0 -csv capture.csv
+//	rlmctl -port /dev/ttyACM0 -csv capture.csv
 //	# reuse the browser controller key from a map-app backup (one time):
-//	alnctl -port /dev/ttyACM0 -import-backup agnlora-controller-backup.json
+//	rlmctl -port /dev/ttyACM0 -import-backup rlm-controller-backup.json
 //	# production: mint a fresh controller key:
-//	alnctl -port /dev/ttyACM0 -mint
+//	rlmctl -port /dev/ttyACM0 -mint
 //	# replay a saved console log (no hardware, no commands):
-//	alnctl -file session.log
+//	rlmctl -file session.log
 //
 // Interactive commands (serial mode): power <id> <dbm> | confirm <id> <dbm> |
 // block <recip> <victim> [ttlMin] | unblock <recip> <victim> | pub | help
@@ -33,14 +33,14 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"agnostic-lora-net/controller/internal/capture"
-	"agnostic-lora-net/controller/internal/commander"
-	"agnostic-lora-net/controller/internal/fwxfer"
-	"agnostic-lora-net/controller/internal/httpd"
-	"agnostic-lora-net/controller/internal/ingest"
-	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/sign"
-	"agnostic-lora-net/controller/internal/topo"
+	"reticulum-lora-mesh/controller/internal/capture"
+	"reticulum-lora-mesh/controller/internal/commander"
+	"reticulum-lora-mesh/controller/internal/fwxfer"
+	"reticulum-lora-mesh/controller/internal/httpd"
+	"reticulum-lora-mesh/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/keystore"
+	"reticulum-lora-mesh/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/topo"
 )
 
 func main() {
@@ -191,7 +191,7 @@ func main() {
 	if serial {
 		srcName = *port
 	}
-	fmt.Fprintf(os.Stderr, "alnctl: reading %s → capture %s (Ctrl-C to stop)\n", srcName, *csvPath)
+	fmt.Fprintf(os.Stderr, "rlmctl: reading %s → capture %s (Ctrl-C to stop)\n", srcName, *csvPath)
 
 	lines := src.Lines()
 	sumTick := time.NewTicker(*summary)

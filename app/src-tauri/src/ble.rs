@@ -9,9 +9,10 @@
 //!   notifications. In RNode mode this holds until the first 0xC0 of the connection, so the app
 //!   sends only text and never the USB escape bytes.
 //! - The node takes one Bluetooth connection: while the app is connected, a phone cannot be.
-//! - Nodes advertise as "ALN-<name>" or "ALN-<first 8 hex of the id>", and in RNode mode as
+//! - Nodes advertise as "RLM-<name>" or "RLM-<first 8 hex of the id>" ("ALN-" up to firmware
+//!   0.20), and in RNode mode as
 //!   "RNode <name>" or "RNode <first 4 hex>" (`lib/mesh/ble_name.h`). A stock RNode uses the
-//!   same prefix: only a reply to `info` shows that a device is an ALN node.
+//!   same prefix: only a reply to `info` shows that a device is a mesh node.
 //!
 //! Pairing: on Windows the app pairs itself with the PIN the operator types (WinRT custom
 //! pairing). macOS asks for the PIN in its own dialog when the link first needs encryption.
@@ -63,7 +64,7 @@ pub async fn scan(secs: u64) -> Result<Vec<BleNode>, String> {
     let mut out = Vec::new();
     for p in a.peripherals().await.map_err(e)? {
         let Ok(Some(pr)) = p.properties().await else { continue };
-        let Some(name) = pr.local_name.filter(|n| n.starts_with("ALN-") || n.starts_with("RNode ")) else { continue };
+        let Some(name) = pr.local_name.filter(|n| n.starts_with("RLM-") || n.starts_with("ALN-") || n.starts_with("RNode ")) else { continue };
         let address = pr.address.to_string();
         out.push(BleNode { paired: paired(&address).await, address, name, rssi: pr.rssi });
     }

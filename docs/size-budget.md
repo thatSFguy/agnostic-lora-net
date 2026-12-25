@@ -64,7 +64,7 @@ Baselines were captured from the `main` CI build of v0.15.0
   over SPI1): about 9 kB flash and 5 kB RAM over its baseline, inside the budget, which is unchanged.
 - 2026-12: `heltec-t114-nrf52840` (Heltec Mesh Node T114) and `rak-3401-nrf52840`
   (RAK3401 + RAK13302 1 W radio) added. Budgets are baseline + 10%.
-- 2026-12: `why-2025badge-esp32c6` added (WHY2025 badge, ALN on its ESP32-C6). Built with Arduino
+- 2026-12: `why-2025badge-esp32c6` added (WHY2025 badge, on its ESP32-C6). Built with Arduino
   core 3.1.3 (pioarduino 53.03.13-1), Bluetooth included; 26% of its 3.3 MB program slot. Budgets
   are baseline + 10%.
 - 2026-12: `seeed-solar-nrf52840` added (Seeed SenseCAP Solar Node P1 / P1-Pro). Budgets are baseline + 10%.

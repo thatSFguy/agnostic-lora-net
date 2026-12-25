@@ -41,11 +41,11 @@ export class Mesh {
     if (c === 'info') this.say('fw 0.18.0-60-gtest  built today', 'board heltec-v3-esp32s3', `node ${GW}  neighbors=1 routes=3 blocked=0  role=companion  name=${this.name}`,
       `  nbr ${SOLAR}  q_rx=100 q_tx=100 (x100)  myAlias=245 theirAlias=220 rssi=-71 snr=12`,
       `  route dst=${GW} via=${GW} cost=0 hops=0`, `  route dst=${SOLAR} via=${SOLAR} cost=16 hops=1`, `  route dst=${FAR} via=${SOLAR} cost=32 hops=2`);
-    else if (c === 'name') { if (a === 'clear') { this.name = ''; this.say('name cleared — advertising ALN-<id>'); }
-      else if (a) { this.name = l.slice(5); this.say('name set: ' + this.name); } else this.say('name: ' + (this.name || '(none — ALN-<id>)')); }
+    else if (c === 'name') { if (a === 'clear') { this.name = ''; this.say('name cleared — advertising RLM-<id>'); }
+      else if (a) { this.name = l.slice(5); this.say('name set: ' + this.name); } else this.say('name: ' + (this.name || '(none — RLM-<id>)')); }
     else if (c === 'rf') this.say('[rf] freq_hz=906625024 bw_hz=62500 sf=7 cr=5 power_dbm=22 sync=0x4D preamble=16 (active)');
     else if (/^ble/.test(c) && !this.hasBle) this.say('unknown cmd: ' + c);
-    else if (c === 'ble') { if (a) this.ble = a === 'on'; this.say(`BLE name=ALN-${this.name} id=${GW} advertising=${+this.ble} connected=0 PIN=374097`); }
+    else if (c === 'ble') { if (a) this.ble = a === 'on'; this.say(`BLE name=RLM-${this.name} id=${GW} advertising=${+this.ble} connected=0 PIN=374097`); }
     else if (c === 'sleep') { if (a) this.sleep = a === 'on'; this.say(this.sleep ? 'sleep on (MCU sleeps between radio events)' : 'sleep off'); }
     else if (c === 'lowbatt') this.say(a && a !== 'off' && (+a < 2800 || +a > 4000) ? 'usage: lowbatt <2800..4000 mV> [<resume mV>] | lowbatt off' : 'lowbatt off  (battery now 0 mV)');
     else if (c === 'loc') { if (a) this.loc = a; this.say('loc ' + (this.loc || 'off')); }

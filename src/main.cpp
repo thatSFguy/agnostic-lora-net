@@ -1,4 +1,4 @@
-// main.cpp — agnostic-LoRa-Net node firmware.
+// main.cpp — RLM node firmware.
 //
 // Each node beacons periodically; every beacon carries the node's announce
 // (neighbour reports + distance-vector table), and every received frame's RSSI/SNR
@@ -466,7 +466,7 @@ static void kiss_cfg_save() {
     store_save(KISS_PATH, &want, sizeof(want));
 }
 
-// Operator-set "friendly" name (e.g. "Rob's Gateway"). Empty => fall back to ALN-<id>.
+// Operator-set "friendly" name (e.g. "Rob's Gateway"). Empty => fall back to RLM-<id>.
 // It IS the BLE advertised name, and is reported in telemetry/info so the controller and
 // web apps show it as the node's alias instead of the raw hex id. Set with `name <text>`.
 static const uint8_t  AGN_NAME_MAX = 20;
@@ -841,9 +841,9 @@ static void ble_stop_adv() {
 // on per node, on demand, from the management console (`ble on`). Lazy + idempotent:
 // the SoftDevice is only enabled the first time BLE is actually turned on, so a node
 // that never uses BLE pays no runtime/power cost (Req 4) — just the flash it occupies.
-// Build the BLE advertised name. ALWAYS prefixed "ALN-" — the mobile app (and the web
+// Build the BLE advertised name. ALWAYS prefixed "RLM-" — the mobile app (and the web
 // config apps) scan/filter on that prefix. Friendly name when the operator set one, else a
-// short id slice ("ALN-<8hex>"). The name is NOT an id source — the app reads the full
+// short id slice ("RLM-<8hex>"). The name is NOT an id source — the app reads the full
 // 32-hex id from `registered … at <node>` / `[hb] node=` after connecting.
 static const size_t BLE_NAME_BUF = mesh::BLE_NAME_BUF;
 static_assert(AGN_NAME_MAX == mesh::BLE_NAME_FRIENDLY_MAX, "the Bluetooth name buffer is sized for the friendly name");
@@ -873,10 +873,10 @@ static void ble_setup() {
     // fast; enforcement against drift/starvation is ble_conn_param_tick() (BR-11).
     Bluefruit.Periph.setConnIntervalMS(15, 30);
     // The BLE name must fit the 31-byte legacy advertising / scan-response payload (a Complete
-    // Local Name adds 2 AD bytes). The full 32-hex id would overflow ("ALN-"+32 = 36), so the
-    // default uses a short id slice ("ALN-<8hex>"); a friendly name is capped at 20 chars
-    // ("ALN-"+20 = 24, fits). The "ALN-" prefix is the app's scan filter (see ble_adv_name).
-    char nm[BLE_NAME_BUF]; ble_adv_name(nm, sizeof(nm));   // always "ALN-…" (app scan filter)
+    // Local Name adds 2 AD bytes). The full 32-hex id would overflow ("RLM-"+32 = 36), so the
+    // default uses a short id slice ("RLM-<8hex>"); a friendly name is capped at 20 chars
+    // ("RLM-"+20 = 24, fits). The "RLM-" prefix is the app's scan filter (see ble_adv_name).
+    char nm[BLE_NAME_BUF]; ble_adv_name(nm, sizeof(nm));   // always "RLM-…" (app scan filter)
     Bluefruit.setName(nm);
     Bluefruit.Security.setPIN(ble_pin);             // static passkey -> phone must enter it
     Bluefruit.Periph.setConnectCallback(ble_connect_cb);
@@ -3510,14 +3510,14 @@ static void handle_command(char* line) {
         while (rest && *rest == ' ') rest++;   // trim leading space
         if (rest && !strcmp(rest, "clear")) {
             node_name[0] = 0; node_cfg_save();
-            Serial.println("name cleared — advertising ALN-<id>");
+            Serial.println("name cleared — advertising RLM-<id>");
         } else if (rest && *rest) {
             strncpy(node_name, rest, AGN_NAME_MAX); node_name[AGN_NAME_MAX] = 0;
             node_cfg_save();
             char l[48]; snprintf(l, sizeof(l), "name set: %s", node_name); Serial.println(l);
             ble_rename();
         } else {
-            char l[48]; snprintf(l, sizeof(l), "name: %s", node_name[0] ? node_name : "(none — ALN-<id>)");
+            char l[48]; snprintf(l, sizeof(l), "name: %s", node_name[0] ? node_name : "(none — RLM-<id>)");
             Serial.println(l);
         }
     } else if (!strcmp(cmd, "net")) {          // net | net beacon <seconds>|auto
@@ -4074,7 +4074,7 @@ static void console_exec(char* line, Print* out) {
 // open is not read either, so what the console printed last stays in the output FIFO.
 // Meaningful only while the console prints, i.e. not in RNode mode.
 // With a separate serial chip there is nothing to see at all: the port counts as open for 30 s
-// after the host last sent something. alnctl asks every 3 s; the set-up page wakes the node again.
+// after the host last sent something. rlmctl asks every 3 s; the set-up page wakes the node again.
 static uint32_t usb_rx_ms = 0;
 static bool usb_port_open() {
 #if defined(AGN_USB_UART)
@@ -4310,7 +4310,7 @@ void setup() {
 #ifdef AGN_SCREEN
     screen.begin();
     Serial.println(screen.present() ? "screen: found" : "screen: none");
-    screen.message("agnostic LoRa net", AGN_FW_VERSION);
+    screen.message("RLM", AGN_FW_VERSION);
 #endif
     Serial.println("initializing radio...");
     Serial.flush();
@@ -4427,7 +4427,7 @@ static void screen_tick() {
     if (!screen.is_on() || (int32_t)(millis() - next_ms) < 0) return;
     next_ms = millis() + 1000;
     mesh::NodeStatus s;
-    char id[33], nm[16]; nid_hex(my_id, id); snprintf(nm, sizeof(nm), "ALN-%.8s", id);
+    char id[33], nm[16]; nid_hex(my_id, id); snprintf(nm, sizeof(nm), "RLM-%.8s", id);
     s.title = node_name[0] ? node_name : nm;
     s.nodes = router->routes().count() ? router->routes().count() - 1u : 0;
     for (uint8_t i = 0; i < mesh::MAX_NEIGHBORS; i++) {

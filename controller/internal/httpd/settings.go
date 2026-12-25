@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
 // setValue maps a "set" request onto a CTRL_SET key + validated 32-byte value. Every range

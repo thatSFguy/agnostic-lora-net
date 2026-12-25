@@ -97,7 +97,7 @@ jobs:
           projectPath: app
           tauriScript: cargo tauri
           tagName: ${{ github.ref_type == 'tag' && 'app-v__VERSION__' || '' }}
-          releaseName: "ALN desktop app v__VERSION__"
+          releaseName: "RLM desktop app v__VERSION__"
           releaseBody: "Desktop app. Unsigned: on macOS right-click > Open the first time; on Windows choose More info > Run anyway."
           releaseDraft: true
           args: ${{ matrix.args }}

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"agnostic-lora-net/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/ingest"
 )
 
 // Node is one mesh node as the controller currently understands it.

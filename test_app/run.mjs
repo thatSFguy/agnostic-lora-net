@@ -87,7 +87,7 @@ const withNode = (id, o, snap = F.mesh()) => { Object.assign(snap.nodes[id], o);
 
 // Every situation a person can be in, for the tests that go through all of them.
 const STATES = {
-  'no gateway': () => fresh({ snap: F.nothing(), ports: [F.port()], ble: [F.ble(), F.ble({ address: '11:22:33:44:55:66', name: 'ALN-New', paired: false })] }).then(() => click('#scan')),
+  'no gateway': () => fresh({ snap: F.nothing(), ports: [F.port()], ble: [F.ble(), F.ble({ address: '11:22:33:44:55:66', name: 'RLM-New', paired: false })] }).then(() => click('#scan')),
   'firmware tab, no gateway': () => fresh({ snap: F.nothing() }).then(() => click('#tab-fw')),
   'network': () => fresh(),
   'nearby nodes open': () => fresh({ ports: [F.port()] }).then(() => click('#sidebtn')),

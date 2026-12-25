@@ -22,6 +22,7 @@ desktop-app-brief.md
 
 # Controller key backup (SECRET — the network WRITE credential; never commit)
 agnlora*.json
+*controller-backup.json
 agnlora-controller-backup.json
 *controller-backup*.json
 
@@ -33,8 +34,8 @@ controller/policy.jsonl
 controller/*.jsonl
 controller/*.log
 controller/state/
-controller/cmd/alnctl/state/
-controller/alnctl
+controller/cmd/rlmctl/state/
+controller/rlmctl
 # the same under the old name: a key may still be there
 controller/cmd/agnctl/state/
 controller/agnctl

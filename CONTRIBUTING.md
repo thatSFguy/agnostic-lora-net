@@ -6,12 +6,12 @@ mesh first and shared under the MIT license so others can use, fork and build on
 ## What helps most
 
 1. **Board reports.** Flashed a board? Say how it went with the
-   [board report form](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_report.yml),
+   [board report form](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_report.yml),
    also when everything worked. I do not own every supported board, so these reports are how a
    board goes from "should work" to "works".
 2. **Bug reports and bug fixes**, for behaviour that doesn't match the docs.
 3. **New board support.** Ask for a popular board with the
-   [board request form](https://github.com/thatSFguy/agnostic-lora-net/issues/new?template=board_request.yml),
+   [board request form](https://github.com/thatSFguy/reticulum-lora-mesh/issues/new?template=board_request.yml),
    or send a PR; see the rules below.
 4. **Security reports**: see [SECURITY.md](SECURITY.md). Please don't open a public issue for a
    vulnerability.

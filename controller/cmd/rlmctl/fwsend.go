@@ -13,16 +13,16 @@ import (
 	"syscall"
 	"time"
 
-	"agnostic-lora-net/controller/internal/commander"
-	"agnostic-lora-net/controller/internal/fwxfer"
-	"agnostic-lora-net/controller/internal/ingest"
-	"agnostic-lora-net/controller/internal/keystore"
-	"agnostic-lora-net/controller/internal/sign"
+	"reticulum-lora-mesh/controller/internal/commander"
+	"reticulum-lora-mesh/controller/internal/fwxfer"
+	"reticulum-lora-mesh/controller/internal/ingest"
+	"reticulum-lora-mesh/controller/internal/keystore"
+	"reticulum-lora-mesh/controller/internal/sign"
 )
 
-const fwsendUsage = `usage: alnctl fwsend -serial <port> -target <32 hex id> -image <app.bin> [-key <file>] [-keydir state] [-no-install] [-kiss-exit]
+const fwsendUsage = `usage: rlmctl fwsend -serial <port> -target <32 hex id> -image <app.bin> [-key <file>] [-keydir state] [-no-install] [-kiss-exit]
 
-  -key      controller key: a backup JSON ("Back up key to a file" in the web page, or alnctl -export)
+  -key      controller key: a backup JSON ("Back up key to a file" in the web page, or rlmctl -export)
             or a file of 64 hex characters (the Ed25519 seed). Default: the key in -keydir.
   -kiss-exit  first send C0 FF C0 0A, which takes a gateway out of RNode/KISS mode back to the console.`
 

@@ -42,7 +42,7 @@ fn now() -> u32 {
 }
 
 /// Read a key from what the operator picked: the old controller's `controller.json`, a browser
-/// or `alnctl -export` backup (`controllerKey.priv`, base64 PKCS#8), or a bare 64-hex seed.
+/// or `rlmctl -export` backup (`controllerKey.priv`, base64 PKCS#8), or a bare 64-hex seed.
 /// Returns the key and, from controller.json, its counter and allowlists (by key, by id).
 type Lists = (BTreeMap<String, i64>, BTreeMap<String, i64>);
 fn parse_any(text: &str) -> Result<(SigningKey, u32, Lists), String> {
