@@ -17,6 +17,7 @@
 #if defined(ESP32)
 
 #include <LittleFS.h>
+#include <sys/stat.h>
 
 enum { FILE_O_READ = 0, FILE_O_WRITE = 1 };
 
@@ -29,7 +30,13 @@ public:
         mounted_ = LittleFS.begin(/*formatOnFail=*/true);
         return mounted_;
     }
-    bool remove(const char* path) { return LittleFS.remove(path); }
+    // The core logs an error for a file that is not there; for a setting never saved that is normal.
+    static bool there(const char* path) {
+        char full[48]; struct stat st;
+        snprintf(full, sizeof(full), "/littlefs%s", path);   // where LittleFS.begin() mounts it
+        return stat(full, &st) == 0;
+    }
+    bool remove(const char* path) { return there(path) && LittleFS.remove(path); }
 private:
     bool mounted_ = false;
 };
@@ -43,6 +50,7 @@ public:
     AgnFile() {}
     explicit AgnFile(AgnFS&) {}
     bool open(const char* path, int mode) {
+        if (mode != FILE_O_WRITE && !AgnFS::there(path)) return false;
         f_ = LittleFS.open(path, mode == FILE_O_WRITE ? "w" : "r");
         return (bool)f_;
     }

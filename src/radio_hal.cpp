@@ -49,8 +49,8 @@ static inline void fem_set_tx(bool) {}
 // The compile-time network defaults (board_config.h §"Network-wide PHY").
 RadioCfg radio_default_config() {
     RadioCfg c;
-    c.freq_hz    = (uint32_t)lroundf(PHY_FREQ_MHZ * 1.0e6f);
-    c.bw_hz      = (uint32_t)lroundf(PHY_BW_KHZ * 1000.0f);
+    c.freq_hz    = (uint32_t)lround(PHY_FREQ_MHZ * 1.0e6);
+    c.bw_hz      = (uint32_t)lround(PHY_BW_KHZ * 1.0e3);
     c.sf         = PHY_SF;
     c.cr         = PHY_CODING_RATE;
     c.power_dbm  = LORA_DEFAULT_TX_POWER_DBM;

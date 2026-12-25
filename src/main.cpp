@@ -22,6 +22,7 @@
 #include "announce_codec.h"
 #include "forwarder.h"
 #include "link_arq.h"
+#include "rf_input.h"
 #include "telemetry.h"
 #include "kiss.h"
 #include "kiss_pause.h"
@@ -3791,8 +3792,8 @@ static void handle_command(char* line) {
             rf_print(rf_work, "staged defaults — rf apply to commit");
         } else if (v) {
             bool ok = true;
-            if      (!strcmp(a, "freq"))     rf_work.freq_hz    = (uint32_t)strtoul(v, nullptr, 10);
-            else if (!strcmp(a, "bw"))       rf_work.bw_hz      = (uint32_t)lroundf(atof(v) * 1000.0f);
+            if      (!strcmp(a, "freq"))     { uint32_t hz = mesh::rf_freq_hz(v); if (hz) rf_work.freq_hz = hz; else { ok = false; Serial.println("[rf] freq: Hz or MHz, e.g. 906625000 or 906.625"); } }
+            else if (!strcmp(a, "bw"))       { uint32_t hz = mesh::rf_bw_hz(v); if (hz) rf_work.bw_hz = hz; else { ok = false; Serial.println("[rf] bw: Hz or kHz, e.g. 62500 or 62.5"); } }
             else if (!strcmp(a, "sf"))       rf_work.sf         = (uint8_t)atoi(v);
             else if (!strcmp(a, "cr"))       rf_work.cr         = (uint8_t)atoi(v);
             else if (!strcmp(a, "power") || !strcmp(a, "pwr")) rf_work.power_dbm = (int8_t)atoi(v);
