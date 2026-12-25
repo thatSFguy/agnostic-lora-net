@@ -7,6 +7,7 @@ pub mod console;
 pub mod db;
 pub mod fwup;
 pub mod gateway;
+pub mod install;
 pub mod keystore;
 pub mod sign;
 pub mod serial;
@@ -266,21 +267,28 @@ async fn fw_start(
             return Err("This node is the gateway: update it over USB with the web flasher".into());
         }
     }
-    let img = match (file, board) {
+    // the version is read with the image, and believed only if it is in it
+    let (img, version) = match (file, board) {
         (Some(b64), _) => {
             use base64::Engine;
-            base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| "The file could not be read")?
+            base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| "The file could not be read").map(|i| (i, None))?
         }
         (None, Some(b)) => {
             if !b.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
                 return Err("Unknown board".into());
             }
-            tauri::async_runtime::spawn_blocking(move || fw_get(&format!("{b}.app.bin"), fwup::MAX_IMAGE as u64 + 1))
-                .await
-                .map_err(err)??
+            tauri::async_runtime::spawn_blocking(move || {
+                let img = fw_get(&format!("{b}.app.bin"), fwup::MAX_IMAGE as u64 + 1)?;
+                let v = fw_get("version.txt", 200).map(|v| String::from_utf8_lossy(&v).trim().to_string()).ok();
+                let v = v.filter(|v| install::image_has(&img, v));
+                Ok::<_, String>((img, v))
+            })
+            .await
+            .map_err(err)??
         }
         _ => return Err("Pick a board or a file".into()),
     };
+    let label = version.as_ref().map_or_else(|| label.clone(), |v| format!("{label} ({v})"));
     fwup::check_image(&img)?;
     let hash = fwup::image_hash(&img);
     let gw = state.gw.lock().unwrap();
@@ -295,7 +303,7 @@ async fn fw_start(
         (sign::ctrlsend(&sign::set(&target, sign::SET_FW, fwup::manifest_value(img.len(), &hash), counter, ks.key())), counter)
     };
     let row = db::add_command(&state.db.lock().unwrap(), gateway::now(), &id, "Firmware image", &shown, counter)?;
-    let t = fwup::Transfer::new(&id, label, img, hash, std::time::Instant::now(), gateway::now());
+    let t = fwup::Transfer::new(&id, label, version, img, hash, std::time::Instant::now(), gateway::now());
     g.fw_begin(t, line, pending("Firmware image", &shown, sign::CMD_SET, counter, None, false, row))?;
     let _ = app.emit("gateway", g.snapshot());
     Ok(())
@@ -323,9 +331,8 @@ fn fw_install(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), S
         let counter = ks.next()?;
         (sign::ctrlsend(&sign::set(&target, sign::SET_FWGO, fwup::install_value(&hash), counter, ks.key())), counter)
     };
-    let row = db::add_command(&state.db.lock().unwrap(), gateway::now(), &id, "Install firmware", "restart into it", counter)?;
-    g.send_command(&id, line, pending("Install firmware", "restart into it", sign::CMD_SET, counter, None, false, row))?;
-    g.fw_installing();
+    let row = db::add_command(&state.db.lock().unwrap(), gateway::now(), &id, gateway::INSTALL, "restart into it", counter)?;
+    g.fw_install(&id, line, pending(gateway::INSTALL, "restart into it", sign::CMD_SET, counter, None, false, row))?;
     let _ = app.emit("gateway", g.snapshot());
     Ok(())
 }

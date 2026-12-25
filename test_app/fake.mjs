@@ -15,7 +15,13 @@ export const pending = like('gateway.rs', 'Pending', { what: 'Name', value: 'x',
 export const outcome = like('gateway.rs', 'Outcome', { what: 'Name', value: 'x', result: 'applied', note: null, ts: 0, confirm_until: null, dbm: null });
 export const node = like('gateway.rs', 'NodeView', { id: '', status: null, status_ts: null, batt: null, batt_ts: null, asked: 5, answered: 5, missed_in_row: 0, last_asked: null, hops: 1, is_gateway: false,
   pub_hex: null, verified: true, acl: 'allowed', pending: null, last: null, power_kept: null, power_sent_ts: null });
-export const fw = like('fwup.rs', 'View', { target: NEAR, image: 'RAK4631 (0.20.0)', size: 352000, hash: 'ab', total: 1834, have: 612, phase: 'sending', text: '612 of 1834 chunks', started_ts: 0, rate: 168, eta_s: 1400 });
+export const fw = like('fwup.rs', 'View', { target: NEAR, image: 'RAK4631 (0.20.0)', size: 352000, hash: 'ab', total: 1834, have: 612, phase: 'sending', text: '612 of 1834 chunks', started_ts: 0, rate: 168, eta_s: 1400, install: null });
+export const step = like('install.rs', 'Step', { name: '', state: 'todo' });
+export const note = like('install.rs', 'Note', { ts: 0, text: '' });
+const STEPS = ['Install command accepted', 'Restarting and swapping the firmware', 'Back on the air', 'Running the new firmware', 'Trial passed: the node keeps it'];
+/// An install with the steps before `at` done and `at` under way (or `bad`)
+export const install = (at, o = {}, state = 'now') => like('install.rs', 'View', { sent_ts: now() - 75, steps: STEPS.map((name, i) => step({ name, state: i < at ? 'done' : i > at ? 'todo' : state })),
+  title: 'The node is restarting', text: 'Silence is normal now.', mood: 'wait', over: false, trial_until: null, log: [note({ ts: now() - 75, text: 'Install command sent.' })] })(o);
 const snapshot = like('gateway.rs', 'Snapshot', { running: true, via: 'USB COM5', gateway: GW, error: null, nodes: {}, asking: null, now: 0, key_pub: '1fcd07ee' + '0'.repeat(56), fw: null });
 export const port = like('serial.rs', 'PortInfo', { name: 'COM7', label: 'USB Serial', usb: '239a:8029', serial: null, family: 'nrf52' });
 export const ble = like('ble.rs', 'BleNode', { address: 'AA:BB:CC:DD:EE:FF', name: 'ALN-Attic', rssi: -60, paired: true });
@@ -40,6 +46,7 @@ export const nothing = () => snapshot({ running: false, via: null, gateway: null
 
 /// Runs in the page before its own scripts. Reading a field the native side does not send throws.
 export const BACKEND = `(() => {
+  addEventListener('securitypolicyviolation', e => setTimeout(() => { throw new Error('blocked by the page\\'s security rules: ' + e.violatedDirective + ' ' + e.sample + ' ' + e.blockedURI); }));
   const strict = (o, at) => { if (!o || typeof o !== 'object') return o;
     if (Array.isArray(o)) return o.map((x, i) => strict(x, at + '[]'));
     const dict = at.endsWith('.nodes') || at === 'placed', c = {}; for (const k in o) c[k] = strict(o[k], at + '.' + (dict ? '*' : k));
