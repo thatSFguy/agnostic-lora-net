@@ -70,6 +70,7 @@ async function doFlash() {
     setStep(2);
     $('nrfFlash').classList.add('hide');
     $('espFlash').classList.remove('hide');
+    $('deckHint').classList.toggle('hide', board !== 'lilygo-tdeck-esp32s3');
     $('espBtn').setAttribute('manifest', fwBaseUrl() + boardFile(board) + '.manifest.json');
     return;
   }

@@ -151,7 +151,7 @@
         <option value="heltec-t114-nrf52840">Heltec T114 (nRF52840)</option>
         <option value="heltec-v3-esp32s3">Heltec WiFi LoRa 32 V3 (ESP32-S3, with screen)</option>
         <option value="heltec-v4-esp32s3">Heltec WiFi LoRa 32 V4 (ESP32-S3)</option>
-        <option value="lilygo-tdeck-esp32s3">LilyGo T-Deck / T-Deck Plus (ESP32-S3, screen not used yet)</option>
+        <option value="lilygo-tdeck-esp32s3">LilyGo T-Deck / T-Deck Plus (ESP32-S3, messenger, experimental)</option>
         <option value="lilygo-tlorav21-esp32">LilyGo T-LoRa V2.1-1.6 (ESP32, with screen)</option>
         <option value="rak-3401-nrf52840">RAK WisBlock 3401 + 13302 1 W radio (nRF52840)</option>
         <option value="rak-4631-nrf52840">RAK WisBlock 4631 (nRF52840)</option>
@@ -219,6 +219,11 @@
         <b>BOOT</b> button while plugging in; on the Seeed XIAO kit it is under the radio board, so take
         that off first.) When it is done, put the radio board back on if you removed it, then
         unplug the board and plug it in again.</p>
+      <p class="hint hide" id="deckHint"><b>T-Deck:</b> this puts a Reticulum messenger on it, which also
+        relays for the mesh. If it isn’t detected, hold the <b>trackball</b> down while you switch it on.
+        After flashing, enter your name on its screen and you are done. Use the next page only to change
+        the radio settings or the node’s name; Bluetooth and the two roles there are not for the T-Deck.
+        Erasing the device also erases its address, contacts and messages.</p>
       <esp-web-install-button id="espBtn">
         <button slot="activate" class="act primary">Flash via ESP Web Tools →</button>
         <span slot="unsupported">Web Serial isn’t supported — use Chrome or Edge.</span>

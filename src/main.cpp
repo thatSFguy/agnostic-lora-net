@@ -49,6 +49,7 @@
 #include "boot_ids.h"
 #include "fwxfer.h"
 #ifdef AGN_APP
+#include <bootloader_random.h>
 #include "builtin_app.h"
 #endif
 #ifdef AGN_BLE
@@ -1127,11 +1128,19 @@ static void entropy_fill(uint8_t* buf, size_t n) {
     }
     NRF_RNG->TASKS_STOP = 1;
 #elif defined(ESP32)
+#ifdef AGN_APP
+    // This build never turns on Bluetooth, and without a radio the chip's random numbers need this
+    // noise source to be sure. Only called in setup(), before the battery reading needs the ADC.
+    bootloader_random_enable();
+#endif
     for (size_t i = 0; i < n; i += 4) {
         uint32_t r = esp_random();
         size_t c = (n - i >= 4) ? 4 : (n - i);
         memcpy(buf + i, &r, c);
     }
+#ifdef AGN_APP
+    bootloader_random_disable();
+#endif
 #else
     #error "no hardware TRNG for this target — node keygen would be insecure"
 #endif

@@ -58,7 +58,7 @@ and Web Bluetooth need a Chromium browser).
 | Heltec V4 | little hardware time, Bluetooth not tried: **reports welcome** |
 | Heltec V3 | new, pins checked against MeshCore's: **first report wanted** |
 | WHY2025 badge (ESP32-C6, after the radio mod) | starts and sets up its radio (first report); not yet heard by a second node |
-| LilyGo T-Deck / T-Deck Plus (screen and keyboard not used yet) | new: the radio works on a T-Deck, sending and receiving. Bluetooth, range and battery life not tested yet |
+| LilyGo T-Deck / T-Deck Plus, with a [messenger](deck/README.md) on its screen | experimental: messages both ways and pictures received on a T-Deck. Battery life and the Plus not tested yet: **reports welcome** |
 | Seeed SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
 | Heltec T114 | new, pins checked against MeshCore's: **first report wanted** |
 | RAK WisBlock 3401 + 13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
@@ -282,7 +282,7 @@ pio run  -e seeed-xiaowio-esp32s3         # Seeed XIAO ESP32-S3 + Wio-SX1262
 pio run  -e heltec-v3-esp32s3             # Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262, screen)
 pio run  -e heltec-v4-esp32s3             # Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262, OLED if fitted)
 pio run  -e lilygo-tlorav21-esp32         # LilyGo T-LoRa V2.1-1.6 (ESP32 + SX1276, screen)
-pio run  -e lilygo-tdeck-esp32s3          # LilyGo T-Deck / T-Deck Plus (ESP32-S3 + SX1262)
+pio run  -e lilygo-tdeck-esp32s3          # LilyGo T-Deck / T-Deck Plus, with its messenger (ESP32-S3 + SX1262)
 pio run  -e why-2025badge-esp32c6         # WHY2025 badge (ESP32-C6 + SX1262, after the radio mod)
 ```
 

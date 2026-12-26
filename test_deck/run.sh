@@ -4,7 +4,7 @@
 # Adafruit's drawing library comes from the T-Deck build if there is one, else from GitHub.
 set -e
 cd "$(dirname "$0")/.."
-GFX=.pio/libdeps/lilygo-tdeck-messenger/"Adafruit GFX Library"
+GFX=.pio/libdeps/lilygo-tdeck-esp32s3/"Adafruit GFX Library"
 OUT=.pio/test_deck; mkdir -p "$OUT"
 if [ ! -d "$GFX" ]; then
   GFX=$OUT/gfx

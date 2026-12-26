@@ -53,10 +53,10 @@ jobs:
           set -o pipefail
           pio run -e seeed-xiaowio-esp32s3 -e heltec-v3-esp32s3 -e heltec-v4-esp32s3 -e lilygo-tlorav21-esp32 -e lilygo-tdeck-esp32s3 -e why-2025badge-esp32c6 2>&1 | tee build_esp32.log
 
-      # The T-Deck messenger (deck/), in the making: not released, so not in the size table.
-      - name: T-Deck messenger (screen tests on the PC + build)
+      # The T-Deck messenger (deck/): its screens on the PC, and the two builds that are not released.
+      - name: T-Deck (screen tests on the PC + development builds)
         run: |
-          pio run -e lilygo-tdeck-messenger -e lilygo-tdeck-demo
+          pio run -e lilygo-tdeck-nodeonly -e lilygo-tdeck-demo
           bash test_deck/run.sh
 
       # Size budget gate (docs/size-budget.md): emits a per-board flash/RAM

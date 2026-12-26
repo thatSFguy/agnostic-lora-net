@@ -1,7 +1,9 @@
-# T-Deck messenger (in the making)
+# T-Deck messenger (experimental)
 
 A Reticulum messenger on the LilyGo T-Deck, with RLM as its radio: the T-Deck is a full node of the
-mesh, and the messenger is its app. Messages to and from a phone app work over the air.
+mesh and relays for others, and the messenger is its app. Messages to and from a phone app work over the
+air. It is what the web flasher and the releases have for the T-Deck. It has no Bluetooth and cannot serve
+as an RNode for a phone or computer.
 
 - `ui/`: the screens. They know a messaging network only as `Messenger.h` and the hardware only as
   `DeckHal.h`.
@@ -11,7 +13,7 @@ mesh, and the messenger is its app. Messages to and from a phone app work over t
   which ties it all to the node (`include/builtin_app.h`).
 
 ```
-pio run -e lilygo-tdeck-messenger -t upload     # on a T-Deck
+pio run -e lilygo-tdeck-esp32s3 -t upload       # on a T-Deck
 pio run -e lilygo-tdeck-demo -t upload          # its screens with made-up people, no radio
 bash test_deck/run.sh shots                     # on a PC: tests, and a picture of every screen
 pio test -e native -f test_lxmf                 # the messages: test vectors, lost packets, restarts

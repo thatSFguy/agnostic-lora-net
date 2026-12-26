@@ -240,7 +240,7 @@ const tests = {
   },
   async 'every board has one name everywhere'() {
     const file = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), sorted = m => [...m].map(x => x[1]).sort();
-    const names = sorted(file('lib/mesh/board_id.h').matchAll(/^ +"([a-z0-9-]+)",$/gm)), ini = file('platformio.ini').split(/^(?=\[env:)/m).filter(e => /-DAGN_BOARD_/.test(e) && !/-DAGN_APP/.test(e));   // with an app built in it is the same board
+    const names = sorted(file('lib/mesh/board_id.h').matchAll(/^ +"([a-z0-9-]+)",$/gm)), ini = file('platformio.ini').split(/^(?=\[env:)/m).filter(e => /-DAGN_BOARD_/.test(e) && !/^\[env:lilygo-tdeck-nodeonly\]/.test(e));   // a second build for the same board, for development
     assert.deepEqual(ini.map(e => e.match(/^\[env:(.+)\]/)[1]).sort(), names, 'platformio.ini');
     await fresh(); assert.deepEqual((await ev(`FW_BOARDS.concat(OTHER_BOARDS).map(b => b[0])`)).sort(), names, 'the app');
     const radio = ini.filter(e => /-DAGN_FW_LOADER/.test(e)).map(e => e.match(/^\[env:(.+)\]/)[1]).sort();

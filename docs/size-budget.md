@@ -29,7 +29,7 @@ numbers here (+10%) to arm the check for that board.
 | `heltec-v3-esp32s3` | 811008 | 111616 | 736425 | 101260 | v0.18.0+ (2026-12-21) |
 | `seeed-xiaowio-esp32s3` | 720896 | 104448 | 432617 | 68268 | v0.15.0 |
 | `lilygo-tlorav21-esp32` | 912384 | 115712 | 829169 | 105008 | v0.18.0-73 |
-| `lilygo-tdeck-esp32s3` | 784384 | 110592 | 712193 | 100540 | v0.20.0+ (2026-12-25) |
+| `lilygo-tdeck-esp32s3` | 821248 | 166912 | 746517 | 150872 | v0.21.0+ (2026-12-26) |
 | `why-2025badge-esp32c6` | 963584 | 102400 | 875915 | 92680 | v0.20.0+ (2026-12-24) |
 
 Baselines were captured from the `main` CI build of v0.15.0
@@ -59,6 +59,9 @@ Baselines were captured from the `main` CI build of v0.15.0
 
 ### Notes / history
 
+- 2026-12: `lilygo-tdeck-esp32s3` is now the build with the messenger (screen, keyboard, LXMF; no
+  Bluetooth) instead of the bare node, which stays as `lilygo-tdeck-nodeonly`, for development.
+  Budgets are the new baseline + 10%.
 - 2026-12: `heltec-v4-esp32s3` looks for the V3's OLED at start-up (U8g2 added): 711797 / 720896
   flash, 100692 / 104448 RAM, inside the budget, which is unchanged.
 - 2026-12: `heltec-t114-nrf52840` gets its colour screen (U8g2 drawing into a 4 kB buffer, sent
