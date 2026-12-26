@@ -52,6 +52,11 @@ static void copyText(char* dest, const char* src, size_t size) {
 #define PIC_W       208          // a picture in a chat
 #define PIC_H       130
 #define REACT_H     18
+#define EMO_COLS    10           // the emoji grid
+#define EMO_W       32
+#define EMO_H       28
+#define EMO_TOP     70           // the grid; the quick row is above it
+#define EMO_ROWS    6
 #define RX_H        13           // "Receiving ..." below the app bar
 
 #define FONT        (&FreeSans9pt7b)
@@ -136,6 +141,19 @@ static int matchEmoji(const char* src, int* idx) {
   }
   *idx = best;
   return p - (const uint8_t*)src;
+}
+
+static_assert(sizeof(DECK_EMOJI_IMAGE) == sizeof(KISS_EMOJI) / sizeof(KISS_EMOJI[0]), "a picture for each");
+
+// The emoji to choose from: every picture once.
+static int gridEmoji(int k) {
+  static uint8_t at[DECK_EMOJI_IMAGES];
+  static bool made = false;
+  if (!made) {
+    for (int i = KISS_EMOJI_COUNT - 1; i >= 0; i--) at[DECK_EMOJI_IMAGE[i]] = i;   // images are numbered as they first appear
+    made = true;
+  }
+  return at[k];
 }
 
 static void drawEmoji(GFXcanvas16* g, int x, int y, int idx) {
@@ -397,6 +415,7 @@ void DeckUi::loadUiPrefs() {
   if (p.timeout_idx < NUM_TIMEOUTS) _ui.timeout_idx = p.timeout_idx;
   _ui.keep_msgs = p.keep_msgs ? 1 : 0;
   _ui.quiet = p.quiet ? 1 : 0;
+  memcpy(_ui.recent, p.recent, sizeof(_ui.recent));
 }
 
 void DeckUi::saveUiPrefs() { _hal.save("ui", (const uint8_t*)&_ui, sizeof(_ui)); }
@@ -410,7 +429,8 @@ unsigned long DeckUi::timeoutMillis() const { return TIMEOUTS[_ui.timeout_idx]; 
 // address of its chat, not a list position. Stored as plain text in flash.
 
 #define STORE_MAGIC_1   0x314D4C41UL   // "ALM1": without what is in StoredMore
-#define STORE_MAGIC     0x324D4C41UL   // "ALM2"
+#define STORE_MAGIC_2   0x324D4C41UL   // "ALM2": StoredMore up to `id_rest`
+#define STORE_MAGIC     0x334D4C41UL   // "ALM3"
 #define STORE_DELAY_MS  15000
 
 struct __attribute__((packed)) StoredMsg {   // then StoredMore, then the text
@@ -429,6 +449,9 @@ struct __attribute__((packed)) StoredMore {
   uint32_t pic_len;
   uint16_t pic_w, pic_h;
   char     reaction[24];
+  uint8_t  id_rest[MSGR_ID - 8];               // of which mid is the start
+  char     mine[24];
+  uint8_t  mine_status;
 };
 #define STORE_MAX  (4 + DECK_MAX_MSGS * (sizeof(StoredMsg) + sizeof(StoredMore) + MSGR_TEXT))
 
@@ -464,6 +487,8 @@ void DeckUi::saveMessages() {
     e.mesh_hops = m.sig.mesh_hops; e.hops = m.sig.hops; e.attempt = m.attempt;
     e.pic = m.pic; e.pic_len = m.pic_len; e.pic_w = m.pic_w; e.pic_h = m.pic_h;
     memcpy(e.reaction, m.reaction, sizeof(e.reaction));
+    memcpy(e.id_rest, m.mid + 8, sizeof(e.id_rest));
+    memcpy(e.mine, m.mine, sizeof(e.mine)); e.mine_status = m.mine_status;
     memcpy(buf + n, &e, sizeof(e)); n += sizeof(e);
     memcpy(buf + n, m.text, h.text_len); n += h.text_len;
   }
@@ -477,8 +502,8 @@ void DeckUi::loadMessages() {
   size_t len = _hal.load("msgs", buf, STORE_MAX), n = 4;
   uint32_t magic = 0;
   if (len >= 4) memcpy(&magic, buf, 4);
-  const size_t more = magic == STORE_MAGIC ? sizeof(StoredMore) : 0;
-  while ((magic == STORE_MAGIC || magic == STORE_MAGIC_1) && n + sizeof(StoredMsg) + more <= len) {
+  const size_t more = magic == STORE_MAGIC ? sizeof(StoredMore) : magic == STORE_MAGIC_2 ? offsetof(StoredMore, id_rest) : 0;
+  while ((magic == STORE_MAGIC || magic == STORE_MAGIC_2 || magic == STORE_MAGIC_1) && n + sizeof(StoredMsg) + more <= len) {
     StoredMsg h;
     memcpy(&h, buf + n, sizeof(h)); n += sizeof(h);
     StoredMore e;
@@ -493,10 +518,12 @@ void DeckUi::loadMessages() {
     // one that was still being sent when we stopped did not get through, as far as we know
     DMsg* m = addMsg(chat, h.status == MSG_OUT_PENDING ? (uint8_t)MSG_OUT_FAILED : h.status, text);
     m->ts = h.ts;
-    m->written = e.written; memcpy(m->mid, e.mid, sizeof(m->mid));
+    m->written = e.written; memcpy(m->mid, e.mid, sizeof(e.mid)); memcpy(m->mid + 8, e.id_rest, sizeof(e.id_rest));
     m->sig = { (float)e.rssi, e.snr10 / 10.0f, (e.flags & 1) != 0, e.mesh_hops, e.hops };
     m->link = e.flags & 2; m->unverified = e.flags & 4; m->attempt = e.attempt;
     copyText(m->reaction, e.reaction, strnlen(e.reaction, sizeof(e.reaction) - 1) + 1);
+    copyText(m->mine, e.mine, strnlen(e.mine, sizeof(e.mine) - 1) + 1);
+    m->mine_status = e.mine_status == MSG_OUT_DELIVERED ? MSG_OUT_DELIVERED : MSG_OUT_FAILED;
     if (e.pic && e.pic <= DECK_PICS && e.pic_w && e.pic_h && e.pic_len < DECK_PIC_BYTES) { m->pic = e.pic; m->pic_len = e.pic_len; m->pic_w = e.pic_w; m->pic_h = e.pic_h; }
     _chats[chat].last = ++_seq;
   }
@@ -792,6 +819,52 @@ void DeckUi::startReply(const DMsg& m) {
   _sel_msg = -1;
 }
 
+// Only to what the other side has too, and whose whole id is known: messages saved by older versions lack it.
+bool DeckUi::canReact(const DMsg& m) const {
+  if (m.status != MSG_IN && m.status != MSG_OUT_DELIVERED) return false;
+  for (size_t i = 8; i < sizeof(m.mid); i++) if (m.mid[i]) return true;
+  return false;
+}
+
+// The quick row: the emoji used last, filled up with what the phone app offers first.
+void DeckUi::startReaction(const DMsg& m) {
+  static const char* USUAL[DECK_QUICK] = { "\xF0\x9F\x91\x8D", "\xE2\x9D\xA4", "\xF0\x9F\x98\x82", "\xF0\x9F\x98\xAE", "\xF0\x9F\x98\xA2", "\xF0\x9F\x99\x8F" };
+  int n = 0;
+  auto add = [&](int e) {
+    if (e < 0 || e >= KISS_EMOJI_COUNT || n == DECK_QUICK) return;
+    for (int i = 0; i < n; i++) if (_emo_quick[i] == e) return;
+    _emo_quick[n++] = e;
+  };
+  for (uint8_t e : _ui.recent) add(e);
+  for (const char* u : USUAL) { int e = -1; matchEmoji(u, &e); add(e); }
+  _look = m.id;
+  _emo_sel = _emo_top = 0;
+  _drag_acc = 0;
+  _screen = DScreen::REACT;
+}
+
+// `at` counts through the quick row, then the grid.
+void DeckUi::sendReaction(int at) {
+  if (at < 0 || at >= DECK_QUICK + DECK_EMOJI_IMAGES) return;
+  const int e = at < DECK_QUICK ? _emo_quick[at] : gridEmoji(at - DECK_QUICK);
+  _screen = DScreen::CHAT;
+  DMsg* m = msgById(_look);
+  if (!m || m->chat < 0 || !canReact(*m)) return;
+  const uint32_t ticket = _net.react(_chats[m->chat].addr, m->mid, KISS_EMOJI[e].utf8);
+  if (!ticket) { showAlert("Couldn't send", 2000); return; }
+  copyText(m->mine, KISS_EMOJI[e].utf8, sizeof(m->mine));
+  m->mine_ticket = ticket;
+  m->mine_status = MSG_OUT_PENDING;
+  messagesChanged();
+  _sel_msg = -1;
+  if (_ui.recent[0] == e) return;
+  int from = 0;
+  while (from < DECK_QUICK - 1 && _ui.recent[from] != e) from++;
+  memmove(_ui.recent + 1, _ui.recent, from);
+  _ui.recent[0] = e;
+  saveUiPrefs();
+}
+
 // ---------------------------------------------------------------- from the network
 
 void DeckUi::onMessage(const MsgIn& in) {
@@ -857,6 +930,13 @@ void DeckUi::onTransfer(size_t done, size_t total) {
 void DeckUi::onDelivery(uint32_t ticket, Delivery d, uint8_t attempt, const Signal* receipt) {
   for (int i = 0; i < DECK_MAX_MSGS; i++) {
     DMsg& m = _msgs[i];
+    if (m.id && ticket && m.mine_ticket == ticket) {        // our reaction to it
+      m.mine_status = d == Delivery::DELIVERED ? MSG_OUT_DELIVERED : d == Delivery::FAILED ? MSG_OUT_FAILED : MSG_OUT_PENDING;
+      if (d == Delivery::DELIVERED) m.mine_ticket = 0;
+      if (d != Delivery::TRYING) messagesChanged();
+      _dirty = true;
+      return;
+    }
     if (!m.id || !ticket || m.ticket != ticket) continue;
     m.attempt = attempt;
     if (receipt) m.sig = *receipt;
@@ -1105,6 +1185,7 @@ void DeckUi::openActions() {
   if (_msgs[_sel_msg].pic) _actions[_num_actions++] = ACT_PICTURE;
   if (_msgs[_sel_msg].status == MSG_OUT_FAILED) _actions[_num_actions++] = ACT_RESEND;
   _actions[_num_actions++] = ACT_REPLY;
+  if (canReact(_msgs[_sel_msg])) _actions[_num_actions++] = ACT_REACT;
   _actions[_num_actions++] = ACT_DETAILS;
   _actions[_num_actions++] = ACT_CANCEL;
   _action_sel = 0;
@@ -1116,6 +1197,7 @@ void DeckUi::runAction(uint8_t act) {
   if (_sel_msg < 0) return;                    // overwritten meanwhile
   DMsg& m = _msgs[_sel_msg];
   if (act == ACT_REPLY) startReply(m);
+  else if (act == ACT_REACT) startReaction(m);
   else if (act == ACT_PICTURE || act == ACT_DETAILS) {
     _look = m.id;
     _screen = act == ACT_DETAILS ? DScreen::DETAILS : DScreen::PICTURE;
@@ -1135,6 +1217,21 @@ void DeckUi::keyActions(int key) {
   else if (key == KEY_DOWN) { if (_action_sel + 1 < _num_actions) _action_sel++; }
   else if (key == KEY_CLICK || key == KEY_ENTER) runAction(_actions[_action_sel]);
   else if (key == KEY_LEFT || key == KEY_BACKSPACE) _screen = DScreen::CHAT;
+}
+
+void DeckUi::keyReact(int key) {
+  const int all = DECK_QUICK + DECK_EMOJI_IMAGES, g = _emo_sel - DECK_QUICK;
+  if (key == KEY_CLICK || key == KEY_ENTER) sendReaction(_emo_sel);
+  else if (key == KEY_BACKSPACE || (key == KEY_LEFT && _emo_sel == 0)) _screen = DScreen::CHAT;
+  else if (key == KEY_LEFT) _emo_sel--;
+  else if (key == KEY_RIGHT) { if (_emo_sel + 1 < all) _emo_sel++; }
+  else if (key == KEY_DOWN) {
+    if (g < 0) _emo_sel = DECK_QUICK + _emo_sel * EMO_COLS / DECK_QUICK;
+    else if (g / EMO_COLS < (DECK_EMOJI_IMAGES - 1) / EMO_COLS) _emo_sel = _emo_sel + EMO_COLS < all ? _emo_sel + EMO_COLS : all - 1;
+  } else if (key == KEY_UP) {
+    if (g >= EMO_COLS) _emo_sel -= EMO_COLS;
+    else if (g >= 0) _emo_sel = g * DECK_QUICK / EMO_COLS;
+  }
 }
 
 void DeckUi::keyChat(int key) {
@@ -1212,6 +1309,7 @@ void DeckUi::handleKey(int key) {
     case DScreen::SETTINGS: keySettings(key); break;
     case DScreen::CHAT:     keyChat(key); break;
     case DScreen::ACTIONS:  keyActions(key); break;
+    case DScreen::REACT:    keyReact(key); break;
     case DScreen::NAME:     keyName(key); break;
     case DScreen::ABOUT:
       if (key == KEY_LEFT || key == KEY_CLICK || key == KEY_ENTER || key == KEY_BACKSPACE) _screen = DScreen::SETTINGS;
@@ -1277,7 +1375,7 @@ void DeckUi::tapAt(int x, int y) {
     case HIT_TAB: goTab(hit->index); break;
     case HIT_BACK:
       if (_screen == DScreen::CHAT) { _sel_msg = -1; clearCompose(); }
-      handleKey(KEY_LEFT);
+      handleKey(_screen == DScreen::REACT ? KEY_BACKSPACE : KEY_LEFT);
       break;
     case HIT_SEND:
       _sel_msg = -1;
@@ -1302,6 +1400,11 @@ void DeckUi::tapAt(int x, int y) {
       _look = 0;
       _screen = DScreen::DETAILS;
       break;
+    case HIT_EMOJI: {                          // index: 0 = the quick row, else the grid
+      const int col = (x - hit->x) * (hit->index ? EMO_COLS : DECK_QUICK) / hit->w;
+      sendReaction(hit->index ? DECK_QUICK + (_emo_top + (y - hit->y) / EMO_H) * EMO_COLS + col : col);
+      break;
+    }
     case HIT_ACTION: runAction(_actions[hit->index]); break;
     case HIT_YES:
     case HIT_NO:
@@ -1341,7 +1444,10 @@ void DeckUi::dragBy(int dy) {
     return;
   }
   _touch_scrolled = true;
-  if (_screen == DScreen::SETTINGS) _set_top -= dy;
+  if (_screen == DScreen::REACT) {
+    _drag_acc += dy;
+    while (_drag_acc <= -EMO_H || _drag_acc >= EMO_H) { const bool down = _drag_acc > 0; _drag_acc += down ? -EMO_H : EMO_H; _emo_top += down ? -1 : 1; }
+  } else if (_screen == DScreen::SETTINGS) _set_top -= dy;
   else if (_screen == DScreen::CHATS || _screen == DScreen::PEOPLE) {
     int& top = _screen == DScreen::CHATS ? _list_top : _ppl_top;
     _drag_acc += dy;
@@ -1451,7 +1557,18 @@ int DeckUi::messageHeight(const DMsg& m) {
   describeMessage(m, g_body, sizeof(g_body));
   int h = PAD_Y + linesOf(g_body) * LINE_H + META_H + PAD_Y - 2;
   if (m.pic) { int w, ph; jpegFit(m.pic_w, m.pic_h, PIC_W, PIC_H, w, ph); h += ph + 4; }
-  return h + (m.reaction[0] ? REACT_H : 0);
+  return h + (m.reaction[0] || m.mine[0] ? REACT_H : 0);
+}
+
+// Our reaction, as drawn beside theirs: "you", the emoji, and how far it got.
+#define MINE_GAP 12
+static const char* mineState(const DMsg& m) { return m.mine_status == MSG_OUT_PENDING ? "..." : m.mine_status == MSG_OUT_FAILED ? "not delivered" : ""; }
+int DeckUi::mineWidth(const DMsg& m) {
+  if (!m.mine[0]) return 0;
+  char shown[32];
+  toAscii(shown, m.mine, sizeof(shown));
+  const char* s = mineState(m);
+  return textWidth(FONT_SMALL, "you") + 4 + textWidth(FONT, shown) + (*s ? 4 + textWidth(FONT_SMALL, s) : 0);
 }
 
 // Between the lines `top` and `bottom` of the screen.
@@ -1489,8 +1606,12 @@ void DeckUi::drawMessage(const DMsg& m, int y_bottom, bool selected) {
   if (m.pic) jpegFit(m.pic_w, m.pic_h, PIC_W, PIC_H, pw, ph);
   int w = meta_w > pw ? meta_w : pw;
   for (int i = 0; i < n; i++) { int lw = textWidth(FONT, g_lines[i]); if (lw > w) w = lw; }
+  char theirs[32] = "";
+  toAscii(theirs, m.reaction, sizeof(theirs));
+  const int theirs_w = theirs[0] ? textWidth(FONT, theirs) : 0, both_w = theirs_w + (theirs_w && m.mine[0] ? MINE_GAP : 0) + mineWidth(m);
+  if (both_w > w) w = both_w;
   w += 2 * PAD_X;
-  int h = PAD_Y + n * LINE_H + META_H + PAD_Y - 2 + (m.pic ? ph + 4 : 0) + (m.reaction[0] ? REACT_H : 0);
+  int h = PAD_Y + n * LINE_H + META_H + PAD_Y - 2 + (m.pic ? ph + 4 : 0) + (m.reaction[0] || m.mine[0] ? REACT_H : 0);
   int y = y_bottom - h;
   int x = own ? DECK_W - 6 - w : 6;
 
@@ -1520,10 +1641,16 @@ void DeckUi::drawMessage(const DMsg& m, int y_bottom, bool selected) {
     ty += ph + 4;
   }
   for (int i = 0; i < n; i++, ty += LINE_H) if (ty > -LINE_H && ty < DECK_H) drawText(G, FONT, x + PAD_X, ty - 2, C_TEXT, g_lines[i]);
-  if (m.reaction[0]) {
-    char shown[32];
-    toAscii(shown, m.reaction, sizeof(shown));
-    drawText(G, FONT, x + PAD_X, ty, C_TEXT, shown);
+  if (m.reaction[0] || m.mine[0]) {
+    int rx = x + PAD_X;
+    if (theirs_w) { drawText(G, FONT, rx, ty, C_TEXT, theirs); rx += theirs_w + MINE_GAP; }
+    if (m.mine[0]) {
+      char shown[32];
+      toAscii(shown, m.mine, sizeof(shown));
+      drawText(G, FONT_SMALL, rx, ty + 5, C_MUTED, "you"); rx += textWidth(FONT_SMALL, "you") + 4;
+      drawText(G, FONT, rx, ty, C_TEXT, shown); rx += textWidth(FONT, shown) + 4;
+      drawText(G, FONT_SMALL, rx, ty + 5, m.mine_status == MSG_OUT_FAILED ? C_ERROR : C_MUTED, mineState(m));
+    }
     ty += REACT_H;
   }
   int mx = x + w - PAD_X - meta_w;
@@ -1749,7 +1876,7 @@ void DeckUi::drawChat() {
 void DeckUi::drawActions() {
   drawChat();   // a popup over the dimmed thread
   dimScreen(G);
-  static const char* LABELS[] = { "Reply", "Send again", "Cancel", "View picture", "Details" };
+  static const char* LABELS[] = { "Reply", "Send again", "Cancel", "View picture", "Details", "React" };
   const int RH = 30;
   int h = 12 + _num_actions * RH;
   int w = 220, x = (DECK_W - w) / 2, y = (DECK_H - h) / 2;
@@ -1958,6 +2085,38 @@ void DeckUi::drawPicture() {
   drawText(G, FONT, 160 - textWidth(FONT, t) / 2, 110, C_MUTED, t);
 }
 
+// Choosing an emoji: the quick row, and below it all there are.
+void DeckUi::drawReact() {
+  const DMsg* m = msgById(_look);
+  if (!m || m->chat < 0 || !canReact(*m)) { _screen = DScreen::CHAT; drawChat(); return; }
+  char one[48], shown[48];
+  kissSnippet(m->text[0] ? m->text : m->pic ? "picture" : "", one, sizeof(one), 30);
+  toAscii(shown, one, sizeof(shown));
+  drawAppBar("React", shown, true, -1);
+  auto cell = [&](int x, int y, int w, int h, int e, bool on) {
+    if (on) { G->fillRoundRect(x + 1, y, w - 2, h, 8, C_SEC_CONT); G->drawRoundRect(x + 1, y, w - 2, h, 8, C_PRIMARY); }
+    drawEmoji(G, x + (w - DECK_EMOJI_PX) / 2, y + (h - DECK_EMOJI_PX) / 2, e);
+  };
+  const int qw = DECK_W / DECK_QUICK;
+  for (int i = 0; i < DECK_QUICK; i++) cell(i * qw, BAR_H + 4, qw, 30, _emo_quick[i], _emo_sel == i);
+  addHit(0, BAR_H, qw * DECK_QUICK, EMO_TOP - BAR_H - 2, HIT_EMOJI, 0);
+  G->drawFastHLine(8, EMO_TOP - 3, DECK_W - 16, C_OUTLINE_VAR);
+
+  const int rows = (DECK_EMOJI_IMAGES + EMO_COLS - 1) / EMO_COLS, sel = _emo_sel < DECK_QUICK ? 0 : (_emo_sel - DECK_QUICK) / EMO_COLS;
+  if (!_touch_scrolled) {
+    if (sel < _emo_top) _emo_top = sel;
+    if (sel >= _emo_top + EMO_ROWS) _emo_top = sel - EMO_ROWS + 1;
+  }
+  if (_emo_top > rows - EMO_ROWS) _emo_top = rows - EMO_ROWS;
+  if (_emo_top < 0) _emo_top = 0;
+  for (int i = _emo_top * EMO_COLS; i < DECK_EMOJI_IMAGES && i < (_emo_top + EMO_ROWS) * EMO_COLS; i++)
+    cell(i % EMO_COLS * EMO_W, EMO_TOP + (i / EMO_COLS - _emo_top) * EMO_H, EMO_W, EMO_H, gridEmoji(i), _emo_sel == DECK_QUICK + i);
+  addHit(0, EMO_TOP, EMO_COLS * EMO_W, EMO_ROWS * EMO_H, HIT_EMOJI, 1);
+  // where in the list this is
+  const int track = EMO_ROWS * EMO_H, bar = track * EMO_ROWS / rows;
+  G->fillRect(DECK_W - 2, EMO_TOP + (track - bar) * _emo_top / (rows - EMO_ROWS), 2, bar, C_OUTLINE);
+}
+
 // Everything known about a message, or about the person of the open chat.
 void DeckUi::drawDetails() {
   const DMsg* m = _look ? msgById(_look) : NULL;
@@ -2061,6 +2220,7 @@ void DeckUi::render() {
     case DScreen::PROMPT:   drawPrompt(); break;
     case DScreen::PICTURE:  drawPicture(); break;
     case DScreen::DETAILS:  drawDetails(); break;
+    case DScreen::REACT:    drawReact(); break;
   }
   drawTransfer();
   drawToast();

@@ -17,7 +17,7 @@ class DemoMessenger : public Messenger {
     };
     return P;
   }
-  struct Out { uint32_t ticket, at; int who; uint8_t step; };
+  struct Out { uint32_t ticket, at; int who; uint8_t step; bool reaction; };
   MessengerEvents* _ev = nullptr;
   uint8_t  _me[MSGR_ADDR];
   char     _name[MSGR_NAME] = "";
@@ -52,9 +52,14 @@ class DemoMessenger : public Messenger {
   }
   int count(bool contacts) const { int n = 0; while (nth(n, contacts) >= 0) n++; return n; }
   Signal signalOf(int i) const { const uint8_t h = cast()[i].hops; return { -58.0f - 11 * i, 9.5f - 2 * i, true, (uint8_t)(h + (i & 1)), h }; }
+  uint32_t post(const uint8_t* a, bool reaction) {
+    const int k = find(a);
+    for (Out& o : _out) if (k >= 0 && !o.ticket) { o = { ++_ticket, (uint32_t)millis() + 600, k, 0, reaction }; return _ticket; }
+    return 0;
+  }
   void say(int who, const char* text) {
     uint8_t a[MSGR_ADDR], id[MSGR_ID] = { 1 };
-    addrOf(who, a); id[1] = ++_said;
+    addrOf(who, a); id[1] = ++_said; id[MSGR_ID - 1] = 1;
     MsgIn m = {};
     m.addr = a; m.id = id; m.text = text; m.written = now() - 4; m.signal = signalOf(who); m.verified = true;
     _ev->onMessage(m);
@@ -74,7 +79,7 @@ public:
         o.ticket = 0;
         const Signal how = signalOf(o.who);
         _ev->onDelivery(t, ok ? Delivery::DELIVERED : Delivery::FAILED, ok ? o.step - 1 : 3, ok ? &how : nullptr);
-        if (ok && o.who == 0) _reply_at = (now + 2000) | 1;
+        if (ok && o.who == 0 && !o.reaction) _reply_at = (now + 2000) | 1;
       } else _ev->onDelivery(t, Delivery::TRYING, o.step, nullptr);
     }
     if (_reply_at && (int32_t)(now - _reply_at) >= 0) {
@@ -96,12 +101,10 @@ public:
   bool addContact(const uint8_t* a) override { int k = find(a); if (k < 0) return false; return _contact[k] = true; }
   void removeContact(const uint8_t* a) override { int k = find(a); if (k >= 0) _contact[k] = false; }
   size_t maxText() const override { return 240; }
-  uint32_t send(const uint8_t* a, const char*) override {
-    const int k = find(a);
-    for (Out& o : _out) if (k >= 0 && !o.ticket) { o = { ++_ticket, (uint32_t)millis() + 600, k, 0 }; return _ticket; }
-    return 0;
-  }
-  const uint8_t* messageId(uint32_t ticket) const override { _id[0] = 2; memcpy(_id + 1, &ticket, 4); return _id; }
+  uint32_t send(const uint8_t* a, const char*) override { return post(a, false); }
+  uint32_t react(const uint8_t* a, const uint8_t* id, const char* emoji) override { memcpy(reacted_to, id, MSGR_ID); strncpy(reacted, emoji, sizeof(reacted) - 1); return post(a, true); }
+  uint8_t  reacted_to[MSGR_ID] = {}; char reacted[32] = {};   // for the test
+  const uint8_t* messageId(uint32_t ticket) const override { _id[0] = 2; memcpy(_id + 1, &ticket, 4); _id[MSGR_ID - 1] = 1; return _id; }
   uint32_t now() const override { return 1798221600u + millis() / 1000; }   // 25 Dec 2026, 18:00 UTC
   RadioInfo radio() const override { return { 906.625f, 62.5f, 7, 5, 22 }; }
   const char* version() const override { return "demo " AGN_FW_VERSION; }

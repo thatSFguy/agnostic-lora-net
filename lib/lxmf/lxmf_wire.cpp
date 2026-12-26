@@ -172,21 +172,38 @@ static void message_id(const uint8_t to[HASH], const uint8_t from[HASH], const B
   sha256(p, 4, id);
 }
 
-size_t build_message(const Identity& me, const uint8_t from[HASH], const uint8_t to[HASH], double time,
-                     const char* text, size_t len, uint8_t out[BODY_MAX], uint8_t id[32]) {
-  if (len > TEXT_MAX) return 0;
+static size_t build(const Identity& me, const uint8_t from[HASH], const uint8_t to[HASH], double time,
+                    const char* text, size_t len, const uint8_t* fields, size_t fields_len, uint8_t out[BODY_MAX], uint8_t id[32]) {
+  if (len + fields_len > TEXT_MAX + 1) return 0;
   Out o{out}; o.put(from, HASH); o.n += 64;
   uint64_t t; memcpy(&t, &time, 8);
   o.put(0x94); o.put(0xCB); for (int i = 7; i >= 0; i--) o.put((uint8_t)(t >> (8 * i)));
   o.put(0xC4); o.put(0x00);                                         // no title
   if (len < 256) o.put(0xC4); else { o.put(0xC5); o.put((uint8_t)(len >> 8)); }
   o.put((uint8_t)len); o.put(text, len);
-  o.put(0x80);                                                      // no fields
+  o.put(fields, fields_len);
   Bytes payload{out + HASH + 64, o.n - HASH - 64}; message_id(to, from, &payload, 1, id);
   uint8_t msg[2 * HASH + PAYLOAD_MAX + 32]; Out s{msg};
   s.put(to, HASH); s.put(from, HASH); s.put(payload.p, payload.n); s.put(id, 32);
   me.sign(msg, s.n, out + HASH);
   return o.n;
+}
+
+size_t build_message(const Identity& me, const uint8_t from[HASH], const uint8_t to[HASH], double time,
+                     const char* text, size_t len, uint8_t out[BODY_MAX], uint8_t id[32]) {
+  static const uint8_t none[1] = {0x80};
+  return build(me, from, to, time, text, len, none, 1, out, id);
+}
+
+size_t build_reaction(const Identity& me, const uint8_t from[HASH], const uint8_t to[HASH], double time,
+                      const uint8_t target[32], const char* emoji, uint8_t out[BODY_MAX], uint8_t id[32]) {
+  const size_t len = strlen(emoji);
+  if (!len || len > REACTION_MAX) return 0;
+  uint8_t f[41 + REACTION_MAX]; Out o{f};                           // {0x40: {0: id, 1: emoji}}
+  o.put(0x81); o.put(0x40); o.put(0x82);
+  o.put(0x00); o.put(0xC4); o.put(0x20); o.put(target, 32);
+  o.put(0x01); o.put(0xC4); o.put((uint8_t)len); o.put(emoji, len);
+  return build(me, from, to, time, "", 0, f, o.n, out, id);
 }
 
 size_t add_stamp(uint8_t body[BODY_MAX], size_t n, const uint8_t stamp[STAMP_MSG]) {

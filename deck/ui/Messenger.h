@@ -81,6 +81,8 @@ public:
   // Longest text one message carries. send() returns a ticket for onDelivery, 0 if it cannot send.
   virtual size_t   maxText() const = 0;
   virtual uint32_t send(const uint8_t* addr, const char* text) = 0;
+  // A reaction to the message with this id. It reports like a text; the ticket is its own.
+  virtual uint32_t react(const uint8_t* addr, const uint8_t* id, const char* emoji) = 0;
   virtual const uint8_t* messageId(uint32_t ticket) const = 0;   // MSGR_ID bytes, just after send(); or nullptr
 
   virtual uint32_t  now() const = 0;                     // Unix time; 0 = not known yet

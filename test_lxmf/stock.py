@@ -166,6 +166,13 @@ try:
             until("and stock LXMF gets the proof", lambda: m.state == LXMF.LXMessage.DELIVERED)
             check("sent as a single packet", m.method == LXMF.LXMessage.OPPORTUNISTIC)
 
+        at = len(lines); thumb = "\U0001F44D".encode(); tell(f"react {stock.hash.hex()} {m.hash.hex()} {thumb.hex()}")
+        ticket = until("the client takes a reaction", lambda: line("ticket", at)).split()[1]
+        r = until("it arrives", lambda: next((x for n, x in inbox if x.fields), None))
+        check("names the message and the emoji, and nothing else", r.fields == {0x40: {0: m.hash, 1: thumb}} and r.content == b"" and r.title == b"")
+        check("signed and with the proof of work", r.signature_validated and r.stamp_valid and r.source_hash == deck)
+        until("the client knows it was delivered", lambda: line(f"delivery {ticket} delivered 1 {hops}"))
+
         RNS.Transport.path_table.pop(deck); check("the path is forgotten", not RNS.Transport.has_path(deck))
         RNS.Transport.request_path(deck)
         until("a path request brings it back", lambda: RNS.Transport.has_path(deck), 60)

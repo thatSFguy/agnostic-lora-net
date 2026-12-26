@@ -271,9 +271,12 @@ void Node::ask(const uint8_t* want) {
   slot->used = slot->pending = true; slot->at = now_;
 }
 
-uint32_t Node::send(const uint8_t to[HASH], const char* text) {
+uint32_t Node::send(const uint8_t to[HASH], const char* text) { return post(to, text, nullptr); }
+uint32_t Node::react(const uint8_t to[HASH], const uint8_t message[32], const char* emoji) { return post(to, emoji, message); }
+
+uint32_t Node::post(const uint8_t* to, const char* text, const uint8_t* react_to) {
   Peer* p = get(to); size_t len = strlen(text);
-  if (!p || !len || len > TEXT_MAX || p->cost > MAX_COST) return 0;
+  if (!p || !len || len > (react_to ? REACTION_MAX : TEXT_MAX) || p->cost > MAX_COST) return 0;
   Letter* l = nullptr;
   for (auto& o : out_) {
     if (o.stage == FREE) { l = &o; break; }
@@ -285,7 +288,8 @@ uint32_t Node::send(const uint8_t to[HASH], const char* text) {
   // keeps two equal texts apart.
   uint32_t t = now(); uint8_t r[2]; host_->random(r, 2);
   double when = (t ? (double)t : (double)(up_ms_ / 1000)) + (double)(r[0] << 8 | r[1]) / 65536.0;
-  l->len = build_message(me_, addr_, to, when, text, len, l->body, l->id);
+  l->len = react_to ? build_reaction(me_, addr_, to, when, react_to, text, l->body, l->id)
+                    : build_message(me_, addr_, to, when, text, len, l->body, l->id);
   if (!l->len) return 0;
   memcpy(l->to, to, HASH); l->stage = NEW;
   if (!++next_ticket_) next_ticket_ = 1;

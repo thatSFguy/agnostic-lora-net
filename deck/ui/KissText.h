@@ -196,6 +196,17 @@ static const KissEmoji KISS_EMOJI[] = {
   { "\xF0\x9F\x8E\xB5", "musical note" },
   { "\xF0\x9F\x8E\xB6", "multiple musical notes" },
   { "\xF0\x9F\x9A\x80", "rocket" },
+  // only in the Reticulum apps
+  { "\xF0\x9F\x98\xAE", "surprised" },
+  { "\xF0\x9F\x98\xB4", "sleeping" },
+  { "\xF0\x9F\xA4\xB7", "shrugging" },
+  { "\xF0\x9F\xAB\xA1", "saluting" },
+  { "\xF0\x9F\x91\x80", "eyes" },
+  { "\xF0\x9F\x92\xAF", "hundred" },
+  { "\xE2\x9C\x85", "check mark" },
+  { "\xE2\x9D\x8C", "cross mark" },
+  { "\xF0\x9F\x8D\xBB", "beer mugs" },
+  { "\xE2\x98\xA0\xEF\xB8\x8F", "skull and crossbones" },
 };
 #define KISS_EMOJI_COUNT  (int)(sizeof(KISS_EMOJI) / sizeof(KISS_EMOJI[0]))
 

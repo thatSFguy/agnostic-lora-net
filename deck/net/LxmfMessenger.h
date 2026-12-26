@@ -31,6 +31,7 @@ public:
 
   size_t   maxText() const override { return lxmf::TEXT_MAX; }
   uint32_t send(const uint8_t* addr, const char* text) override { return node.send(addr, text); }
+  uint32_t react(const uint8_t* addr, const uint8_t* id, const char* emoji) override { return node.react(addr, id, emoji); }
   const uint8_t* messageId(uint32_t ticket) const override { return node.messageId(ticket); }
   uint32_t now() const override { return node.now(); }
   RadioInfo radio() const override { return radio_info; }

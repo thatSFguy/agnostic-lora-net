@@ -80,6 +80,7 @@ int main(int n_args, char** v) {
         else if (c == "announce") net.announce();
         else if (c == "add") say("added %d", net.addContact((const uint8_t*)to.data()));
         else if (c == "send") say("ticket %u", net.send((const uint8_t*)to.data(), unhex(arg.substr(33)).c_str()));
+        else if (c == "react") { std::string id = unhex(arg.substr(33, 64)); say("ticket %u", net.react((const uint8_t*)to.data(), (const uint8_t*)id.data(), unhex(arg.substr(98)).c_str())); }
         else if (c == "people") {
           Person q; say("time %u", net.now());
           for (int k = 0; k < net.heardCount(); k++) if (net.heard(k, q)) say("heard %s %s %u", hex(q.addr, 16).c_str(), hex(q.name, strlen(q.name)).c_str(), q.hops);

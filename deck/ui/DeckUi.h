@@ -15,6 +15,7 @@
 #define DECK_MAX_PEOPLE     64
 #define DECK_MAX_HITS       48
 #define DECK_COMPOSE_MAX    240
+#define DECK_QUICK          6           // emoji in the top row when reacting
 #define DECK_PICS           24          // pictures kept, and
 #define DECK_PIC_BYTES      2000000UL   // together at most this large; the oldest make room
 #define DECK_PIC_CACHE      10          // drawn ones held in memory
@@ -36,14 +37,17 @@ struct DMsg {
   uint32_t ticket;                // the messenger's, while it may still report
   uint32_t ts;                    // our clock when sent or received; 0 = not known then
   uint32_t written;               // by the sender's clock, for one that came in
-  uint8_t  mid[8];                // the start of its id: replies and reactions name it
+  uint8_t  mid[MSGR_ID];          // its id: replies and reactions name it. Older saved ones have only 8 bytes
   Signal   sig;                   // how it came in, or how its delivery proof did
   bool     link, unverified;
   uint8_t  pic;                   // its file is "pic<this - 1>"; 0 = no picture
   uint32_t pic_len;
   uint16_t pic_w, pic_h;
   uint8_t* pic_ram;               // the picture itself, when messages are not kept
-  char     reaction[24];
+  char     reaction[24];          // theirs
+  char     mine[24];              // ours, and what became of it
+  uint8_t  mine_status;           // DMsgStatus
+  uint32_t mine_ticket;
   char     text[MSGR_TEXT + 1];
 };
 
@@ -61,15 +65,16 @@ struct DeckPrefs {
   uint8_t timeout_idx = 1;        // index into the screen timeout options
   uint8_t keep_msgs = 1;          // save messages and load them at the start
   uint8_t quiet = 0;              // no sounds
+  uint8_t recent[DECK_QUICK] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };   // emoji last reacted with, newest first
 };
 
-enum class DScreen : uint8_t { CHATS, PEOPLE, SETTINGS, CHAT, ACTIONS, NAME, ABOUT, PROMPT, PICTURE, DETAILS };
+enum class DScreen : uint8_t { CHATS, PEOPLE, SETTINGS, CHAT, ACTIONS, NAME, ABOUT, PROMPT, PICTURE, DETAILS, REACT };
 enum class DPrompt : uint8_t { NONE, REMOVE_CHAT, CLEAR_MESSAGES, KEEP_OFF };
-enum DAction : uint8_t { ACT_REPLY, ACT_RESEND, ACT_CANCEL, ACT_PICTURE, ACT_DETAILS };
+enum DAction : uint8_t { ACT_REPLY, ACT_RESEND, ACT_CANCEL, ACT_PICTURE, ACT_DETAILS, ACT_REACT };
 
 // Touch targets, registered while drawing (so they always match the screen).
 enum DHitType : uint8_t { HIT_TAB = 1, HIT_BACK, HIT_SEND, HIT_CHAT_ROW, HIT_PERSON_ROW, HIT_MSG, HIT_ACTION,
-                          HIT_YES, HIT_NO, HIT_SET_ROW, HIT_REPLY_CANCEL, HIT_PICTURE, HIT_PERSON };
+                          HIT_YES, HIT_NO, HIT_SET_ROW, HIT_REPLY_CANCEL, HIT_PICTURE, HIT_PERSON, HIT_EMOJI };
 struct DHit { int16_t x, y, w, h; uint8_t type; uint8_t index; };
 
 class DeckUi : public MessengerEvents {
@@ -109,7 +114,9 @@ class DeckUi : public MessengerEvents {
   uint8_t _actions[5];
   int  _num_actions = 0, _action_sel = 0;
 
-  uint16_t _look = 0;             // message whose picture or details are open; 0 = the person's details
+  uint16_t _look = 0;             // message whose picture or details are open, or reacted to; 0 = the person's details
+  int  _emo_sel = 0, _emo_top = 0;   // the quick row, then the grid; first grid row shown
+  uint8_t _emo_quick[DECK_QUICK];
   DPic     _pics[DECK_PIC_CACHE] = {};
   uint32_t _pic_use = 0;
   DeckJpeg* _jpeg = NULL;         // drawing _job's picture from _job_data
@@ -157,6 +164,9 @@ class DeckUi : public MessengerEvents {
   void sendCompose();
   bool sendText(const char* text);
   void startReply(const DMsg& m);
+  bool canReact(const DMsg& m) const;
+  void startReaction(const DMsg& m);
+  void sendReaction(int at);
 
   // pictures
   bool keepPicture(DMsg& m, const uint8_t* data, size_t len);
@@ -173,6 +183,7 @@ class DeckUi : public MessengerEvents {
   void keySettings(int key);
   void keyChat(int key);
   void keyActions(int key);
+  void keyReact(int key);
   void keyName(int key);
   void keyPrompt(int key);
   bool composeKey(int key);
@@ -207,6 +218,8 @@ class DeckUi : public MessengerEvents {
   void drawPrompt();
   void drawPicture();
   void drawDetails();
+  void drawReact();
+  int  mineWidth(const DMsg& m);
   void drawTransfer();
   void drawPixels(const DPic& p, int x, int y, int top, int bottom);
   void drawCompose(const char* placeholder);

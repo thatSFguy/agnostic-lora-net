@@ -128,12 +128,12 @@ struct Client : Host, Events {
   bool save(const char* f, const uint8_t* d, size_t n) override { files[f] = Buf(d, d + n); saves++; return true; }
   void onMessage(const Incoming& m) override {
     got.push_back(m.text); last_rx = m.rx; verified = m.verified; over_link = m.link; image = m.image ? Buf(m.image, m.image + m.image_len) : Buf(); image_type = m.image_type;
-    reaction = m.reaction_to ? m.reaction : ""; if (m.verified) node->addContact(m.from);
+    reaction = m.reaction_to ? m.reaction : ""; if (m.reaction_to) reaction_to = Buf(m.reaction_to, m.reaction_to + 32); if (!m.reaction_to) last_id = Buf(m.id, m.id + 32); if (m.verified) node->addContact(m.from);
   }
   uint8_t* grab(size_t n) override { if (n > room) return nullptr; lent++; return (uint8_t*)malloc(n); }
   void drop(uint8_t* p) override { lent--; free(p); }
   void onTransfer(size_t d, size_t t) override { done = d; total = t; }
-  Rx last_rx = {}; bool verified = false, over_link = false; Buf image; std::string image_type, reaction; size_t room = 1 << 20, done = 0, total = 0; int lent = 0;
+  Rx last_rx = {}; bool verified = false, over_link = false; Buf image; std::string image_type, reaction; Buf reaction_to, last_id; size_t room = 1 << 20, done = 0, total = 0; int lent = 0;
   void onDelivery(uint32_t t, Sent s, uint8_t a, const Rx* r) override { sent[t].push_back(s); attempts = a; if (r) last_rx = *r; }
   Sent last(uint32_t t) { return sent[t].empty() ? Sent::TRYING : sent[t].back(); }
 };
@@ -172,6 +172,17 @@ static void test_two_people_talk() {
   TEST_ASSERT_EQUAL_STRING(full.c_str(), a.got.at(0).c_str()); TEST_ASSERT_TRUE(b.last(t) == Sent::DELIVERED);
   TEST_ASSERT_EQUAL(0, b.node->send(a.node->address(), (full + "x").c_str())); TEST_ASSERT_EQUAL(0, b.node->send(a.node->address(), ""));
   uint8_t nobody[HASH] = {1}; TEST_ASSERT_EQUAL(0, a.node->send(nobody, "x")); TEST_ASSERT_FALSE(a.node->addContact(a.node->address()));
+}
+static void test_reactions() {
+  Net net; Client a(&net, 1), b(&net, 2); a.node->setName("Alice"); b.node->setName("Bob"); net.run(1000);
+  a.node->addContact(b.node->address()); a.node->send(b.node->address(), "which way?"); net.run(1000);
+  TEST_ASSERT_EQUAL(32, b.last_id.size());
+  uint32_t t = b.node->react(a.node->address(), b.last_id.data(), "\xF0\x9F\x91\x8D"); TEST_ASSERT_NOT_EQUAL(0, t); net.run(1000);
+  TEST_ASSERT_TRUE(b.last(t) == Sent::DELIVERED); TEST_ASSERT_EQUAL_STRING("\xF0\x9F\x91\x8D", a.reaction.c_str()); TEST_ASSERT_EQUAL_STRING("", a.got.back().c_str());
+  TEST_ASSERT_EQUAL(32, a.reaction_to.size()); SAME(b.last_id.data(), a.reaction_to.data(), 32);
+  std::string full(REACTION_MAX, 'x'); TEST_ASSERT_NOT_EQUAL(0, b.node->react(a.node->address(), b.last_id.data(), full.c_str())); net.run(1000);
+  TEST_ASSERT_EQUAL_STRING(full.c_str(), a.reaction.c_str());
+  TEST_ASSERT_EQUAL(0, b.node->react(a.node->address(), b.last_id.data(), (full + "x").c_str())); TEST_ASSERT_EQUAL(0, b.node->react(a.node->address(), b.last_id.data(), ""));
 }
 static void test_lost_packets_are_sent_again() {
   Net net; Client a(&net, 1), b(&net, 2); a.node->setName("Alice"); b.node->setName("Bob"); net.run(1000);
@@ -452,7 +463,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_aes); RUN_TEST(test_hkdf); RUN_TEST(test_identities); RUN_TEST(test_messages_of_stock_lxmf); RUN_TEST(test_a_stamped_message_of_stock_lxmf);
   RUN_TEST(test_announces_of_stock_rns); RUN_TEST(test_work_is_found_for_every_size); RUN_TEST(test_announce_there_and_back); RUN_TEST(test_text_is_cleaned);
-  RUN_TEST(test_two_people_talk); RUN_TEST(test_lost_packets_are_sent_again); RUN_TEST(test_nobody_answers_then_a_late_proof); RUN_TEST(test_a_restart_keeps_everything);
+  RUN_TEST(test_two_people_talk); RUN_TEST(test_reactions); RUN_TEST(test_lost_packets_are_sent_again); RUN_TEST(test_nobody_answers_then_a_late_proof); RUN_TEST(test_a_restart_keeps_everything);
   RUN_TEST(test_a_message_from_someone_unknown); RUN_TEST(test_an_address_typed_in); RUN_TEST(test_work_for_those_who_ask_and_relays); RUN_TEST(test_the_clock);
   RUN_TEST(test_our_ratchets); RUN_TEST(test_less_than_one_bit_is_no_work); RUN_TEST(test_a_new_way_is_waited_for);
   RUN_TEST(test_a_crowd); RUN_TEST(test_old_announces_change_nothing); RUN_TEST(test_we_do_not_talk_too_much); RUN_TEST(test_a_message_over_a_link); RUN_TEST(test_a_picture_over_a_slow_radio); RUN_TEST(test_a_picture_with_losses); RUN_TEST(test_transfers_that_do_not_work_out); RUN_TEST(test_a_picture_from_someone_unknown); RUN_TEST(test_many_links); RUN_TEST(test_sizes_that_are_no_numbers);

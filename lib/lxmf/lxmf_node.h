@@ -95,6 +95,8 @@ public:
 
   // A ticket for onDelivery, or 0: unknown person, too long, too many waiting, too much work asked.
   uint32_t send(const uint8_t to[HASH], const char* text);
+  // The same for a reaction to the message with this id, from either side of the chat.
+  uint32_t react(const uint8_t to[HASH], const uint8_t message[32], const char* emoji);
   const uint8_t* messageId(uint32_t ticket) const;    // 32 bytes, while it is in the outbox
   int links() const { return links_.open(); }
 
@@ -130,6 +132,7 @@ private:
   void   onPart(size_t done, size_t total) override { ev_->onTransfer(done, total); }
   void   onPathRequest(const uint8_t* d, size_t n);
   void   onProof(const uint8_t* to, const uint8_t* d, size_t n);
+  uint32_t post(const uint8_t* to, const char* text, const uint8_t* react_to);
   void   ask(const uint8_t* want);
   void   work();
   void   sendAnnounce();

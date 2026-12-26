@@ -78,7 +78,7 @@ static std::vector<uint8_t> file(const char* name) {
 static int pics() { int n = 0; for (auto& f : g_files) n += f.first.compare(0, 3, "pic") == 0; return n; }
 static MsgIn msg(const uint8_t* addr, const char* text, const std::vector<uint8_t>* image = nullptr, const char* type = "jpg") {
   static uint8_t id[MSGR_ID]; static uint32_t count = 0; count++; memcpy(id, &count, 4); id[4] = 7;
-  MsgIn m = {}; m.addr = addr; m.id = id; m.text = text; m.signal = { -97, -4.5f, true, 3, 1 }; m.link = true; m.verified = true; m.written = 1798221500;
+  id[31] = 9; MsgIn m = {}; m.addr = addr; m.id = id; m.text = text; m.signal = { -97, -4.5f, true, 3, 1 }; m.link = true; m.verified = true; m.written = 1798221500;
   if (image) { m.image = image->data(); m.image_len = image->size(); m.image_type = type; }
   return m;
 }
@@ -280,14 +280,14 @@ static void signal_and_details() {
   r.type("Hi"); r.key(KEY_ENTER); r.run(6000);
   CHECK(r.sees("18:04  -58 dBm  1 mesh hop  1 hop"));
   r.shot("15-signal");
-  r.key(KEY_UP); r.key(KEY_ENTER); r.key(KEY_DOWN);
-  CHECK(r.sees("Details"));
+  r.key(KEY_UP); r.key(KEY_ENTER); r.key(KEY_DOWN); r.key(KEY_DOWN);
+  CHECK(r.sees("Details") && r.sees("React"));
   r.key(KEY_ENTER);
   CHECK(r.sees("Message details") && r.sees("9.5 dB") && r.sees("single packet") && r.sees("verified") && r.sees("Written"));
   r.shot("16-details-in");
   r.key(KEY_LEFT);
   CHECK(r.sees("Message..."));
-  r.key(KEY_UP); r.key(KEY_UP); r.key(KEY_ENTER); r.key(KEY_DOWN); r.key(KEY_ENTER);
+  r.key(KEY_UP); r.key(KEY_UP); r.key(KEY_ENTER); r.key(KEY_DOWN); r.key(KEY_DOWN); r.key(KEY_ENTER);
   CHECK(r.sees("delivered") && r.sees("Attempts") && r.sees("Receipt RSSI"));
   r.shot("17-details-out");
   r.tap(10, 10); r.tap(120, 10);
@@ -318,6 +318,71 @@ static void replies_and_reactions() {
   CHECK(!r.sees("word179") && r.sees("word100"));
 }
 
+// The emoji the last reaction() sent.
+static bool sent(Rig& r, const char* emoji) { return !strcmp(r.net.reacted, emoji); }
+static void reacting() {
+  uint8_t alice[MSGR_ADDR];
+  {
+    Rig r; named(r); r.run(3000); pick(r, "Alice");
+    Person p; r.net.contact(0, p); memcpy(alice, p.addr, MSGR_ADDR);
+    MsgIn m = msg(p.addr, "Shall we meet at the bridge"); uint8_t id[MSGR_ID]; memcpy(id, m.id, MSGR_ID); r.ui.onMessage(m); r.run(20);
+    auto open = [&] { r.key(KEY_UP); r.key(KEY_ENTER); CHECK(r.sees("React")); r.key(KEY_DOWN); r.key(KEY_ENTER); CHECK(r.sees("React") && !r.sees("Message...")); };
+    open(); r.shot("23-react");
+    r.key(KEY_ENTER);                                           // the first of the quick row
+    CHECK(sent(r, "\xF0\x9F\x91\x8D") && !memcmp(r.net.reacted_to, id, MSGR_ID));
+    CHECK(r.sees("Message...") && r.sees("you") && r.sees("you..."));
+    r.run(4000);
+    CHECK(r.sees("you") && !r.sees("you..."));                  // delivered, and Alice had nothing to answer
+    m = msg(p.addr, ""); m.reaction_to = id; m.reaction = "\xF0\x9F\x98\xAE"; r.ui.onMessage(m); r.run(20);
+    CHECK(!r.sees("?"));                                        // theirs beside it, and there is a picture for it
+    r.shot("24-both-reacted");
+    r.key(KEY_ENTER);                                           // nothing highlighted any more: no menu
+    CHECK(r.sees("Message..."));
+    open(); r.tap(3 * 53 + 20, 45);                             // touch, the fourth of the quick row
+    CHECK(sent(r, "\xF0\x9F\x98\xAE"));
+    open(); r.key(KEY_ENTER); CHECK(sent(r, "\xF0\x9F\x98\xAE"));   // now the first
+    open(); r.key(KEY_RIGHT); r.key(KEY_ENTER); CHECK(sent(r, "\xF0\x9F\x91\x8D"));
+    open(); r.tap(3 * 32 + 5, 75); CHECK(sent(r, "\xF0\x9F\x8E\x89"));  // the grid's fourth
+    open(); r.key(KEY_DOWN); r.key(KEY_DOWN); r.key(KEY_UP); r.key(KEY_RIGHT); r.key(KEY_ENTER); CHECK(sent(r, "\xE2\x9D\xA4\xEF\xB8\x8F"));
+    open(); for (int i = 0; i < 40; i++) r.key(KEY_DOWN);
+    r.shot("25-react-end");
+    for (int i = 0; i < 12; i++) r.key(KEY_RIGHT);
+    r.key(KEY_ENTER); CHECK(sent(r, "\xE2\x98\xA0\xEF\xB8\x8F"));   // the very last
+    open(); r.ui.drag(-2000); r.run(20); r.tap(7 * 32 + 5, 70 + 5 * 28 + 5); CHECK(sent(r, "\xE2\x98\xA0\xEF\xB8\x8F"));
+    open(); r.ui.drag(-2000); r.run(20); r.tap(9 * 32 + 5, 70 + 5 * 28 + 5); CHECK(r.sees("React") || r.sees("Message..."));   // the empty end
+    if (!r.sees("Message...")) r.key(KEY_BACKSPACE);
+    CHECK(r.sees("Message..."));
+    open(); r.tap(10, 10); CHECK(r.sees("Message..."));         // the arrow goes back, wherever the highlight is
+    open(); r.key(KEY_LEFT); CHECK(r.sees("Message..."));
+    r.run(20000);
+  }
+  {   // ours and the whole id are still there after a restart
+    Hal hal; DemoMessenger net; DeckUi ui(hal, net);
+    net.begin(nullptr); net.setName("Rob"); net.addContact(alice); ui.begin();
+    auto go = [&](int k) { ui.key(k); fake_ms += 10; ui.loop(); };
+    go(KEY_ENTER); CHECK(hal.canvas.text.find("you") != std::string::npos);
+    go(KEY_UP); go(KEY_ENTER); CHECK(hal.canvas.text.find("React") != std::string::npos);
+  }
+  {   // Carol is out of range; and what did not get there cannot be reacted to
+    Rig r; named(r); r.run(3000); pick(r, "Carol");
+    Person p; for (int i = 0; i < r.net.contactCount(); i++) if (r.net.contact(i, p) && !strcmp(p.name, "Carol")) break;
+    r.ui.onMessage(msg(p.addr, "Hi")); r.run(20);
+    r.key(KEY_UP); r.key(KEY_ENTER); r.key(KEY_DOWN); r.key(KEY_ENTER); r.key(KEY_ENTER); r.run(8000);
+    CHECK(r.sees("not delivered")); r.shot("26-reaction-failed");
+    r.type("Hello?"); r.key(KEY_ENTER); r.run(8000);
+    r.key(KEY_UP); r.key(KEY_ENTER); CHECK(r.sees("Send again") && !r.sees("React"));
+  }
+  {   // messages saved by the version before: read, with only the start of their ids
+    std::string old("ALM2", 4); old.append((char*)alice, MSGR_ADDR); old += '\0'; old.append(4, '\1'); old += '\3'; old += '\0';
+    std::string more(4 + 8 + 2 + 2 + 1 + 3 + 1 + 4 + 4 + 24, '\0'); more[4] = 5; old += more + "old"; g_files["msgs"].assign(old.begin(), old.end());
+    Hal hal; DemoMessenger net; DeckUi ui(hal, net);
+    net.begin(nullptr); net.setName("Rob"); net.addContact(alice); ui.begin();
+    auto go = [&](int k) { ui.key(k); fake_ms += 10; ui.loop(); };
+    go(KEY_ENTER); CHECK(hal.canvas.text.find("old") != std::string::npos);
+    go(KEY_UP); go(KEY_ENTER); CHECK(hal.canvas.text.find("Reply") != std::string::npos && hal.canvas.text.find("React") == std::string::npos);
+  }
+}
+
 static void pictures() {
   const auto pic = file("picture.jpg");
   uint8_t alice[MSGR_ADDR];
@@ -346,7 +411,7 @@ static void pictures() {
     CHECK(r.sees("Message..."));
     r.key(KEY_UP); r.key(KEY_ENTER);
     CHECK(r.sees("View picture"));
-    r.key(KEY_DOWN); r.key(KEY_DOWN); r.key(KEY_ENTER);
+    r.key(KEY_DOWN); r.key(KEY_DOWN); r.key(KEY_DOWN); r.key(KEY_ENTER);
     CHECK(r.sees("400 x 300"));
     r.key(KEY_LEFT); r.tap(10, 10);
     CHECK(r.sees("[picture] The view"));
@@ -435,6 +500,7 @@ int main(int argc, char** argv) {
   RUN(1, messages_survive_a_restart);
   RUN(1, signal_and_details);
   RUN(1, replies_and_reactions);
+  RUN(1, reacting);
   RUN(1, pictures);
   if (part != 1) { printf("rough_handling\n"); rough_handling(part * 7 + 1); }
   printf("%d checks, %d failed\n", g_checks, g_fail);

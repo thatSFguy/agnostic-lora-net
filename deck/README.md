@@ -27,6 +27,9 @@ What the messages can and cannot do:
 
 - What it sends: up to 253 bytes of text, in one packet. It opens no links, so it cannot send long
   messages or pictures.
+- Reactions: "React" in a message's menu, six in the quick row (those used last come first) and 188 to
+  choose from: what the phone app, the web client and the MeshCore app offer. One reaction per message is
+  kept from each side. Messages saved before this existed cannot be reacted to.
 - What it receives: single packets, and whatever others send over a link, up to 640 KB. Texts are shown
   up to 2,000 bytes, replies with the line they answer, reactions under the message they belong to.
 - Pictures: baseline JPEG up to 5 megapixels, small in the chat and full screen when tapped. Sideband and

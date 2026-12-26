@@ -56,6 +56,10 @@ bool   parse_announce(const uint8_t* pkt, size_t n, Announce& out);
 // the text is too long. `id` is the message's 32-byte id, which the proof of work covers.
 size_t build_message(const Identity& me, const uint8_t from[HASH], const uint8_t to[HASH], double time,
                      const char* text, size_t text_len, uint8_t out[BODY_MAX], uint8_t id[32]);
+// A reaction (§5.9.8): a message without text that names the one it is about.
+constexpr size_t REACTION_MAX = 23;               // bytes of emoji
+size_t build_reaction(const Identity& me, const uint8_t from[HASH], const uint8_t to[HASH], double time,
+                      const uint8_t target[32], const char* emoji, uint8_t out[BODY_MAX], uint8_t id[32]);
 size_t add_stamp(uint8_t body[BODY_MAX], size_t n, const uint8_t stamp[STAMP_MSG]);
 
 struct Message {
@@ -71,7 +75,7 @@ struct Message {
   int            files;
   bool           audio, other;
   const uint8_t* reply_to;                        // 32-byte ids of messages
-  const uint8_t* reaction_to; char reaction[24];
+  const uint8_t* reaction_to; char reaction[REACTION_MAX + 1];
 };
 // Reads a body of any length; check_message then tells whether `pub` signed it.
 bool parse_message(const uint8_t* body, size_t n, const uint8_t to[HASH], Message& out);
