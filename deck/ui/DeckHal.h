@@ -32,4 +32,5 @@ public:
   // small files; load returns the bytes read, 0 if there is none
   virtual size_t load(const char* name, uint8_t* buf, size_t cap) = 0;
   virtual bool   save(const char* name, const uint8_t* buf, size_t len) = 0;
+  virtual void   remove(const char* name) = 0;     // nothing happens if there is none
 };

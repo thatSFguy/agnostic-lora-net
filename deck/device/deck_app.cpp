@@ -55,6 +55,8 @@ struct MeshHost : lxmf::Host {
   }
   size_t load(const char* f, uint8_t* p, size_t cap) override { return device.load(f, p, cap); }
   bool   save(const char* f, const uint8_t* p, size_t n) override { return device.save(f, p, n); }
+  uint8_t* grab(size_t n) override { return (uint8_t*)ps_malloc(n); }
+  void     drop(uint8_t* p) override { free(p); }
 };
 
 static MeshHost       host;
@@ -64,9 +66,9 @@ static DeckUi*        ui;
 
 // Packets wait here until the loop gets to them: answering one from inside the frame handling would
 // send while the mesh code is still at work on the frame.
-static const uint8_t  QUEUE = 8;
+static const uint8_t  QUEUE = 16;
 static const uint16_t MTU   = 500;                    // Reticulum's largest packet
-static struct { uint16_t n; uint8_t d[MTU]; } queue[QUEUE];
+static struct { uint16_t n; lxmf::Rx rx; uint8_t d[MTU]; } queue[QUEUE];
 static uint8_t  q_head = 0, q_count = 0;
 static uint32_t q_lost = 0, q_seen = 0;
 
@@ -87,18 +89,18 @@ void begin(const Setup& s) {
   ui = &the_ui;
 }
 
-void receive(const uint8_t* pkt, uint16_t n) {
+void receive(const uint8_t* pkt, uint16_t n, const Radio& r) {
   if (!ui) return;
   if (n > MTU || q_count == QUEUE) { q_lost++; return; }
   auto& e = queue[(q_head + q_count++) % QUEUE];
-  e.n = n; memcpy(e.d, pkt, n);
+  e.n = n; e.rx = { r.rssi, r.snr, r.ok, r.hops, 0 }; memcpy(e.d, pkt, n);
 }
 
 void loop() {
   if (!ui) return;
   if (q_count) {                                      // one per round: a signature check takes a while
     auto& e = queue[q_head];
-    net->receive(e.d, e.n);
+    net->receive(e.d, e.n, e.rx);
     q_head = (q_head + 1) % QUEUE; q_count--; q_seen++;
   }
   static uint32_t look = 0;
@@ -122,9 +124,9 @@ void loop() {
   if ((int32_t)(millis() - next) >= 0) {
     next = millis() + 10000;
     char a[33]; for (int i = 0; i < 16; i++) snprintf(a + 2 * i, 3, "%02x", net->address()[i]);
-    Serial.printf("[deck] lxmf=%s ready=%d heard=%d contacts=%d pkts=%lu lost=%lu loop=%lums heap=%u psram=%u\n", a,
-                  net->node.ready(), net->heardCount(), net->contactCount(), (unsigned long)q_seen, (unsigned long)q_lost,
-                  (unsigned long)slowest, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+    Serial.printf("[deck] lxmf=%s ready=%d heard=%d contacts=%d links=%d pkts=%lu lost=%lu loop=%lums stack=%u heap=%u psram=%u\n", a,
+                  net->node.ready(), net->heardCount(), net->contactCount(), net->node.links(), (unsigned long)q_seen, (unsigned long)q_lost,
+                  (unsigned long)slowest, (unsigned)uxTaskGetStackHighWaterMark(nullptr), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
     slowest = 0;
   }
 }

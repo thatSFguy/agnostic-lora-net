@@ -112,20 +112,28 @@ void aes256_cbc_encrypt(const uint8_t key[32], const uint8_t iv[16], const uint8
   }
 }
 
-int aes256_cbc_decrypt(const uint8_t key[32], const uint8_t iv[16], uint8_t* buf, size_t n) {
-  if (!n || n % 16) return -1;
+void aes256_cbc_blocks(const uint8_t key[32], uint8_t iv[16], uint8_t* buf, size_t n) {
   Aes256 aes(key);
   uint8_t inv[256]; for (int i = 0; i < 256; i++) inv[SBOX[i]] = (uint8_t)i;
-  uint8_t prev[16], cur[16]; memcpy(prev, iv, 16);
-  for (size_t o = 0; o < n; o += 16) {
+  uint8_t cur[16];
+  for (size_t o = 0; o + 16 <= n; o += 16) {
     memcpy(cur, buf + o, 16); aes.decrypt(buf + o, inv);
-    for (int i = 0; i < 16; i++) buf[o + i] ^= prev[i];
-    memcpy(prev, cur, 16);
+    for (int i = 0; i < 16; i++) buf[o + i] ^= iv[i];
+    memcpy(iv, cur, 16);
   }
+}
+int unpadded(const uint8_t* buf, size_t n) {
+  if (!n || n % 16) return -1;
   uint8_t pad = buf[n - 1];
   if (pad < 1 || pad > 16) return -1;
   for (size_t i = n - pad; i < n; i++) if (buf[i] != pad) return -1;
   return (int)(n - pad);
+}
+int aes256_cbc_decrypt(const uint8_t key[32], const uint8_t iv[16], uint8_t* buf, size_t n) {
+  if (!n || n % 16) return -1;
+  uint8_t v[16]; memcpy(v, iv, 16);
+  aes256_cbc_blocks(key, v, buf, n);
+  return unpadded(buf, n);
 }
 
 // ---- identities ----
@@ -139,6 +147,14 @@ void Identity::from_private(const uint8_t key[64]) {
 void Identity::sign(const uint8_t* msg, size_t n, uint8_t sig[64]) const { crypto_ed25519_sign(sig, sign_key, msg, n); }
 bool verify(const uint8_t pub[64], const uint8_t* msg, size_t n, const uint8_t sig[64]) {
   return crypto_ed25519_check(sig, pub + 32, msg, n) == 0;
+}
+// As crypto_ed25519_check, for a message in pieces: a picture need not be copied together.
+bool verify(const uint8_t pub[64], const Bytes* parts, int count, const uint8_t sig[64]) {
+  crypto_sha512_ctx c; uint8_t h[64], r[32];
+  crypto_sha512_init(&c); crypto_sha512_update(&c, sig, 32); crypto_sha512_update(&c, pub + 32, 32);
+  for (int i = 0; i < count; i++) if (parts[i].n) crypto_sha512_update(&c, parts[i].p, parts[i].n);
+  crypto_sha512_final(&c, h); crypto_eddsa_reduce(r, h);
+  return crypto_eddsa_check_equation(sig, pub + 32, r) == 0;
 }
 void identity_hash(const uint8_t pub[64], uint8_t out[HASH]) {
   uint8_t h[32]; mesh::sha256(pub, 64, h); memcpy(out, h, HASH);
@@ -175,6 +191,23 @@ int token_open(const uint8_t prv[32], const uint8_t identity[HASH], uint8_t* tok
   if (crypto_verify32(mac, tok + 48 + c) == 0) got = aes256_cbc_decrypt(keys + 32, tok + 32, tok + 48, c);
   crypto_wipe(shared, sizeof shared); crypto_wipe(keys, sizeof keys);
   return got;
+}
+
+void link_keys(const uint8_t eph_prv[32], const uint8_t their_x25519[32], const uint8_t link_id[HASH], uint8_t keys[64]) {
+  uint8_t shared[32]; crypto_x25519(shared, eph_prv, their_x25519);
+  hkdf_sha256(shared, 32, link_id, HASH, keys, 64); crypto_wipe(shared, sizeof shared);
+}
+size_t link_seal(const uint8_t keys[64], const uint8_t iv[16], const uint8_t* plain, size_t n, uint8_t* out) {
+  size_t c = (n / 16 + 1) * 16; memcpy(out, iv, 16);
+  aes256_cbc_encrypt(keys + 32, iv, plain, n, out + 16);
+  Bytes in{out, 16 + c}; hmac_sha256(keys, 32, &in, 1, out + 16 + c);
+  return 16 + c + 32;
+}
+int link_open(const uint8_t keys[64], uint8_t* tok, size_t n) {
+  if (n < LINK_OVERHEAD + 16 || (n - LINK_OVERHEAD) % 16) return -1;
+  uint8_t mac[32]; size_t c = n - LINK_OVERHEAD;
+  Bytes in{tok, 16 + c}; hmac_sha256(keys, 32, &in, 1, mac);
+  return crypto_verify32(mac, tok + 16 + c) == 0 ? aes256_cbc_decrypt(keys + 32, tok, tok + 16, c) : -1;
 }
 
 // ---- proof of work ----

@@ -25,6 +25,8 @@ class DemoMessenger : public Messenger {
   Out      _out[8] = {};
   uint32_t _ticket = 0, _start = 0, _reply_at = 0;
   int      _replies = 0;
+  uint8_t  _said = 0;
+  mutable uint8_t _id[MSGR_ID] = {};
   bool     _dave = false;
 
   void addrOf(int i, uint8_t* a) const { for (int k = 0; k < MSGR_ADDR; k++) a[k] = (uint8_t)(i * 37 + k * 91 + 0x4D + i * k); }
@@ -38,6 +40,7 @@ class DemoMessenger : public Messenger {
     addrOf(i, p.addr);
     strncpy(p.name, cast()[i].name, sizeof(p.name) - 1);
     p.hops = cast()[i].hops;
+    p.signal = signalOf(i);
     p.heard_ms = _start + cast()[i].heard_s * 1000;
   }
   int nth(int i, bool contacts) const {
@@ -48,7 +51,14 @@ class DemoMessenger : public Messenger {
     return -1;
   }
   int count(bool contacts) const { int n = 0; while (nth(n, contacts) >= 0) n++; return n; }
-  void say(int who, const char* text) { uint8_t a[MSGR_ADDR]; addrOf(who, a); _ev->onMessage(a, text); }
+  Signal signalOf(int i) const { const uint8_t h = cast()[i].hops; return { -58.0f - 11 * i, 9.5f - 2 * i, true, (uint8_t)(h + (i & 1)), h }; }
+  void say(int who, const char* text) {
+    uint8_t a[MSGR_ADDR], id[MSGR_ID] = { 1 };
+    addrOf(who, a); id[1] = ++_said;
+    MsgIn m = {};
+    m.addr = a; m.id = id; m.text = text; m.written = now() - 4; m.signal = signalOf(who); m.verified = true;
+    _ev->onMessage(m);
+  }
 
 public:
   void begin(MessengerEvents* ev) override { _ev = ev; _start = millis(); for (int k = 0; k < MSGR_ADDR; k++) _me[k] = 0xA0 + k; }
@@ -62,9 +72,10 @@ public:
       const uint32_t t = o.ticket;
       if (ok || o.step > 3) {
         o.ticket = 0;
-        _ev->onDelivery(t, ok ? Delivery::DELIVERED : Delivery::FAILED, ok ? o.step - 1 : 3);
+        const Signal how = signalOf(o.who);
+        _ev->onDelivery(t, ok ? Delivery::DELIVERED : Delivery::FAILED, ok ? o.step - 1 : 3, ok ? &how : nullptr);
         if (ok && o.who == 0) _reply_at = (now + 2000) | 1;
-      } else _ev->onDelivery(t, Delivery::TRYING, o.step);
+      } else _ev->onDelivery(t, Delivery::TRYING, o.step, nullptr);
     }
     if (_reply_at && (int32_t)(now - _reply_at) >= 0) {
       static const char* SAYS[] = { "Got it \xF0\x9F\x91\x8D", "> how is the signal?\nGood here, two hops through the ridge.",
@@ -90,6 +101,7 @@ public:
     for (Out& o : _out) if (k >= 0 && !o.ticket) { o = { ++_ticket, (uint32_t)millis() + 600, k, 0 }; return _ticket; }
     return 0;
   }
+  const uint8_t* messageId(uint32_t ticket) const override { _id[0] = 2; memcpy(_id + 1, &ticket, 4); return _id; }
   uint32_t now() const override { return 1798221600u + millis() / 1000; }   // 25 Dec 2026, 18:00 UTC
   RadioInfo radio() const override { return { 906.625f, 62.5f, 7, 5, 22 }; }
   const char* version() const override { return "demo " AGN_FW_VERSION; }

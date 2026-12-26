@@ -1,14 +1,15 @@
 // A small LXMF client: one address, the people it hears, short messages both ways.
 // It speaks whole Reticulum packets to a Host and knows nothing of radios, files or screens.
 //
-// What it does not do: links, so no messages longer than one packet, and none from programs that
-// open a link for short ones too (LXMF's default; the sender has to use opportunistic delivery);
-// propagation nodes.
+// Short messages go out as single packets. Others may also open a link to us (lxmf_link.h), so
+// everything they send arrives, up to MAX_WHOLE. What it does not do: open links itself, so no
+// long messages or pictures from here; propagation nodes.
 //
-// Not thread-safe: call everything from one task. No heap; about 30 KB, so make it static.
+// Not thread-safe: call everything from one task. No heap, except
+// what the Host lends for a large message; about 32 KB, so make it static.
 #pragma once
 
-#include "lxmf_wire.h"
+#include "lxmf_link.h"
 
 namespace lxmf {
 
@@ -20,6 +21,26 @@ public:
   // Small files by name. load returns the file's length (it may be more than cap), 0 if there is none.
   virtual size_t load(const char* file, uint8_t* out, size_t cap) = 0;
   virtual bool   save(const char* file, const uint8_t* data, size_t n) = 0;   // all or nothing
+  // Memory for one large message while it arrives; nullptr = none, and the message is refused.
+  virtual uint8_t* grab(size_t) { return nullptr; }
+  virtual void     drop(uint8_t*) {}
+};
+
+constexpr uint32_t MAX_WHOLE = 640 * 1024;        // the largest message taken, as it is sent
+constexpr size_t   TEXT_IN   = 2000;              // the longest text shown; the rest is cut
+
+// A message that arrived. Everything it points to is gone after onMessage.
+struct Incoming {
+  const uint8_t* from;
+  const uint8_t* id;                        // 32 bytes
+  const char*    text;                      // may be empty when something else came
+  double         time;                      // when it was written, by the sender's clock
+  Rx             rx;
+  bool           link;                      // over a link, not as a single packet
+  bool           verified;                  // false: nobody told us the sender's key, so it may be from anyone
+  const uint8_t* image; size_t image_len; const char* image_type;
+  const uint8_t* reply_to;                  // the id of an earlier message, or nullptr
+  const uint8_t* reaction_to; const char* reaction;   // not a message of its own then
 };
 
 enum class Sent : uint8_t { TRYING, DELIVERED, FAILED };
@@ -27,8 +48,10 @@ enum class Sent : uint8_t { TRYING, DELIVERED, FAILED };
 class Events {
 public:
   virtual ~Events() {}
-  virtual void onMessage(const uint8_t from[HASH], const char* text) = 0;
-  virtual void onDelivery(uint32_t ticket, Sent s, uint8_t attempt) = 0;    // FAILED can still become DELIVERED
+  virtual void onMessage(const Incoming& m) = 0;
+  // FAILED can still become DELIVERED. `receipt`: how the proof reached us, only with DELIVERED.
+  virtual void onDelivery(uint32_t ticket, Sent s, uint8_t attempt, const Rx* receipt) = 0;
+  virtual void onTransfer(size_t done, size_t total) { (void)done; (void)total; }   // something large arrives; total 0: it ended
 };
 
 struct Peer {
@@ -42,10 +65,11 @@ struct Peer {
   int64_t  ahead;                           // that clock minus our time since the start, in seconds
   uint32_t heard_ms;                        // 0 = not since the start
   uint8_t  hops, cost;
+  Rx       rx;                              // of the last thing heard from them
   bool     used, contact;
 };
 
-class Node {
+class Node final : LinkUser {
 public:
   static constexpr int PEERS = 64, CONTACTS = 32, OUTBOX = 8, ATTEMPTS = 5;
   static constexpr int RATCHETS = 12;       // days a message encrypted to an older announce can still be read
@@ -54,7 +78,7 @@ public:
   // Loads the identity or makes one. Everything else only after this.
   void begin(Host* host, Events* events, uint32_t now_ms);
   void loop(uint32_t now_ms);
-  void receive(const uint8_t* pkt, size_t n, uint32_t now_ms);
+  void receive(const uint8_t* pkt, size_t n, uint32_t now_ms, const Rx& rx = Rx());
 
   const uint8_t* address() const { return addr_; }
   const char* name() const { return name_; }
@@ -71,6 +95,8 @@ public:
 
   // A ticket for onDelivery, or 0: unknown person, too long, too many waiting, too much work asked.
   uint32_t send(const uint8_t to[HASH], const char* text);
+  const uint8_t* messageId(uint32_t ticket) const;    // 32 bytes, while it is in the outbox
+  int links() const { return links_.open(); }
 
   uint32_t now() const;                     // Unix time, learned from others' announces; 0 = unknown
   void setTime(uint32_t unix_time);         // from something better, like GPS
@@ -99,6 +125,9 @@ private:
   Peer*  room();
   void   onAnnounce(const uint8_t* pkt, size_t n);
   void   onData(const uint8_t* pkt, size_t n, const uint8_t* data, size_t len);
+  Got    take(const uint8_t* body, size_t n, const Rx& rx, bool link, bool last);
+  Got    onLinkMessage(const uint8_t* body, size_t n, const Rx& rx, bool last) override;
+  void   onPart(size_t done, size_t total) override { ev_->onTransfer(done, total); }
   void   onPathRequest(const uint8_t* d, size_t n);
   void   onProof(const uint8_t* to, const uint8_t* d, size_t n);
   void   ask(const uint8_t* want);
@@ -107,7 +136,7 @@ private:
   void   newRatchet(uint64_t time);
   void   step(Letter& l);
   bool   transmit(Letter& l, Peer& p);
-  void   finish(Letter& l, Stage s);
+  void   finish(Letter& l, Stage s, const Rx* receipt = nullptr);
   void   saveMe();
   void   savePeople();
   void   loadPeople();
@@ -135,6 +164,8 @@ private:
   uint8_t  tags_[16][16] = {};   uint8_t tags_at_ = 0;     // path requests already answered
   Ask      asks_[4] = {};
 
+  Links    links_;
+  Rx       rx_ = {};                        // of the packet being handled
   Work     slow_, quick_;                   // the announce's; a message's or path request's
   int      quick_ask_ = -1, quick_out_ = -1;
   bool     want_announce_ = false, want_response_ = false, announced_ = false;

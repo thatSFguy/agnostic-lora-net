@@ -23,9 +23,19 @@ does by rolling down can also be done by touch.
 
 What the messages can and cannot do:
 
-- Up to 253 bytes of text, in one packet. There are no Reticulum links, so long messages sent to the
-  T-Deck do not arrive, and short ones only if the sender's app sends them **opportunistically** (in one
-  packet) and not directly (over a link). Depending on the app, that has to be chosen.
+- What it sends: up to 253 bytes of text, in one packet. It opens no links, so it cannot send long
+  messages or pictures.
+- What it receives: single packets, and whatever others send over a link, up to 640 KB. Texts are shown
+  up to 2,000 bytes, replies with the line they answer, reactions under the message they belong to.
+- Pictures: baseline JPEG up to 5 megapixels, small in the chat and full screen when tapped. Sideband and
+  Columba send WebP; for that, and for files and voice messages, only a note appears. The newest 24
+  pictures are kept, 2 MB together. Over LoRa choose the smallest size the app offers: a picture of
+  20 KB takes minutes, and nothing else gets through quickly meanwhile.
+- Under every message that came in: signal of the last radio hop, hops through the mesh, and hops as
+  Reticulum counts them. "Details" in a message's menu shows all that is known about it, and tapping the
+  name above a chat the same about the person.
+- A large message from someone whose announce was never heard waits a minute for it; then it is shown,
+  marked "sender not verified".
 - Five attempts, 15 seconds apart. "Delivered" means the other side signed for it.
 - Current Reticulum ignores an address without proof of work. The T-Deck searches for its own at the
   first start, once, probably for a few minutes; until then nobody can see it.

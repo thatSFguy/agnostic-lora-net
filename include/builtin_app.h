@@ -16,6 +16,7 @@ struct Setup {
   int8_t power_dbm;
 };
 void begin(const Setup& s);                       // the radio is up: it shares the screen's SPI wires
-void receive(const uint8_t* pkt, uint16_t n);     // only copies: called while a frame is being handled
+struct Radio { float rssi, snr; bool ok; uint8_t hops; };   // of the frame that brought it; hops through the mesh, 0 = unknown
+void receive(const uint8_t* pkt, uint16_t n, const Radio& r);   // only copies: called while a frame is being handled
 void loop();
 }

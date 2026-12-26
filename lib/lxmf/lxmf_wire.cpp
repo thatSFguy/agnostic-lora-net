@@ -36,6 +36,11 @@ struct In {
     if ((t & 0xF0) == 0x90) len = t & 15; else if (t == 0xDC) len = (uint32_t)be(2); else if (t == 0xDD) len = (uint32_t)be(4); else ok = false;
     return ok;
   }
+  bool map(uint32_t& len) {
+    uint8_t t = (uint8_t)be(1);
+    if ((t & 0xF0) == 0x80) len = t & 15; else if (t == 0xDE) len = (uint32_t)be(2); else if (t == 0xDF) len = (uint32_t)be(4); else ok = false;
+    return ok;
+  }
   // bin or str
   bool bytes(const uint8_t*& at, size_t& len) {
     uint8_t t = (uint8_t)be(1); uint64_t l = 0;
@@ -190,16 +195,52 @@ size_t add_stamp(uint8_t body[BODY_MAX], size_t n, const uint8_t stamp[STAMP_MSG
   return o.n;
 }
 
+// What came along besides text (§5.9). Something malformed only loses that field.
+static void read_fields(const uint8_t* at, size_t n, Message& m) {
+  In in{at, n}; uint32_t count; if (!in.map(count)) return;
+  while (count-- && in.ok) {
+    double key = -1; uint8_t t = in.peek();
+    if (t < 0x80 || (t >= 0xCC && t <= 0xCF)) in.number(key); else in.skip();
+    size_t from = in.o; if (!in.skip()) return;
+    In v{in.p + from, in.o - from}; uint32_t k; const uint8_t* p; size_t len;
+    if (key == 0x06 && v.array(k) && k >= 2 && v.bytes(p, len)) {
+      if (len && *p == '.') { p++; len--; }
+      copy_text(m.image_type, sizeof m.image_type, p, len, false);
+      if (v.bytes(p, len) && len) { m.image = p; m.image_len = len; }
+    } else if (key == 0x05 && v.array(k)) {
+      m.files = (int)(k < 1000 ? k : 1000);
+      uint32_t two; if (k && v.array(two) && two >= 2 && v.bytes(p, len)) {
+        copy_text(m.file, sizeof m.file, p, len, false);
+        if (v.bytes(p, len)) m.file_len = len;
+      }
+    } else if (key == 0x07) m.audio = true;
+    else if (key == 0x30) { if (v.bytes(p, len) && len == 32) m.reply_to = p; }
+    else if (key == 0x31) {}                      // the words replied to: only useful with the message
+    else if (key == 0x40 && v.map(k)) {
+      while (k-- && v.ok) {
+        double what = -1; t = v.peek(); if (t < 0x80 || t == 0xCC) v.number(what); else v.skip();
+        size_t o = v.o; v.skip(); In w{v.p + o, v.o - o}; if (!v.ok || !w.bytes(p, len)) continue;
+        if (what == 0 && len == 32) m.reaction_to = p;
+        if (what == 1) copy_text(m.reaction, sizeof m.reaction, p, len, false);
+      }
+    } else m.other = true;
+  }
+}
+
 // The payload as it was signed: all of it, or without the stamp a fifth element carries (§5.6).
 static bool signed_payload(const uint8_t* body, size_t n, Message* m, Bytes out[2]) {
   static const uint8_t four = 0x94;
-  if (n < HASH + 64 + 1 || n > MTU) return false;
+  if (n < HASH + 64 + 1) return false;
   In in{body + HASH + 64, n - HASH - 64};
   uint32_t count; if (!in.array(count) || count < 4) return false;
-  size_t first = in.o; Message tmp; Message& r = m ? *m : tmp;
-  if (!in.number(r.time) || !in.bytes(r.title, r.title_len) || !in.bytes(r.text, r.text_len)) return false;
-  r.fields = in.peek() != 0x80;
-  if (!in.skip()) return false;
+  size_t first = in.o; double time; const uint8_t *title, *text; size_t title_len, text_len;
+  if (!in.number(time) || !in.bytes(title, title_len) || !in.bytes(text, text_len)) return false;
+  size_t fields = in.o; if (!in.skip()) return false;
+  if (m) {
+    memset(m, 0, sizeof *m); m->time = time;
+    m->title = title; m->title_len = title_len; m->text = text; m->text_len = text_len;
+    read_fields(in.p + fields, in.o - fields, *m);
+  }
   if (count == 4) { out[0] = {in.p, in.n}; out[1] = {nullptr, 0}; return true; }
   out[0] = {&four, 1}; out[1] = {in.p + first, in.o - first};
   return in.skip();                               // the stamp has to be there
@@ -213,10 +254,37 @@ bool parse_message(const uint8_t* body, size_t n, const uint8_t to[HASH], Messag
 
 bool check_message(const uint8_t* body, size_t n, const uint8_t to[HASH], const uint8_t pub[64]) {
   Bytes p[2]; if (!signed_payload(body, n, nullptr, p)) return false;
-  uint8_t msg[2 * HASH + MTU + 32]; Out s{msg};
-  s.put(to, HASH); s.put(body, HASH); s.put(p[0].p, p[0].n); if (p[1].n) s.put(p[1].p, p[1].n);
-  uint8_t id[32]; message_id(to, body, p, 2, id); s.put(id, 32);
-  return verify(pub, msg, s.n, body + HASH);
+  uint8_t id[32]; message_id(to, body, p, 2, id);
+  Bytes all[5] = {{to, HASH}, {body, HASH}, p[0], p[1], {id, 32}};
+  return verify(pub, all, 5, body + HASH);
+}
+
+// ---- links ----
+bool parse_offer(const uint8_t* d, size_t n, Offer& a) {
+  In in{d, n}; uint32_t count; if (!in.map(count)) return false;
+  memset(&a, 0, sizeof a); unsigned seen = 0;
+  while (count-- && in.ok) {
+    const uint8_t* k; size_t kl; if (!in.bytes(k, kl)) return false;
+    const char c = kl == 1 ? (char)*k : 0; const uint8_t* p; size_t len; double v;
+    if (c == 'h' || c == 'r' || c == 'm') {
+      if (!in.bytes(p, len) || (c == 'h' && len != 32) || (c == 'r' && len != 4) || (c == 'm' && len % 4)) return false;
+      if (c == 'h') { a.hash = p; seen |= 1; } else if (c == 'r') { a.salt = p; seen |= 2; } else { a.map = p; a.map_count = len / 4; seen |= 4; }
+    } else if (c == 't' || c == 'n' || c == 'l' || c == 'f') {
+      if (!in.number(v) || v < 0 || v > 4294967040.0) return false;
+      uint32_t u = (uint32_t)v;
+      if (c == 't') { a.size = u; seen |= 8; } else if (c == 'n') { a.parts = u; seen |= 16; } else if (c == 'l') { a.segments = u; seen |= 32; } else { a.flags = u; seen |= 64; }
+    } else in.skip();
+  }
+  return in.ok && seen == 127;
+}
+bool parse_map_update(const uint8_t* d, size_t n, uint32_t& segment, const uint8_t*& map, size_t& count) {
+  In in{d, n}; uint32_t two; double s; size_t len;
+  if (!in.array(two) || two < 2 || !in.number(s) || s < 0 || s > 1e6 || !in.bytes(map, len) || len % 4) return false;
+  segment = (uint32_t)s; count = len / 4; return true;
+}
+size_t build_link_packet(bool proof, const uint8_t link[HASH], uint8_t context, const uint8_t* data, size_t n, uint8_t out[MTU]) {
+  Out o{out}; o.put(proof ? 0x0F : 0x0C); o.put(0x00); o.put(link, HASH); o.put(context); o.put(data, n);
+  return o.n;
 }
 
 // ---- packets ----

@@ -1,11 +1,12 @@
 """The T-Deck's messenger (test_lxmf/client.cpp) against stock Reticulum and LXMF. See run.sh.
 
-    python stock.py <client program> <work folder> direct|relay
+    python stock.py <client program> <work folder> direct|relay|direct-links|relay-links
 
 direct: stock LXMF on the other end of the pipe.
 relay:  a stock transport node in between, so packets and paths go through it.
+-links: what stock LXMF sends over links: long messages, pictures, files, also with packets lost.
 """
-import os, pathlib, signal, subprocess, sys, threading, time, traceback
+import hashlib, os, pathlib, signal, subprocess, sys, threading, time, traceback
 
 import LXMF, RNS, RNS.Stamps
 
@@ -25,9 +26,9 @@ def config(folder, transport, *interfaces):
 
 
 PIPE = ("deck", {"type": "PipeInterface", "command": f"{CLIENT} {WORK}/deck {WORK}/cmd {WORK}/out", "respawn_delay": 3600})
-PORT = 45170
+PORT = 45171 if "links" in MODE else 45170
 
-if MODE == "relay-node":                                                # the node in between, a process of its own
+if MODE.startswith("relay-node"):                                                # the node in between, a process of its own
     RNS.Reticulum(config(WORK / "relay", "Yes", PIPE, ("tcp", {"type": "TCPServerInterface", "listen_ip": "127.0.0.1", "listen_port": PORT})))
     while True: time.sleep(1)
 
@@ -79,8 +80,8 @@ def deck_sends(to, text):
 
 # ---- stock LXMF ----
 relay = None
-if MODE == "relay":
-    relay = subprocess.Popen([sys.executable, __file__, CLIENT, str(WORK), "relay-node"]); time.sleep(1.5)
+if MODE.startswith("relay"):
+    relay = subprocess.Popen([sys.executable, __file__, CLIENT, str(WORK), MODE.replace("relay", "relay-node")]); time.sleep(1.5)
     RNS.Reticulum(config(WORK / "stock", "No", ("tcp", {"type": "TCPClientInterface", "target_host": "127.0.0.1", "target_port": PORT})))
 else:
     RNS.Reticulum(config(WORK / "stock", "No", PIPE))
@@ -115,34 +116,64 @@ try:
     check("knows how far it is", any(l.startswith("heard " + stock.hash.hex()) and l.endswith(" 2" if relay else " 1") for l in got))
     check("and learned the time", abs(int(got[0].split()[1]) - time.time()) < 60)   # stock Reticulum dates an announce before its proof of work
 
-    texts = ["Hello from the deck \U0001F600\nsecond line", "x" * 253]
-    for text in texts:
-        ticket = deck_sends(stock.hash, text)
-        m = until("the message arrives", lambda: next((m for n, m in inbox if m.content_as_string() == text), None))
-        check("signed and with the proof of work", m.signature_validated and m.stamp_valid and m.source_hash == deck)
-        check("at the right time", abs(m.timestamp - time.time()) < 60)
-        until("the client knows it was delivered", lambda: line(f"delivery {ticket} delivered 1"))
-    check("each arrived once", len(inbox) == 2)
-
+    hops = 2 if relay else 1
     to = RNS.Destination(RNS.Identity.recall(deck), RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
-    for text in ("Hello deck \U0001F44B", "y" * 270):
-        # As Sideband and NomadNet choose: one packet if a ratchet was announced, else over a link, which we do not answer.
-        ratchet = not router.delivery_link_available(deck) and RNS.Identity.current_ratchet_id(deck) is not None
-        m = LXMF.LXMessage(to, stock, text, title="", desired_method=LXMF.LXMessage.OPPORTUNISTIC if ratchet else LXMF.LXMessage.DIRECT)
-        router.handle_outbound(m)
-        until("a stock message arrives", lambda: line(f"message {stock.hash.hex()} {text.encode().hex()}"))
-        until("and stock LXMF gets the proof", lambda: m.state == LXMF.LXMessage.DELIVERED)
-        check("sent as a single packet", m.method == LXMF.LXMessage.OPPORTUNISTIC)
+    if "links" in MODE:
+        # Over a link: LXMF's default, and the only way for what does not fit in one packet.
+        def direct(text, fields=None, seconds=60, words=None, desired=LXMF.LXMessage.DIRECT):
+            at = len(lines); m = LXMF.LXMessage(to, stock, text, title="", fields=fields, desired_method=desired)
+            router.handle_outbound(m)
+            what = "a picture" if fields and 6 in fields else "a message of %d" % len(text)
+            got = until(what + " comes over a link", lambda: line(f"{'picture' if fields and 6 in fields else 'message'} {stock.hash.hex()} {(words or text).encode().hex()} link {hops} verified", at), seconds)
+            until("and stock LXMF gets the proof", lambda: m.state == LXMF.LXMessage.DELIVERED, seconds)
+            check("in parts" if m.representation == LXMF.LXMessage.RESOURCE else "as a packet", m.representation == (LXMF.LXMessage.RESOURCE if len(m.packed) > 431 else LXMF.LXMessage.PACKET))
+            return m, got
+        first, _ = direct("short, over a link")
+        direct("long " * 300)
+        direct("z" * 3000, words="z" * 1999 + " [...]")
+        for size in (300, 18000, 90000):                                     # one part, more than one packet of part hashes, several
+            jpg = os.urandom(size)
+            _, got = direct("look", {LXMF.FIELD_IMAGE: ["jpg", jpg]})
+            check("the picture is whole", got.split()[-2:] == ["jpg", hashlib.sha256(jpg).hexdigest()])
+        check("its progress was shown", any(l.startswith("transfer 4") for l in lines) and lines and [l for l in lines if l.startswith("transfer")][-1] == "transfer 0 0")
+        direct("", {LXMF.FIELD_FILE_ATTACHMENTS: [["notes.pdf", b"x" * 5000]]}, words="[file notes.pdf, 5 KB: this device cannot open it]")
+        at = len(lines); router.handle_outbound(LXMF.LXMessage(to, stock, "", title="", fields={0x40: {0: first.hash, 1: "\U0001F44D".encode()}}, desired_method=LXMF.LXMessage.DIRECT))
+        until("a reaction arrives", lambda: line(f"reaction {stock.hash.hex()}  link {hops} verified {first.hash.hex()} {'\U0001F44D'.encode().hex()}", at))
+        big = LXMF.LXMessage(to, stock, "", title="", fields={LXMF.FIELD_IMAGE: ["jpg", os.urandom(700000)]}, desired_method=LXMF.LXMessage.DIRECT)
+        router.handle_outbound(big)
+        until("one that is too large is refused", lambda: big.state == LXMF.LXMessage.REJECTED)
+        tell("lose 10"); jpg = os.urandom(18000)
+        _, got = direct("rough", {LXMF.FIELD_IMAGE: ["jpg", jpg]}, 240)
+        check("a picture arrives whole although packets get lost", got.split()[-1] == hashlib.sha256(jpg).hexdigest())
+        tell("lose 0")
+    else:
+        texts = ["Hello from the deck \U0001F600\nsecond line", "x" * 253]
+        for text in texts:
+            ticket = deck_sends(stock.hash, text)
+            m = until("the message arrives", lambda: next((m for n, m in inbox if m.content_as_string() == text), None))
+            check("signed and with the proof of work", m.signature_validated and m.stamp_valid and m.source_hash == deck)
+            check("at the right time", abs(m.timestamp - time.time()) < 60)
+            until("the client knows it was delivered", lambda: line(f"delivery {ticket} delivered 1 {hops}"))
+        check("each arrived once", len(inbox) == 2)
 
-    RNS.Transport.path_table.pop(deck); check("the path is forgotten", not RNS.Transport.has_path(deck))
-    RNS.Transport.request_path(deck)
-    until("a path request brings it back", lambda: RNS.Transport.has_path(deck), 60)
+        for text in ("Hello deck \U0001F44B", "y" * 270):
+            # As Sideband and NomadNet choose: one packet if a ratchet was announced, else over a link.
+            ratchet = not router.delivery_link_available(deck) and RNS.Identity.current_ratchet_id(deck) is not None
+            m = LXMF.LXMessage(to, stock, text, title="", desired_method=LXMF.LXMessage.OPPORTUNISTIC if ratchet else LXMF.LXMessage.DIRECT)
+            router.handle_outbound(m)
+            until("a stock message arrives", lambda: line(f"message {stock.hash.hex()} {text.encode().hex()} packet {hops} verified"))
+            until("and stock LXMF gets the proof", lambda: m.state == LXMF.LXMessage.DELIVERED)
+            check("sent as a single packet", m.method == LXMF.LXMessage.OPPORTUNISTIC)
 
-    check("our ratchet is known", RNS.Identity.current_ratchet_id(deck) is not None)
-    router2, quiet = person("Quiet")                                     # never announces: the client has only the address
-    tell(f"add {quiet.hash.hex()}"); ticket = deck_sends(quiet.hash, "found you")
-    until("the client finds someone who never announced", lambda: any(n == "Quiet" and m.content_as_string() == "found you" and m.signature_validated for n, m in inbox), 100)
-    until("and gets the proof", lambda: line(f"delivery {ticket} delivered"))
+        RNS.Transport.path_table.pop(deck); check("the path is forgotten", not RNS.Transport.has_path(deck))
+        RNS.Transport.request_path(deck)
+        until("a path request brings it back", lambda: RNS.Transport.has_path(deck), 60)
+
+        check("our ratchet is known", RNS.Identity.current_ratchet_id(deck) is not None)
+        router2, quiet = person("Quiet")                                     # never announces: the client has only the address
+        tell(f"add {quiet.hash.hex()}"); ticket = deck_sends(quiet.hash, "found you")
+        until("the client finds someone who never announced", lambda: any(n == "Quiet" and m.content_as_string() == "found you" and m.signature_validated for n, m in inbox), 100)
+        until("and gets the proof", lambda: line(f"delivery {ticket} delivered"))
     print(f"all {passed} checks passed: {MODE}", flush=True)
     code = 0
 except SystemExit as e:

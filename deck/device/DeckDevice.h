@@ -80,6 +80,10 @@ public:
     f.close();
     return n;
   }
+  void remove(const char* name) override {
+    char path[24]; snprintf(path, sizeof(path), "/%s_%s", _files, name);
+    if (LittleFS.exists(path)) LittleFS.remove(path);
+  }
   // Written beside the old file and then renamed: a power cut leaves one of the two whole.
   bool save(const char* name, const uint8_t* buf, size_t len) override {
     char path[24]; snprintf(path, sizeof(path), "/%s_%s", _files, name);

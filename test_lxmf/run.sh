@@ -17,7 +17,8 @@ g++ -std=c++17 $FLAGS -Wall -c test_lxmf/client.cpp -o "$OUT/client.o" & d=$!
 g++ -std=c++17 -O2 $INC -c lib/lxmf/rns_crypto.cpp -o "$OUT/crypto.o" & e=$!     # unchecked: it does millions of hashes
 for j in $a $b $c $d $e; do wait $j; done
 g++ -fsanitize=address,undefined "$OUT"/{m1,m2,objs,crypto,client}.o -o "$OUT/client"
-rm -rf "$OUT/direct" "$OUT/relay"
-"$PYTHON" test_lxmf/stock.py "$OUT/client" "$OUT/direct" direct & a=$!
-"$PYTHON" test_lxmf/stock.py "$OUT/client" "$OUT/relay" relay & b=$!
-r=0; wait $a || r=1; wait $b || r=1; exit $r
+jobs=()
+for m in direct relay direct-links relay-links; do
+  rm -rf "$OUT/$m"; "$PYTHON" test_lxmf/stock.py "$OUT/client" "$OUT/$m" $m & jobs+=($!)
+done
+r=0; for j in "${jobs[@]}"; do wait $j || r=1; done; exit $r

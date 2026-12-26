@@ -13,9 +13,10 @@ fi
 FLAGS="-std=c++17 -g -O2 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DAGN_FW_VERSION=\"test\" -DARDUINO=200 -Itest_deck/stub"
 g++ $FLAGS -w -I"$GFX" -c "$GFX/Adafruit_GFX.cpp" -o "$OUT/gfx.o" &
 g++ $FLAGS -Wall -Wno-format-truncation -isystem "$GFX" -c deck/ui/DeckUi.cpp -o "$OUT/ui.o" &
+g++ $FLAGS -Wall -Wextra -c deck/ui/DeckJpeg.cpp -o "$OUT/jpeg.o" &
 g++ $FLAGS -Wall -Wno-format-truncation -isystem "$GFX" -c test_deck/test.cpp -o "$OUT/test.o" &
-wait %1; wait %2; wait %3
-g++ -fsanitize=address,undefined "$OUT"/{gfx,ui,test}.o -o "$OUT/test"
+wait %1; wait %2; wait %3; wait %4
+g++ -fsanitize=address,undefined "$OUT"/{gfx,ui,jpeg,test}.o -o "$OUT/test"
 [ -z "$1" ] || mkdir -p "$1"
 jobs=(); for p in 2 3 4; do "$OUT/test" $p & jobs+=($!); done
 "$OUT/test" 1 "$@"

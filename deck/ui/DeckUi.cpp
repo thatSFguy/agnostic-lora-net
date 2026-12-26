@@ -3,6 +3,7 @@
 #include "DeckEmoji.h"
 #include <ctype.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <Fonts/FreeSans9pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
@@ -48,6 +49,10 @@ static void copyText(char* dest, const char* src, size_t size) {
 #define MSG_GAP     4
 #define SEP_H       20           // day separator pill
 #define BUBBLE_MAX  224          // widest bubble text
+#define PIC_W       208          // a picture in a chat
+#define PIC_H       130
+#define REACT_H     18
+#define RX_H        13           // "Receiving ..." below the app bar
 
 #define FONT        (&FreeSans9pt7b)
 #define FONT_BOLD   (&FreeSansBold9pt7b)
@@ -295,6 +300,11 @@ static void drawTextRight(GFXcanvas16* g, const GFXfont* f, int right_x, int y, 
   drawText(g, f, right_x - textWidth(f, s), y, color, s);
 }
 
+// A message as drawn, and its lines; too large for the stack.
+#define MAX_LINES 120
+static char g_body[MSGR_TEXT + 64], g_lines[MAX_LINES][64];
+static int linesOf(const char* body) { return *body ? wrapText(FONT, body, BUBBLE_MAX, g_lines, MAX_LINES) : 0; }
+
 // The letter in an avatar circle, as the app's AvatarGlyph: the first letter
 // or digit, upper-cased, skipping emoji and symbols in front of it; "?" when
 // there is none (the app would show an emoji, which this font can't draw).
@@ -331,7 +341,30 @@ static void shownName(const Person& p, char* out, size_t size) {
   if (out[0] == 0) shortAddr(p.addr, out, 4);
 }
 
+// "-63 dBm  2 mesh hops  1 hop", as the phone app has it; as much of it as is known.
+static void signalText(const Signal& s, char* out, size_t size) {
+  char a[16] = "", b[20] = "", c[16] = "";
+  if (s.ok) snprintf(a, sizeof(a), "%d dBm", (int)lroundf(s.rssi));
+  if (s.mesh_hops) snprintf(b, sizeof(b), "%u mesh hop%s", s.mesh_hops, s.mesh_hops == 1 ? "" : "s");
+  if (s.hops) snprintf(c, sizeof(c), "%u hop%s", s.hops, s.hops == 1 ? "" : "s");
+  snprintf(out, size, "%s%s%s%s%s", a, *a && (*b || *c) ? "  " : "", b, *b && *c ? "  " : "", c);
+}
+
+static void agoText(uint32_t heard_ms, char* out, size_t size) {
+  const uint32_t s = (millis() - heard_ms) / 1000;
+  if (s < 60) snprintf(out, size, "just now");
+  else if (s < 3600) snprintf(out, size, "%u min ago", (unsigned)(s / 60));
+  else snprintf(out, size, "%u h ago", (unsigned)(s / 3600));
+}
+
 // ---------------------------------------------------------------- setup
+
+DeckUi::~DeckUi() {
+  picStop();
+  for (DPic& p : _pics) free(p.px);
+  if (_msgs) for (int i = 0; i < DECK_MAX_MSGS; i++) free(_msgs[i].pic_ram);
+  free(_msgs); free(_people);
+}
 
 void DeckUi::begin() {
   _msgs = (DMsg*)calloc(DECK_MAX_MSGS, sizeof(DMsg));
@@ -342,6 +375,12 @@ void DeckUi::begin() {
   _net.begin(this);
   rebuildChats();
   if (_ui.keep_msgs) loadMessages();
+  for (int i = 0; i < DECK_PICS; i++) {        // pictures whose message was not saved any more
+    bool used = false;
+    for (int k = 0; k < DECK_MAX_MSGS; k++) used |= _msgs[k].id && _msgs[k].pic == i + 1;
+    char name[8]; snprintf(name, sizeof(name), "pic%d", i);
+    if (!used) _hal.remove(name);
+  }
   wake();
   if (_net.name()[0] == 0) {   // first start
     _setup = true;
@@ -370,16 +409,28 @@ unsigned long DeckUi::timeoutMillis() const { return TIMEOUTS[_ui.timeout_idx]; 
 // change (a power cut loses at most that much) and read back at the start. Each is stored with the
 // address of its chat, not a list position. Stored as plain text in flash.
 
-#define STORE_MAGIC     0x314D4C41UL   // "ALM1"
+#define STORE_MAGIC_1   0x314D4C41UL   // "ALM1": without what is in StoredMore
+#define STORE_MAGIC     0x324D4C41UL   // "ALM2"
 #define STORE_DELAY_MS  15000
 
-struct __attribute__((packed)) StoredMsg {   // then the text
+struct __attribute__((packed)) StoredMsg {   // then StoredMore, then the text
   uint8_t  addr[MSGR_ADDR];
   uint8_t  status;
   uint32_t ts;
   uint16_t text_len;
 };
-#define STORE_MAX  (4 + DECK_MAX_MSGS * (sizeof(StoredMsg) + MSGR_TEXT))
+struct __attribute__((packed)) StoredMore {
+  uint32_t written;
+  uint8_t  mid[8];
+  int16_t  rssi, snr10;
+  uint8_t  flags;                              // 1 signal known, 2 over a link, 4 sender not verified
+  uint8_t  mesh_hops, hops, attempt;
+  uint8_t  pic;
+  uint32_t pic_len;
+  uint16_t pic_w, pic_h;
+  char     reaction[24];
+};
+#define STORE_MAX  (4 + DECK_MAX_MSGS * (sizeof(StoredMsg) + sizeof(StoredMore) + MSGR_TEXT))
 
 void DeckUi::messagesChanged() {
   if (!_ui.keep_msgs) return;
@@ -396,14 +447,24 @@ void DeckUi::saveMessages() {
   memcpy(buf, &magic, 4);
   size_t n = 4;
   for (int k = DECK_MAX_MSGS; k >= 1; k--) {   // oldest first
-    const DMsg& m = _msgs[(_msg_head - k + DECK_MAX_MSGS) % DECK_MAX_MSGS];
+    DMsg& m = _msgs[(_msg_head - k + DECK_MAX_MSGS) % DECK_MAX_MSGS];
     if (!m.id || m.chat < 0) continue;
+    if (m.pic_ram && !storePicture(m)) dropPicture(m);        // keeping messages was just turned on
     StoredMsg h;
     memcpy(h.addr, _chats[m.chat].addr, MSGR_ADDR);
     h.status = m.status;
     h.ts = m.ts;
     h.text_len = strlen(m.text);
     memcpy(buf + n, &h, sizeof(h)); n += sizeof(h);
+    StoredMore e;
+    memset(&e, 0, sizeof(e));
+    e.written = m.written; memcpy(e.mid, m.mid, sizeof(e.mid));
+    if (m.sig.ok) { e.rssi = (int16_t)lroundf(m.sig.rssi); e.snr10 = (int16_t)lroundf(m.sig.snr * 10); }
+    e.flags = (m.sig.ok ? 1 : 0) | (m.link ? 2 : 0) | (m.unverified ? 4 : 0);
+    e.mesh_hops = m.sig.mesh_hops; e.hops = m.sig.hops; e.attempt = m.attempt;
+    e.pic = m.pic; e.pic_len = m.pic_len; e.pic_w = m.pic_w; e.pic_h = m.pic_h;
+    memcpy(e.reaction, m.reaction, sizeof(e.reaction));
+    memcpy(buf + n, &e, sizeof(e)); n += sizeof(e);
     memcpy(buf + n, m.text, h.text_len); n += h.text_len;
   }
   if (!_hal.save("msgs", buf, n)) showAlert("Couldn't save the messages", 3000);
@@ -416,11 +477,15 @@ void DeckUi::loadMessages() {
   size_t len = _hal.load("msgs", buf, STORE_MAX), n = 4;
   uint32_t magic = 0;
   if (len >= 4) memcpy(&magic, buf, 4);
-  while (magic == STORE_MAGIC && n + sizeof(StoredMsg) <= len) {
+  const size_t more = magic == STORE_MAGIC ? sizeof(StoredMore) : 0;
+  while ((magic == STORE_MAGIC || magic == STORE_MAGIC_1) && n + sizeof(StoredMsg) + more <= len) {
     StoredMsg h;
     memcpy(&h, buf + n, sizeof(h)); n += sizeof(h);
+    StoredMore e;
+    memset(&e, 0, sizeof(e));
+    memcpy(&e, buf + n, more); n += more;
     if (h.text_len > MSGR_TEXT || n + h.text_len > len) break;
-    char text[MSGR_TEXT + 1];
+    static char text[MSGR_TEXT + 1];
     memcpy(text, buf + n, h.text_len); n += h.text_len;
     text[h.text_len] = 0;
     const int chat = findChat(h.addr);
@@ -428,6 +493,11 @@ void DeckUi::loadMessages() {
     // one that was still being sent when we stopped did not get through, as far as we know
     DMsg* m = addMsg(chat, h.status == MSG_OUT_PENDING ? (uint8_t)MSG_OUT_FAILED : h.status, text);
     m->ts = h.ts;
+    m->written = e.written; memcpy(m->mid, e.mid, sizeof(m->mid));
+    m->sig = { (float)e.rssi, e.snr10 / 10.0f, (e.flags & 1) != 0, e.mesh_hops, e.hops };
+    m->link = e.flags & 2; m->unverified = e.flags & 4; m->attempt = e.attempt;
+    copyText(m->reaction, e.reaction, strnlen(e.reaction, sizeof(e.reaction) - 1) + 1);
+    if (e.pic && e.pic <= DECK_PICS && e.pic_w && e.pic_h && e.pic_len < DECK_PIC_BYTES) { m->pic = e.pic; m->pic_len = e.pic_len; m->pic_w = e.pic_w; m->pic_h = e.pic_h; }
     _chats[chat].last = ++_seq;
   }
   free(buf);
@@ -435,6 +505,7 @@ void DeckUi::loadMessages() {
 }
 
 void DeckUi::clearMessages() {
+  for (int i = 0; i < DECK_MAX_MSGS; i++) dropPicture(_msgs[i]);
   memset(_msgs, 0, DECK_MAX_MSGS * sizeof(DMsg));
   _msg_head = 0;
   _sel_msg = -1;
@@ -469,7 +540,7 @@ void DeckUi::rebuildChats() {
     DMsg& m = _msgs[i];
     if (!m.id || m.chat < 0) continue;
     m.chat = m.chat < old_n ? remap[m.chat] : -1;
-    if (m.chat < 0) m.id = 0;
+    if (m.chat < 0) { dropPicture(m); m.id = 0; }
   }
   if (_chat >= 0) _chat = _chat < old_n ? remap[_chat] : -1;
   _dirty = true;
@@ -501,6 +572,8 @@ DMsg* DeckUi::addMsg(int chat, uint8_t status, const char* text) {
   DMsg* m = &_msgs[_msg_head];
   _msg_head = (_msg_head + 1) % DECK_MAX_MSGS;
   if (_sel_msg == m - _msgs) _sel_msg = -1;   // overwriting the highlighted one
+  dropPicture(*m);
+  memset(m, 0, offsetof(DMsg, text));
   m->id = _next_msg_id++;
   if (_next_msg_id == 0) _next_msg_id = 1;
   m->chat = chat;
@@ -512,6 +585,111 @@ DMsg* DeckUi::addMsg(int chat, uint8_t status, const char* text) {
   _dirty = true;
   messagesChanged();
   return m;
+}
+
+DMsg* DeckUi::msgById(uint16_t id) {
+  for (int i = 0; i < DECK_MAX_MSGS; i++) if (id && _msgs[i].id == id) return &_msgs[i];
+  return NULL;
+}
+DMsg* DeckUi::msgByMid(const uint8_t* mid, int chat) {
+  static const uint8_t none[8] = { 0 };
+  for (int i = 0; i < DECK_MAX_MSGS; i++) {
+    DMsg& m = _msgs[i];
+    if (m.id && m.chat == chat && memcmp(m.mid, none, 8) && !memcmp(m.mid, mid, 8)) return &m;
+  }
+  return NULL;
+}
+
+void DeckUi::addNote(DMsg& m, const char* note) {
+  const size_t n = strlen(m.text);
+  if (n + strlen(note) + 2 > sizeof(m.text)) return;
+  snprintf(m.text + n, sizeof(m.text) - n, "%s%s", n ? "\n" : "", note);
+}
+
+// ---------------------------------------------------------------- pictures
+//
+// Kept as they came, in one file each, or in memory while "Keep messages" is off. They are drawn a
+// slice per loop(), and the last few drawn stay in memory.
+
+bool DeckUi::storePicture(DMsg& m) {
+  char name[8]; snprintf(name, sizeof(name), "pic%d", m.pic - 1);
+  if (!_hal.save(name, m.pic_ram, m.pic_len)) return false;
+  free(m.pic_ram); m.pic_ram = NULL;
+  return true;
+}
+
+void DeckUi::dropPicture(DMsg& m) {
+  if (!m.pic) return;
+  if (m.pic_ram) { free(m.pic_ram); m.pic_ram = NULL; }
+  else { char name[8]; snprintf(name, sizeof(name), "pic%d", m.pic - 1); _hal.remove(name); }
+  if (_jpeg && _job.msg == m.id) picStop();
+  for (DPic& p : _pics) if (p.used && p.msg == m.id) { free(p.px); p = DPic(); }
+  m.pic = 0;
+}
+
+bool DeckUi::keepPicture(DMsg& m, const uint8_t* data, size_t len) {
+  int w, h;
+  if (!jpegSize(data, len, w, h) || len >= DECK_PIC_BYTES) return false;
+  for (;;) {
+    bool taken[DECK_PICS] = { false };
+    size_t sum = len;
+    DMsg* oldest = NULL;
+    for (int k = DECK_MAX_MSGS; k >= 1; k--) {
+      DMsg& o = _msgs[(_msg_head - k + DECK_MAX_MSGS) % DECK_MAX_MSGS];
+      if (!o.id || !o.pic) continue;
+      if (!oldest) oldest = &o;
+      taken[o.pic - 1] = true; sum += o.pic_len;
+    }
+    int free_one = 0;
+    while (free_one < DECK_PICS && taken[free_one]) free_one++;
+    if (free_one < DECK_PICS && sum <= DECK_PIC_BYTES) { m.pic = free_one + 1; break; }
+    if (!oldest) return false;
+    dropPicture(*oldest);
+    addNote(*oldest, "[this picture made room for newer ones]");
+  }
+  m.pic_len = len; m.pic_w = w; m.pic_h = h;
+  m.pic_ram = (uint8_t*)malloc(len);
+  if (m.pic_ram) memcpy(m.pic_ram, data, len);
+  if (m.pic_ram && (!_ui.keep_msgs || storePicture(m))) return true;
+  if (m.pic_ram) dropPicture(m);
+  m.pic = 0;
+  return false;
+}
+
+// The drawn picture, or NULL while it is being made.
+const DPic* DeckUi::picture(const DMsg& m, bool full) {
+  for (DPic& p : _pics) if (p.used && p.msg == m.id && p.full == full) { p.used = ++_pic_use; return &p; }
+  if (_jpeg) {
+    if (!full || (_job.msg == m.id && _job.full)) return NULL;
+    picStop();                                 // the one looked at goes first
+  }
+  _job = DPic(); _job.msg = m.id; _job.full = full;
+  _job_data = (uint8_t*)malloc(m.pic_len);
+  _jpeg = new DeckJpeg();
+  bool ok = _job_data != NULL;
+  if (ok && m.pic_ram) memcpy(_job_data, m.pic_ram, m.pic_len);
+  else if (ok) { char name[8]; snprintf(name, sizeof(name), "pic%d", m.pic - 1); ok = _hal.load(name, _job_data, m.pic_len) == m.pic_len; }
+  if (ok) _jpeg->start(_job_data, m.pic_len, full ? DECK_W : PIC_W, full ? DECK_H : PIC_H);
+  return NULL;
+}
+
+void DeckUi::picStop() {
+  delete _jpeg; _jpeg = NULL;
+  free(_job_data); _job_data = NULL;
+}
+
+void DeckUi::picStep() {
+  if (!_jpeg || !_jpeg->step(80)) return;
+  DPic* at = &_pics[0];
+  for (DPic& p : _pics) if (p.used < at->used) at = &p;       // a free one, or the one not drawn for longest
+  free(at->px);
+  *at = _job; at->used = ++_pic_use;
+  if (_jpeg->ok() && (at->px = (uint16_t*)malloc((size_t)_jpeg->width() * _jpeg->height() * 2))) {
+    at->w = _jpeg->width(); at->h = _jpeg->height();
+    _jpeg->pixels(at->px);
+  }
+  picStop();
+  _dirty = true;
 }
 
 DMsg* DeckUi::lastMsg(int chat) {
@@ -581,14 +759,17 @@ int DeckUi::composeLimit() const {
 bool DeckUi::sendText(const char* text) {
   const uint32_t ticket = _net.send(_chats[_chat].addr, text);
   if (!ticket) { showAlert("Couldn't send", 2000); return false; }
-  addMsg(_chat, MSG_OUT_PENDING, text)->ticket = ticket;
+  DMsg* m = addMsg(_chat, MSG_OUT_PENDING, text);
+  m->ticket = ticket;
+  const uint8_t* id = _net.messageId(ticket);
+  if (id) memcpy(m->mid, id, sizeof(m->mid));
   markActivity(_chat, false);
   return true;
 }
 
 void DeckUi::sendCompose() {
   if (_compose_len == 0 || _chat < 0) return;
-  char full[MSGR_TEXT + 1];
+  char full[sizeof(_reply_prefix) + sizeof(_compose)];
   snprintf(full, sizeof(full), "%s%s", _reply_prefix, _compose);
   if (!sendText(full)) return;
   clearCompose();
@@ -613,30 +794,72 @@ void DeckUi::startReply(const DMsg& m) {
 
 // ---------------------------------------------------------------- from the network
 
-void DeckUi::onMessage(const uint8_t* addr, const char* text) {
-  int chat = findChat(addr);
+void DeckUi::onMessage(const MsgIn& in) {
+  int chat = findChat(in.addr);
+  if (in.reaction_to) {                        // belongs to an earlier message
+    DMsg* m = chat < 0 ? NULL : msgByMid(in.reaction_to, chat);
+    if (!m) return;
+    copyText(m->reaction, in.reaction, sizeof(m->reaction));
+    messagesChanged();
+    if (!(_screen == DScreen::CHAT && _chat == chat)) {
+      char shown[24], msg[64];
+      toAscii(shown, in.reaction, sizeof(shown));
+      snprintf(msg, sizeof(msg), "%s reacted: %s", _chats[chat].name, shown);
+      showAlert(msg, 2500);
+    }
+    _dirty = true;
+    return;
+  }
   if (chat < 0) {
-    _net.addContact(addr);
+    _net.addContact(in.addr);
     rebuildChats();
-    chat = findChat(addr);
+    chat = findChat(in.addr);
     if (chat < 0) { showAlert("Message dropped: too many chats", 4000); return; }
   }
-  addMsg(chat, MSG_IN, text);
+  // Apps name the message a reply belongs to; here every reply starts with a line of it.
+  static char text[MSGR_TEXT + 1];
+  const DMsg* to = in.reply_to ? msgByMid(in.reply_to, chat) : NULL;
+  if (to && in.text[0] != '>') {
+    char q[64], one[48];
+    const char* words = kissSplitQuote(to->text, q, sizeof(q));
+    if (*words == 0) words = to->pic ? "picture" : q;
+    kissSnippet(words, one, sizeof(one), 40);
+    snprintf(text, sizeof(text), "> %s\n", one);
+    copyText(text + strlen(text), in.text, sizeof(text) - strlen(text));
+  } else copyText(text, in.text, sizeof(text));
+  DMsg* m = addMsg(chat, MSG_IN, text);
+  memcpy(m->mid, in.id, sizeof(m->mid));
+  m->written = in.written; m->sig = in.signal; m->link = in.link; m->unverified = !in.verified;
+  if (in.image && !keepPicture(*m, in.image, in.image_len)) {
+    char kind[8], note[96];
+    int pw, ph;
+    toAscii(kind, in.image_type ? in.image_type : "", sizeof(kind));
+    if (jpegSize(in.image, in.image_len, pw, ph)) strcpy(note, "[a picture, but there is no room to keep it]");
+    else snprintf(note, sizeof(note), "[a picture this device cannot show: %s, %u KB]", kind[0] ? kind : "unknown kind", (unsigned)((in.image_len + 1023) / 1024));
+    addNote(*m, note);
+  }
   markActivity(chat, true);
   if (!(_screen == DScreen::CHAT && _chat == chat)) {
     char msg[64];
-    snprintf(msg, sizeof(msg), "Message from %s", _chats[chat].name);
+    snprintf(msg, sizeof(msg), "%s from %s", in.image ? "Picture" : "Message", _chats[chat].name);
     showAlert(msg, 2500);
   }
   sound(S_MESSAGE);
   wake();
 }
 
-void DeckUi::onDelivery(uint32_t ticket, Delivery d, uint8_t attempt) {
+void DeckUi::onTransfer(size_t done, size_t total) {
+  const bool was = _rx_total != 0;
+  _rx_done = done; _rx_total = total;
+  if (was != (total != 0) || total) _dirty = true;
+}
+
+void DeckUi::onDelivery(uint32_t ticket, Delivery d, uint8_t attempt, const Signal* receipt) {
   for (int i = 0; i < DECK_MAX_MSGS; i++) {
     DMsg& m = _msgs[i];
     if (!m.id || !ticket || m.ticket != ticket) continue;
     m.attempt = attempt;
+    if (receipt) m.sig = *receipt;
     m.status = d == Delivery::DELIVERED ? MSG_OUT_DELIVERED : d == Delivery::FAILED ? MSG_OUT_FAILED : MSG_OUT_PENDING;
     if (d == Delivery::DELIVERED) { m.ticket = 0; sound(S_DELIVERED); }
     if (d == Delivery::FAILED && !(_screen == DScreen::CHAT && _chat == m.chat)) {   // there, the message says so
@@ -879,8 +1102,10 @@ void DeckUi::keySettings(int key) {
 // ACTIONS: the menu for the highlighted message
 void DeckUi::openActions() {
   _num_actions = 0;
+  if (_msgs[_sel_msg].pic) _actions[_num_actions++] = ACT_PICTURE;
   if (_msgs[_sel_msg].status == MSG_OUT_FAILED) _actions[_num_actions++] = ACT_RESEND;
   _actions[_num_actions++] = ACT_REPLY;
+  _actions[_num_actions++] = ACT_DETAILS;
   _actions[_num_actions++] = ACT_CANCEL;
   _action_sel = 0;
   _screen = DScreen::ACTIONS;
@@ -891,8 +1116,12 @@ void DeckUi::runAction(uint8_t act) {
   if (_sel_msg < 0) return;                    // overwritten meanwhile
   DMsg& m = _msgs[_sel_msg];
   if (act == ACT_REPLY) startReply(m);
+  else if (act == ACT_PICTURE || act == ACT_DETAILS) {
+    _look = m.id;
+    _screen = act == ACT_DETAILS ? DScreen::DETAILS : DScreen::PICTURE;
+  }
   else if (act == ACT_RESEND && m.status == MSG_OUT_FAILED) {
-    char text[MSGR_TEXT + 1];
+    static char text[MSGR_TEXT + 1];
     copyText(text, m.text, sizeof(text));
     const uint16_t id = m.id;
     m.id = 0;                                  // the new copy replaces it
@@ -988,6 +1217,10 @@ void DeckUi::handleKey(int key) {
       if (key == KEY_LEFT || key == KEY_CLICK || key == KEY_ENTER || key == KEY_BACKSPACE) _screen = DScreen::SETTINGS;
       break;
     case DScreen::PROMPT:   keyPrompt(key); break;
+    case DScreen::PICTURE:
+    case DScreen::DETAILS:
+      if (key == KEY_LEFT || key == KEY_CLICK || key == KEY_ENTER || key == KEY_BACKSPACE) _screen = DScreen::CHAT;
+      break;
   }
   _dirty = true;
 }
@@ -1035,7 +1268,8 @@ void DeckUi::tapAt(int x, int y) {
     hit = &h;
   }
   if (hit == NULL) {
-    if (_screen == DScreen::ACTIONS) _screen = DScreen::CHAT;   // tap outside: dismiss
+    if (_screen == DScreen::PICTURE) _screen = DScreen::CHAT;
+    else if (_screen == DScreen::ACTIONS) _screen = DScreen::CHAT;   // tap outside: dismiss
     else if (_screen == DScreen::CHAT) _sel_msg = -1;
     return;
   }
@@ -1059,6 +1293,14 @@ void DeckUi::tapAt(int x, int y) {
     case HIT_MSG:
       _sel_msg = hit->index;
       openActions();
+      break;
+    case HIT_PICTURE:
+      _look = _msgs[hit->index].id;
+      _screen = DScreen::PICTURE;
+      break;
+    case HIT_PERSON:
+      _look = 0;
+      _screen = DScreen::DETAILS;
       break;
     case HIT_ACTION: runAction(_actions[hit->index]); break;
     case HIT_YES:
@@ -1194,7 +1436,8 @@ void DeckUi::drawNav() {
 
 // Text as it is drawn: a reply reads "[what it quotes] what was said".
 void DeckUi::describeMessage(const DMsg& m, char* body, int body_size) {
-  char text[MSGR_TEXT + 1], q[64];
+  static char text[MSGR_TEXT + 1];
+  char q[64];
   toAscii(text, m.text, sizeof(text));
   const char* reply = kissSplitQuote(text, q, sizeof(q));
   if (q[0]) {
@@ -1204,23 +1447,37 @@ void DeckUi::describeMessage(const DMsg& m, char* body, int body_size) {
   } else copyText(body, text, body_size);
 }
 
-#define MAX_LINES 14
-
 int DeckUi::messageHeight(const DMsg& m) {
-  char body[MSGR_TEXT + 64], lines[MAX_LINES][64];
-  describeMessage(m, body, sizeof(body));
-  return PAD_Y + wrapText(FONT, body, BUBBLE_MAX, lines, MAX_LINES) * LINE_H + META_H + PAD_Y - 2;
+  describeMessage(m, g_body, sizeof(g_body));
+  int h = PAD_Y + linesOf(g_body) * LINE_H + META_H + PAD_Y - 2;
+  if (m.pic) { int w, ph; jpegFit(m.pic_w, m.pic_h, PIC_W, PIC_H, w, ph); h += ph + 4; }
+  return h + (m.reaction[0] ? REACT_H : 0);
+}
+
+// Between the lines `top` and `bottom` of the screen.
+void DeckUi::drawPixels(const DPic& p, int x, int y, int top, int bottom) {
+  uint16_t* buf = G->getBuffer();
+  int from = 0, n = p.w;
+  if (x < 0) { from = -x; n += x; }
+  if (x + from + n > DECK_W) n = DECK_W - x - from;
+  if (n <= 0) return;
+  for (int i = 0; i < p.h; i++) if (y + i >= top && y + i < bottom) memcpy(buf + (y + i) * DECK_W + x + from, p.px + i * p.w + from, n * 2);
 }
 
 void DeckUi::drawMessage(const DMsg& m, int y_bottom, bool selected) {
-  char body[MSGR_TEXT + 64], lines[MAX_LINES][64];
-  describeMessage(m, body, sizeof(body));
-  int n = wrapText(FONT, body, BUBBLE_MAX, lines, MAX_LINES);
+  describeMessage(m, g_body, sizeof(g_body));
+  int n = linesOf(g_body);
   bool own = m.status != MSG_IN;
 
-  char meta[32];
+  char meta[64];
   formatTime(m.ts, meta, true);
   const int ticks = m.status == MSG_OUT_DELIVERED ? 2 : 0;
+  if (!own && m.unverified) strcat(meta, "  sender not verified");
+  else if (!own) {
+    char how[48];
+    signalText(m.sig, how, sizeof(how));
+    if (how[0]) snprintf(meta + strlen(meta), sizeof(meta) - strlen(meta), "  %s", how);
+  }
   if (m.status == MSG_OUT_PENDING) {
     if (m.attempt > 1) sprintf(meta + strlen(meta), "  try %d...", m.attempt);
     else strcat(meta, "  ...");
@@ -1228,15 +1485,21 @@ void DeckUi::drawMessage(const DMsg& m, int y_bottom, bool selected) {
   if (m.status == MSG_OUT_FAILED) strcat(meta, "  not delivered");
   int meta_w = textWidth(FONT_SMALL, meta) + (ticks ? 4 + ticks * 5 + 2 : 0);
 
-  int w = meta_w;
-  for (int i = 0; i < n; i++) { int lw = textWidth(FONT, lines[i]); if (lw > w) w = lw; }
+  int pw = 0, ph = 0;
+  if (m.pic) jpegFit(m.pic_w, m.pic_h, PIC_W, PIC_H, pw, ph);
+  int w = meta_w > pw ? meta_w : pw;
+  for (int i = 0; i < n; i++) { int lw = textWidth(FONT, g_lines[i]); if (lw > w) w = lw; }
   w += 2 * PAD_X;
-  int h = PAD_Y + n * LINE_H + META_H + PAD_Y - 2;
+  int h = PAD_Y + n * LINE_H + META_H + PAD_Y - 2 + (m.pic ? ph + 4 : 0) + (m.reaction[0] ? REACT_H : 0);
   int y = y_bottom - h;
   int x = own ? DECK_W - 6 - w : 6;
 
-  { int hy = y < BAR_H ? BAR_H : y, hb = y_bottom > DECK_H - COMPOSE_H ? DECK_H - COMPOSE_H : y_bottom;
-    if (hb > hy) addHit(own ? x : 0, hy, own ? w : x + w, hb - hy, HIT_MSG, &m - _msgs); }
+  auto hit = [&](int hx, int top, int hw, int bottom, uint8_t type) {      // only what can be seen
+    if (top < BAR_H) top = BAR_H;
+    if (bottom > DECK_H - COMPOSE_H) bottom = DECK_H - COMPOSE_H;
+    if (bottom > top) addHit(hx, top, hw, bottom - top, type, &m - _msgs);
+  };
+  hit(own ? x : 0, y, own ? w : x + w, y_bottom, HIT_MSG);
   uint16_t bg = own ? C_OUT_BUBBLE : C_IN_BUBBLE;
   G->fillRoundRect(x, y, w, h, 9, bg);
   G->fillRect(own ? x + w - 9 : x, y + h - 9, 9, 9, bg);   // the tail corner stays square
@@ -1246,9 +1509,25 @@ void DeckUi::drawMessage(const DMsg& m, int y_bottom, bool selected) {
   }
 
   int ty = y + PAD_Y;
-  for (int i = 0; i < n; i++) { drawText(G, FONT, x + PAD_X, ty - 2, C_TEXT, lines[i]); ty += LINE_H; }
+  if (m.pic) {
+    const DPic* p = ty < DECK_H && ty + ph > BAR_H ? picture(m, false) : NULL;
+    if (p && p->px) drawPixels(*p, x + PAD_X, ty, 0, DECK_H);
+    else {
+      G->fillRect(x + PAD_X, ty, pw, ph, C_SEC_CONT);
+      drawText(G, FONT_SMALL, x + PAD_X + 6, ty + ph / 2 - 4, C_MUTED, p ? "damaged picture" : "picture...");
+    }
+    hit(x + PAD_X, ty, pw, ty + ph, HIT_PICTURE);
+    ty += ph + 4;
+  }
+  for (int i = 0; i < n; i++, ty += LINE_H) if (ty > -LINE_H && ty < DECK_H) drawText(G, FONT, x + PAD_X, ty - 2, C_TEXT, g_lines[i]);
+  if (m.reaction[0]) {
+    char shown[32];
+    toAscii(shown, m.reaction, sizeof(shown));
+    drawText(G, FONT, x + PAD_X, ty, C_TEXT, shown);
+    ty += REACT_H;
+  }
   int mx = x + w - PAD_X - meta_w;
-  drawText(G, FONT_SMALL, mx, ty + 1, m.status == MSG_OUT_FAILED ? C_ERROR : C_MUTED, meta);
+  drawText(G, FONT_SMALL, mx, ty + 1, m.status == MSG_OUT_FAILED || m.unverified ? C_ERROR : C_MUTED, meta);
   int tx = mx + textWidth(FONT_SMALL, meta) + 4;
   for (int t = 0; t < ticks; t++) drawTick(G, tx + t * 5, ty + 2, C_PRIMARY);
 }
@@ -1351,11 +1630,11 @@ void DeckUi::drawChats() {
     ellipsize(c.unread ? FONT_BOLD : FONT, c.name, tw, buf, sizeof(buf));
     drawText(G, c.unread ? FONT_BOLD : FONT, tx, y + 1, C_TEXT, buf);
 
-    char prev[MSGR_TEXT + 80] = "No messages yet";
+    static char prev[MSGR_TEXT + 80];
+    strcpy(prev, "No messages yet");
     if (last) {
-      char body[MSGR_TEXT + 64];
-      describeMessage(*last, body, sizeof(body));
-      snprintf(prev, sizeof(prev), "%s%s", last->status != MSG_IN ? "You: " : "", body);
+      describeMessage(*last, g_body, sizeof(g_body));
+      snprintf(prev, sizeof(prev), "%s%s%s", last->status != MSG_IN ? "You: " : "", last->pic ? (g_body[0] ? "[picture] " : "[picture]") : "", g_body);
       for (char* p = prev; *p; p++) if (*p == '\n') *p = ' ';
     }
     ellipsize(FONT, prev, DECK_W - tx - 34, buf, sizeof(buf));
@@ -1383,22 +1662,19 @@ void DeckUi::drawPeople() {
       G->fillRect(0, y, DECK_W, ROW_H, C_IN_BUBBLE);
       G->fillRect(0, y + 4, 3, ROW_H - 8, C_PRIMARY);
     }
-    char name[MSGR_NAME], buf[48], sub[64], ago[24], hex[9];
+    char name[MSGR_NAME], buf[48], ago[24], how[48];
     shownName(p, name, sizeof(name));
     drawAvatar(p.addr, name, 22, y + ROW_H / 2, 14);
     const bool chat = findChat(p.addr) >= 0;
     ellipsize(FONT, name, DECK_W - 44 - (chat ? 50 : 14), buf, sizeof(buf));
     drawText(G, FONT, 44, y + 1, C_TEXT, buf);
     if (chat) drawTextRight(G, FONT_SMALL, DECK_W - 8, y + 5, C_PRIMARY, "Chat");
-    const uint32_t s = (millis() - p.heard_ms) / 1000;
-    if (s < 60) strcpy(ago, "just now");
-    else if (s < 3600) sprintf(ago, "%u min ago", (unsigned)(s / 60));
-    else sprintf(ago, "%u h ago", (unsigned)(s / 3600));
-    shortAddr(p.addr, hex, 4);
-    if (p.hops == 1) snprintf(sub, sizeof(sub), "%s - heard directly, %s", hex, ago);
-    else if (p.hops) snprintf(sub, sizeof(sub), "%s - %d hops, %s", hex, p.hops, ago);
-    else snprintf(sub, sizeof(sub), "%s - %s", hex, ago);
-    drawText(G, FONT_SMALL, 44, y + 22, C_MUTED, sub);
+    agoText(p.heard_ms, ago, sizeof(ago));
+    Signal sig = p.signal;
+    sig.hops = p.hops;                         // as announced: a single number for "how far"
+    signalText(sig, how, sizeof(how));
+    drawTextRight(G, FONT_SMALL, DECK_W - 8, y + 22, C_MUTED, how);
+    drawText(G, FONT_SMALL, 44, y + 22, C_MUTED, ago);
   }
   drawNav();
 }
@@ -1455,18 +1731,25 @@ void DeckUi::drawChat() {
     const char* t = "No messages yet";
     drawText(G, FONT, 160 - textWidth(FONT, t) / 2, 100, C_MUTED, t);
   }
-  char hex[9], sub[32];
+  char hex[9], sub[64], how[48] = "";
   shortAddr(_chats[_chat].addr, hex, 4);
-  snprintf(sub, sizeof(sub), "%s - encrypted", hex);
+  Person who;
+  for (int i = 0; i < _net.contactCount(); i++) if (_net.contact(i, who) && !memcmp(who.addr, _chats[_chat].addr, MSGR_ADDR)) {
+    if (who.signal.hops == 0) who.signal.hops = who.hops;
+    signalText(who.signal, how, sizeof(how));
+  }
+  if (how[0]) copyText(sub, how, sizeof(sub));
+  else snprintf(sub, sizeof(sub), "%s - encrypted", hex);
   drawAppBar(_chats[_chat].name, sub, true, _chat);
-  if (_sel_msg >= 0) drawTextRight(G, FONT_SMALL, DECK_W - 30, 11, C_PRIMARY, "click: options");
+  addHit(48, 0, DECK_W - 80, BAR_H, HIT_PERSON, 0);
+  if (_sel_msg >= 0) drawTextRight(G, FONT_SMALL, DECK_W - 30, 6, C_PRIMARY, "click: options");
   drawCompose("Message...");
 }
 
 void DeckUi::drawActions() {
   drawChat();   // a popup over the dimmed thread
   dimScreen(G);
-  static const char* LABELS[] = { "Reply", "Send again", "Cancel" };
+  static const char* LABELS[] = { "Reply", "Send again", "Cancel", "View picture", "Details" };
   const int RH = 30;
   int h = 12 + _num_actions * RH;
   int w = 220, x = (DECK_W - w) / 2, y = (DECK_H - h) / 2;
@@ -1665,6 +1948,91 @@ void DeckUi::drawPrompt() {
   drawText(G, FONT_BOLD, nx + 14, by + 6, C_PRIMARY, no_label);
 }
 
+// The whole screen; anything closes it.
+void DeckUi::drawPicture() {
+  const DMsg* m = msgById(_look);
+  if (!m || !m->pic) { _screen = DScreen::CHAT; drawChat(); return; }
+  const DPic* p = picture(*m, true);
+  if (p && p->px) { drawPixels(*p, (DECK_W - p->w) / 2, (DECK_H - p->h) / 2, 0, DECK_H); return; }
+  const char* t = p ? "This picture is damaged" : "Opening the picture...";
+  drawText(G, FONT, 160 - textWidth(FONT, t) / 2, 110, C_MUTED, t);
+}
+
+// Everything known about a message, or about the person of the open chat.
+void DeckUi::drawDetails() {
+  const DMsg* m = _look ? msgById(_look) : NULL;
+  if ((_look && !m) || _chat < 0) { _screen = DScreen::CHAT; drawChat(); return; }
+  drawAppBar(m ? "Message details" : _chats[_chat].name, m ? _chats[_chat].name : "Details", true, m ? -1 : _chat);
+  int y = BAR_H + 8;
+  char v[96];
+  auto row = [&](const char* k, const char* value) {
+    if (!*value) return;
+    drawText(G, FONT_SMALL, 14, y, C_MUTED, k);
+    drawText(G, FONT_SMALL, 110, y, C_TEXT, value);
+    y += 17;
+  };
+  auto num = [&](const char* k, int n) { if (n) { snprintf(v, sizeof(v), "%d", n); row(k, v); } };
+  auto when = [&](const char* k, uint32_t ts) {
+    if (!ts) return;
+    char t[16], d[16];
+    formatTime(ts, t, true); formatTime(ts, d, false);
+    snprintf(v, sizeof(v), "%s, %s", d, t);
+    row(k, v);
+  };
+  auto signal = [&](const Signal& s, bool receipt) {
+    if (s.ok) {
+      snprintf(v, sizeof(v), "%d dBm", (int)lroundf(s.rssi)); row(receipt ? "Receipt RSSI" : "RSSI", v);
+      snprintf(v, sizeof(v), "%.1f dB", s.snr); row(receipt ? "Receipt SNR" : "SNR", v);
+    }
+    num(receipt ? "Receipt mesh" : "Mesh hops", s.mesh_hops);
+    num(receipt ? "Receipt hops" : "Hops", s.hops);
+  };
+  if (!m) {
+    Person p;
+    memset(&p, 0, sizeof(p));
+    for (int i = 0; i < _net.contactCount(); i++) if (_net.contact(i, p) && !memcmp(p.addr, _chats[_chat].addr, MSGR_ADDR)) break;
+    char hex[33];
+    shortAddr(_chats[_chat].addr, hex, 16);
+    row("Address", hex);
+    if (p.heard_ms) agoText(p.heard_ms, v, sizeof(v)); else strcpy(v, "not since the start");
+    row("Last announce", v);
+    if (!p.signal.hops) p.signal.hops = p.hops;
+    signal(p.signal, false);
+    int in = 0, out = 0, seen = 0;
+    for (int i = 0; i < DECK_MAX_MSGS; i++) if (_msgs[i].id && _msgs[i].chat == _chat) { if (_msgs[i].status == MSG_IN) in++; else { out++; seen += _msgs[i].status == MSG_OUT_DELIVERED; } }
+    snprintf(v, sizeof(v), "%d received, %d sent, %d delivered", in, out, seen);
+    row("Messages", v);
+    return;
+  }
+  const bool in = m->status == MSG_IN;
+  when(in ? "Received" : "Sent", m->ts);
+  if (in) {
+    when("Written", m->written);
+    row("Came as", m->link ? "over a link" : "single packet");
+    row("Signature", m->unverified ? "NOT verified: sender's key unknown" : "verified");
+  } else {
+    row("Status", m->status == MSG_OUT_DELIVERED ? "delivered" : m->status == MSG_OUT_FAILED ? "not delivered" : "on its way");
+    num("Attempts", m->attempt);
+  }
+  signal(m->sig, !in);
+  if (m->pic) { snprintf(v, sizeof(v), "%d x %d, %u KB", m->pic_w, m->pic_h, (unsigned)((m->pic_len + 1023) / 1024)); row("Picture", v); }
+  snprintf(v, sizeof(v), "%u characters", (unsigned)strlen(m->text));
+  row("Text", v);
+  char hex[17];
+  shortAddr(m->mid, hex, 8);
+  row("Id", hex);
+}
+
+// Something large on its way to us: nobody can say from whom before it is whole.
+void DeckUi::drawTransfer() {
+  if (!_rx_total || _screen == DScreen::PICTURE) return;
+  G->fillRect(0, BAR_H, DECK_W, RX_H, C_IN_BUBBLE);
+  G->fillRect(0, BAR_H, (int)((uint64_t)_rx_done * DECK_W / _rx_total), RX_H, C_OUT_BUBBLE);
+  char t[48];
+  snprintf(t, sizeof(t), "Receiving: %u of %u KB", (unsigned)((_rx_done + 512) / 1024), (unsigned)((_rx_total + 1023) / 1024));
+  drawText(G, FONT_SMALL, 8, BAR_H + 3, C_TEXT, t);
+}
+
 void DeckUi::drawToast() {
   if (!_alert_until || (long)(millis() - _alert_until) >= 0) return;
   char lines[2][64];
@@ -1691,7 +2059,10 @@ void DeckUi::render() {
     case DScreen::NAME:     drawName(); break;
     case DScreen::ABOUT:    drawAbout(); break;
     case DScreen::PROMPT:   drawPrompt(); break;
+    case DScreen::PICTURE:  drawPicture(); break;
+    case DScreen::DETAILS:  drawDetails(); break;
   }
+  drawTransfer();
   drawToast();
   _hal.push();
 }
@@ -1711,6 +2082,8 @@ void DeckUi::loop() {
   }
   if (_store_dirty && (long)(now - _store_due) >= 0) saveMessages();
   if (_alert_until && (long)(now - _alert_until) >= 0) { _alert_until = 0; _dirty = true; }
+
+  picStep();
 
   if (!_hal.screenOn()) return;
   if (timeoutMillis() && (long)(now - _auto_off) >= 0) { _hal.setScreen(false); return; }

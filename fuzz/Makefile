@@ -18,7 +18,7 @@ CXX      := clang++
 SECS     ?= 60
 JOBS_MEM ?= 2048
 
-TARGETS  := announce control telemetry loc sar arq kiss frame lxmf
+TARGETS  := announce control telemetry loc sar arq kiss frame lxmf jpeg
 
 SAN      := -fsanitize=address,undefined -fno-sanitize-recover=all
 COMMON   := -g -O1 -Wall -Wextra \
@@ -49,6 +49,9 @@ $(OBJDIR)/lxmf_%.o: $(REPO)/lib/lxmf/%.cpp | $(OBJDIR)
 
 $(OBJDIR)/mono_%.o: $(REPO)/lib/monocypher/%.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJDIR)/fuzz_jpeg: fuzz_jpeg.cpp $(REPO)/deck/ui/DeckJpeg.cpp $(REPO)/deck/ui/DeckJpeg.h | $(OBJDIR)
+	$(CXX) $(CXXFLAGS) -fsanitize=fuzzer fuzz_jpeg.cpp $(REPO)/deck/ui/DeckJpeg.cpp -o $@
 
 $(OBJDIR)/fuzz_%: fuzz_%.cpp $(LIB_OBJ)
 	$(CXX) $(CXXFLAGS) -fsanitize=fuzzer $< $(LIB_OBJ) -o $@

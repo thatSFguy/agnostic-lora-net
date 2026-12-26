@@ -1,5 +1,6 @@
 #include "lxmf_node.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "monocypher.h"
@@ -40,6 +41,7 @@ void Node::begin(Host* host, Events* events, uint32_t now_ms) {
   const bool fresh = !ratchet_count_;
   if (fresh) newRatchet(0); else crypto_x25519_public_key(ratchet_pub_, ratchets_[0]);
   dest_hash(DELIVERY_NAME, me_.hash, addr_);
+  links_.begin(host_, this, &me_, addr_);
   uint8_t mat[ANNOUNCE_WORK], seed[8]; announce_work(me_, mat);
   if (has_stamp_ && !work_ok(mat, sizeof mat, stamp_, STAMP_NET, WORK_ANNOUNCE)) has_stamp_ = false;
   if (!has_stamp_) { host_->random(seed, 8); slow_.start(mat, sizeof mat, STAMP_NET, WORK_ANNOUNCE, seed); }
@@ -149,12 +151,14 @@ uint64_t Node::announceTime() {
 }
 
 // ---- receiving ----
-void Node::receive(const uint8_t* pkt, size_t n, uint32_t now_ms) {
+void Node::receive(const uint8_t* pkt, size_t n, uint32_t now_ms, const Rx& rx) {
   mesh::RnsPacket p;
   if (!host_ || n > MTU || mesh::rns_parse(pkt, (uint16_t)n, &p) != mesh::RNS_PARSE_OK) return;
   if (p.hops >= 128) return;                             // malformed (§2.4)
   up_ms_ += now_ms - now_; now_ = now_ms;
-  if (p.packet_type == mesh::RNS_ANNOUNCE) onAnnounce(pkt, n);
+  rx_ = rx; rx_.hops = p.hops + 1;
+  if (p.packet_type == mesh::RNS_LINKREQUEST || p.dest_type == mesh::RNS_DEST_LINK) links_.receive(p, rx_, now_);
+  else if (p.packet_type == mesh::RNS_ANNOUNCE) onAnnounce(pkt, n);
   else if (p.packet_type == mesh::RNS_DATA && p.dest_type == mesh::RNS_DEST_SINGLE && !memcmp(p.dest, addr_, HASH)) onData(pkt, n, p.data, p.data_len);
   else if (p.packet_type == mesh::RNS_DATA && p.dest_type == mesh::RNS_DEST_PLAIN && !memcmp(p.dest, PATH_REQUEST_DEST, HASH)) onPathRequest(p.data, p.data_len);
   else if (p.packet_type == mesh::RNS_PROOF && p.context == CTX_NONE) onProof(p.dest, p.data, p.data_len);
@@ -180,7 +184,7 @@ void Node::onAnnounce(const uint8_t* pkt, size_t n) {
   memcpy(p->random, a.random, 10); p->time = a.time; p->hops = a.hops; p->cost = a.cost;
   p->ahead = plausible(a.time) ? (int64_t)a.time - (int64_t)(up_ms_ / 1000) : 0;
   if (a.name[0]) memcpy(p->name, a.name, sizeof p->name);
-  p->heard_ms = now_ ? now_ : 1;
+  p->heard_ms = now_ ? now_ : 1; p->rx = rx_;
   for (auto& l : out_) if (l.stage == READY && l.attempt && !memcmp(l.to, p->addr, HASH)) l.due = now_;   // the way was asked for: go
   if (p->contact) { if (news) savePeople(); else if (key && !dirty_) { dirty_ = true; dirty_at_ = now_; } }
 }
@@ -192,25 +196,46 @@ void Node::onData(const uint8_t* pkt, size_t n, const uint8_t* data, size_t len)
   for (int i = 0; i < ratchet_count_ && got < 0; i++) got = token_open(ratchets_[i], me_.hash, tok, len);
   if (got < 0) got = token_open(me_, tok, len);          // they have not heard a ratchet of ours
   if (got < 0) return;
-  Message m; if (!parse_message(tok + 48, (size_t)got, addr_, m)) return;
-  Peer* p = get(m.from);
-  // Without their announce nobody can say who wrote it. Ask for it and stay silent: the sender,
-  // getting no proof, tries again, and by then we know them.
-  if (!p || !p->has_key) { ask(m.from); return; }
-  if (!check_message(tok + 48, (size_t)got, addr_, p->pub)) return;
-
+  if (take(tok + 48, (size_t)got, rx_, false, false) != TAKEN) return;
   uint8_t h[32], proof[MTU]; packet_hash(pkt, n, h);
   host_->send(proof, build_proof(me_, h, proof));        // again for a repeat: the first proof was lost
+}
 
-  for (auto& s : seen_) if (!memcmp(s, m.id, HASH)) return;
+Node::Got Node::onLinkMessage(const uint8_t* body, size_t n, const Rx& rx, bool last) {
+  if (n <= HASH || memcmp(body, addr_, HASH)) return BAD;
+  return take(body + HASH, n - HASH, rx, true, last);
+}
+
+// A decrypted message, starting with its sender. TAKEN also for one we have seen before.
+Node::Got Node::take(const uint8_t* body, size_t n, const Rx& rx, bool link, bool last) {
+  static Message m; if (!parse_message(body, n, addr_, m)) return BAD;
+  Peer* p = get(m.from); const bool known = p && p->has_key;
+  // Without their announce nobody can say who wrote it. Ask for it: a single packet stays without
+  // proof meanwhile and is sent again; a large message waits here.
+  if (!known) { ask(m.from); if (!last) return WHO; }
+  else if (!check_message(body, n, addr_, p->pub)) return BAD;
+  for (auto& s : seen_) if (!memcmp(s, m.id, HASH)) return TAKEN;
   memcpy(seen_[seen_at_], m.id, HASH); seen_at_ = (seen_at_ + 1) % 64;
-  static char text[MTU]; size_t o = 0;
-  copy_text(text, sizeof text, m.title, m.title_len, false); o = strlen(text);
+  if (p) p->rx = rx;
+
+  static char text[TEXT_IN + 160]; size_t o = 0;
+  copy_text(text, 200, m.title, m.title_len, false); o = strlen(text);
   if (o && m.text_len) text[o++] = '\n';
-  copy_text(text + o, sizeof text - o, m.text, m.text_len, true);
-  if (!text[0]) { if (!m.fields) return; strcpy(text, "(something this device cannot show)"); }
+  copy_text(text + o, TEXT_IN - o, m.text, m.text_len, true);
+  if (m.text_len > TEXT_IN && strlen(text) + 8 > TEXT_IN) strcat(text, " [...]");
+  auto note = [&](const char* s) { o = strlen(text); if (o) text[o++] = '\n'; strcpy(text + o, s); };
+  if (m.files) {
+    char b[100]; snprintf(b, sizeof b, "[file %s, %u KB", m.file[0] ? m.file : "without a name", (unsigned)((m.file_len + 1023) / 1024)); note(b);
+    if (m.files > 1) { snprintf(b, sizeof b, ", and %d more", m.files - 1); strcat(text, b); }
+    strcat(text, ": this device cannot open it]");
+  }
+  if (m.audio) note("[a voice message: this device cannot play it]");
+  const bool react = m.reaction_to && m.reaction[0];
+  if (!text[0] && !m.image && !react) { if (!m.other) return TAKEN; note("[something this device cannot show]"); }
   uint8_t from[HASH]; memcpy(from, m.from, HASH);
-  ev_->onMessage(from, text);
+  Incoming in = {from, m.id, text, m.time, rx, link, known, m.image, m.image_len, m.image_type, m.reply_to, react ? m.reaction_to : nullptr, m.reaction};
+  ev_->onMessage(in);
+  return TAKEN;
 }
 
 void Node::onPathRequest(const uint8_t* d, size_t n) {
@@ -229,7 +254,7 @@ void Node::onProof(const uint8_t* to, const uint8_t* d, size_t n) {
       if (memcmp(l.hash[i], to, HASH)) continue;
       Peer* p = get(l.to);
       if (!p || !p->has_key || (n == 96 && memcmp(d, l.hash[i], 32)) || !verify(p->pub, l.hash[i], 32, d + n - 64)) return;
-      finish(l, DELIVERED); return;
+      finish(l, DELIVERED, &rx_); return;
     }
   }
 }
@@ -267,9 +292,14 @@ uint32_t Node::send(const uint8_t to[HASH], const char* text) {
   return l->ticket = next_ticket_;
 }
 
-void Node::finish(Letter& l, Stage s) {
+const uint8_t* Node::messageId(uint32_t ticket) const {
+  for (auto& l : out_) if (l.stage != FREE && l.ticket == ticket) return l.id;
+  return nullptr;
+}
+
+void Node::finish(Letter& l, Stage s, const Rx* receipt) {
   if (quick_out_ == &l - out_) { quick_.stop(); quick_out_ = -1; }
-  l.stage = s; ev_->onDelivery(l.ticket, s == DELIVERED ? Sent::DELIVERED : Sent::FAILED, l.attempt);
+  l.stage = s; ev_->onDelivery(l.ticket, s == DELIVERED ? Sent::DELIVERED : Sent::FAILED, l.attempt, receipt);
 }
 
 bool Node::transmit(Letter& l, Peer& p) {
@@ -305,7 +335,7 @@ void Node::step(Letter& l) {
       if (!past(l.due)) return;
       if (!transmit(l, *p)) { l.due = now_ + 1000; return; }
       { uint8_t r[2]; host_->random(r, 2); l.due = now_ + retry_ms + (r[0] << 8 | r[1]) % (retry_ms / 4 + 1); }
-      l.stage = SENT; ev_->onDelivery(l.ticket, Sent::TRYING, l.attempt); return;
+      l.stage = SENT; ev_->onDelivery(l.ticket, Sent::TRYING, l.attempt, nullptr); return;
     case SENT:
       if (!past(l.due)) return;
       if (l.attempt >= ATTEMPTS) { finish(l, FAILED); return; }
@@ -365,6 +395,7 @@ void Node::loop(uint32_t now_ms) {
     for (auto& o : out_) wait |= o.stage != FREE && o.stage < DELIVERED && o.ticket < l.ticket && !memcmp(o.to, l.to, HASH);
     if (!wait) step(l);
   }
+  links_.loop(now_);
   work();
   if (dirty_ && now_ - dirty_at_ >= SAVE_LATER_MS) savePeople();
 }

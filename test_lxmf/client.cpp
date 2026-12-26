@@ -17,13 +17,16 @@
 
 static uint32_t ms() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 static int answers;
-static void say(const char* f, ...) { char b[2048]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b - 1, f, a); va_end(a); b[n++] = '\n'; if (write(answers, b, n) != n) exit(1); }
+static void say(const char* f, ...) { static char b[8192]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b - 1, f, a); va_end(a); b[n++] = '\n'; if (write(answers, b, n) != n) exit(1); }
 static std::string hex(const void* d, size_t n) { std::string s; char b[3]; for (size_t i = 0; i < n; i++) { snprintf(b, 3, "%02x", ((const uint8_t*)d)[i]); s += b; } return s; }
 static std::string unhex(const std::string& h) { std::string s; for (size_t i = 0; i + 1 < h.size(); i += 2) s += (char)strtoul(h.substr(i, 2).c_str(), nullptr, 16); return s; }
 
 struct Pc : lxmf::Host {
-  std::string dir;
+  std::string dir; int lose = 0;                                   // percent of the packets, both ways
+  uint8_t* grab(size_t n) override { return (uint8_t*)malloc(n); }
+  void drop(uint8_t* p) override { free(p); }
   bool send(const uint8_t* p, size_t n) override {
+    if (lose && rand() % 100 < lose) return true;
     std::string f = "~"; for (size_t i = 0; i < n; i++) if (p[i] == 0x7E || p[i] == 0x7D) { f += '}'; f += (char)(p[i] ^ 0x20); } else f += (char)p[i];
     f += '~'; return write(1, f.data(), f.size()) == (ssize_t)f.size();
   }
@@ -35,8 +38,14 @@ struct Pc : lxmf::Host {
   }
 };
 struct Print : MessengerEvents {
-  void onMessage(const uint8_t* a, const char* t) override { say("message %s %s", hex(a, 16).c_str(), hex(t, strlen(t)).c_str()); }
-  void onDelivery(uint32_t t, Delivery d, uint8_t n) override { say("delivery %u %s %u", t, d == Delivery::DELIVERED ? "delivered" : d == Delivery::FAILED ? "failed" : "trying", n); }
+  void onMessage(const MsgIn& m) override {
+    std::string kind = m.reaction_to ? "reaction" : m.image ? "picture" : "message", more = "-";
+    if (m.reaction_to) more = hex(m.reaction_to, 32) + " " + hex(m.reaction, strlen(m.reaction));
+    if (m.image) { uint8_t h[32]; lxmf::Bytes b{m.image, m.image_len}; lxmf::sha256(&b, 1, h); more = std::string(m.image_type) + " " + hex(h, 32); }
+    say("%s %s %s %s %u %s %s", kind.c_str(), hex(m.addr, 16).c_str(), hex(m.text, strlen(m.text)).c_str(), m.link ? "link" : "packet", m.signal.hops, m.verified ? "verified" : "unknown", more.c_str());
+  }
+  void onDelivery(uint32_t t, Delivery d, uint8_t n, const Signal* r) override { say("delivery %u %s %u %u", t, d == Delivery::DELIVERED ? "delivered" : d == Delivery::FAILED ? "failed" : "trying", n, r ? r->hops : 0); }
+  void onTransfer(size_t done, size_t total) override { say("transfer %zu %zu", done, total); }
 };
 
 int main(int n_args, char** v) {
@@ -56,7 +65,7 @@ int main(int n_args, char** v) {
       ssize_t got = read(0, b, sizeof b); if (got <= 0) return 0;
       for (ssize_t i = 0; i < got; i++) {
         uint8_t c = (uint8_t)b[i];
-        if (c == 0x7E) { if (n) m.receive(pkt, n); n = 0; esc = false; }
+        if (c == 0x7E) { if (n && !(pc.lose && rand() % 100 < pc.lose)) m.receive(pkt, n); n = 0; esc = false; }
         else if (c == 0x7D) esc = true;
         else { if (n < sizeof pkt) pkt[n++] = esc ? c ^ 0x20 : c; esc = false; }
       }
@@ -67,6 +76,7 @@ int main(int n_args, char** v) {
         if (b[i] != '\n') { line += b[i]; continue; }
         std::string c = line.substr(0, line.find(' ')), arg = line.size() > c.size() ? line.substr(c.size() + 1) : "", to = unhex(arg.substr(0, 32)); line.clear();
         if (c == "name") net.setName(unhex(arg).c_str());
+        else if (c == "lose") pc.lose = atoi(arg.c_str());
         else if (c == "announce") net.announce();
         else if (c == "add") say("added %d", net.addContact((const uint8_t*)to.data()));
         else if (c == "send") say("ticket %u", net.send((const uint8_t*)to.data(), unhex(arg.substr(33)).c_str()));

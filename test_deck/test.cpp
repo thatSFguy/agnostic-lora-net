@@ -43,7 +43,9 @@ public:
     if (k) memcpy(b, f.data(), k);
     return k;
   }
-  bool save(const char* n, const uint8_t* b, size_t len) override { g_files[n].assign(b, b + len); return true; }
+  bool save(const char* n, const uint8_t* b, size_t len) override { if (full && len) return false; g_files[n].assign(b, b + len); return true; }
+  void remove(const char* n) override { g_files.erase(n); }
+  bool full = false;
 };
 
 struct Rig {
@@ -67,6 +69,19 @@ struct Rig {
     fclose(f);
   }
 };
+static std::vector<uint8_t> file(const char* name) {
+  std::vector<uint8_t> d; FILE* f = fopen((std::string("test_deck/") + name).c_str(), "rb");
+  if (!f) { printf("run it from the repo's folder: %s\n", name); exit(1); }
+  d.resize(1 << 20); d.resize(fread(d.data(), 1, d.size(), f)); fclose(f);
+  return d;
+}
+static int pics() { int n = 0; for (auto& f : g_files) n += f.first.compare(0, 3, "pic") == 0; return n; }
+static MsgIn msg(const uint8_t* addr, const char* text, const std::vector<uint8_t>* image = nullptr, const char* type = "jpg") {
+  static uint8_t id[MSGR_ID]; static uint32_t count = 0; count++; memcpy(id, &count, 4); id[4] = 7;
+  MsgIn m = {}; m.addr = addr; m.id = id; m.text = text; m.signal = { -97, -4.5f, true, 3, 1 }; m.link = true; m.verified = true; m.written = 1798221500;
+  if (image) { m.image = image->data(); m.image_len = image->size(); m.image_type = type; }
+  return m;
+}
 #define CHECK(c) do { g_checks++; if (!(c)) { g_fail++; printf("  FAILED line %d: %s\n", __LINE__, #c); } } while (0)
 
 // goes to the person whose name contains `who`, from the People tab
@@ -75,7 +90,7 @@ static void pick(Rig& r, const char* who) {
   for (int i = 0; i < 12; i++) r.key(KEY_UP);
   for (int i = 0; i < 12; i++) {
     r.key(KEY_ENTER);
-    if (r.hal.canvas.text.find(std::string(who)) != std::string::npos && r.sees("encrypted")) return;
+    if (r.hal.canvas.text.find(std::string(who)) != std::string::npos && r.sees("Message...")) return;
     r.key(KEY_LEFT);
     r.tap(160, 225);
     r.key(KEY_DOWN);
@@ -172,7 +187,7 @@ static void someone_writes_first() {
   CHECK(r.sees("Dave") && r.sees("Hi, saw your announce."));
   r.shot("10-unread");
   r.tap(150, 45);                       // the first chat
-  CHECK(r.sees("encrypted"));
+  CHECK(r.sees("Message..."));
   r.key(KEY_LEFT);
   CHECK(r.sees("Chats") && r.sees("Dave"));
   r.key(KEY_BACKSPACE);
@@ -196,7 +211,7 @@ static void screen_sleeps_and_wakes() {
   r.key(KEY_LONG_PRESS);
   CHECK(!r.hal.on);
   r.ui.tap(160, 225); r.run(20);
-  CHECK(r.hal.on && r.sees("encrypted"));       // the tap did not press anything
+  CHECK(r.hal.on && r.sees("Message..."));       // the tap did not press anything
 }
 
 static void settings() {
@@ -257,13 +272,140 @@ static void messages_survive_a_restart() {
   g_files.clear();
 }
 
+static void signal_and_details() {
+  Rig r; named(r); r.run(3000);
+  CHECK(r.sees("-58 dBm  1 mesh hop  1 hop"));          // People: Alice
+  pick(r, "Alice");
+  CHECK(r.sees("-58 dBm  1 mesh hop  1 hop"));
+  r.type("Hi"); r.key(KEY_ENTER); r.run(6000);
+  CHECK(r.sees("18:04  -58 dBm  1 mesh hop  1 hop"));
+  r.shot("15-signal");
+  r.key(KEY_UP); r.key(KEY_ENTER); r.key(KEY_DOWN);
+  CHECK(r.sees("Details"));
+  r.key(KEY_ENTER);
+  CHECK(r.sees("Message details") && r.sees("9.5 dB") && r.sees("single packet") && r.sees("verified") && r.sees("Written"));
+  r.shot("16-details-in");
+  r.key(KEY_LEFT);
+  CHECK(r.sees("Message..."));
+  r.key(KEY_UP); r.key(KEY_UP); r.key(KEY_ENTER); r.key(KEY_DOWN); r.key(KEY_ENTER);
+  CHECK(r.sees("delivered") && r.sees("Attempts") && r.sees("Receipt RSSI"));
+  r.shot("17-details-out");
+  r.tap(10, 10); r.tap(120, 10);
+  CHECK(r.sees("Last announce") && r.sees("1 received, 1 sent, 1 delivered"));
+  r.shot("18-person");
+  r.tap(10, 10);
+  Person p; r.net.contact(0, p);
+  MsgIn m = msg(p.addr, "Who am I?"); m.verified = false; r.ui.onMessage(m); r.run(20);
+  CHECK(r.sees("sender not verified"));
+}
+
+static void replies_and_reactions() {
+  Rig r; named(r); r.run(3000); pick(r, "Alice");
+  Person p; r.net.contact(0, p);
+  r.type("Meet at the bridge"); r.key(KEY_ENTER); r.run(100);
+  uint8_t mine[MSGR_ID]; memcpy(mine, r.net.messageId(1), MSGR_ID);
+  MsgIn m = msg(p.addr, "Which one?"); m.reply_to = mine; r.ui.onMessage(m);
+  m = msg(p.addr, ""); m.reaction_to = mine; m.reaction = "\xF0\x9F\x91\x8D"; r.ui.onMessage(m); r.run(20);
+  CHECK(r.sees("[Meet at the bridge] Which"));
+  r.shot("19-reaction");
+  const auto text = r.hal.canvas.text;
+  m = msg(p.addr, ""); m.reaction_to = m.id; m.reaction = "x"; r.ui.onMessage(m); r.run(20);   // to something unknown
+  CHECK(r.hal.canvas.text.size() == text.size());
+  std::string longer; for (int i = 0; i < 180; i++) longer += "word" + std::to_string(i) + " ";
+  r.ui.onMessage(msg(p.addr, longer.c_str())); r.run(20);
+  CHECK(r.sees("word179"));
+  r.ui.drag(500); r.run(20);
+  CHECK(!r.sees("word179") && r.sees("word100"));
+}
+
+static void pictures() {
+  const auto pic = file("picture.jpg");
+  uint8_t alice[MSGR_ADDR];
+  auto spot = [](Rig& r, int x, int y) { return r.hal.canvas.getBuffer()[y * DECK_W + x]; };
+  {
+    Rig r; named(r); r.run(3000); pick(r, "Alice");
+    Person p; r.net.contact(0, p); memcpy(alice, p.addr, MSGR_ADDR);
+    r.ui.onTransfer(4000, 12000); r.run(20);
+    CHECK(r.sees("Receiving: 4 of 12 KB"));
+    r.shot("20-receiving");
+    r.ui.onTransfer(0, 0); r.run(20);
+    CHECK(!r.sees("Receiving"));
+    r.ui.onMessage(msg(p.addr, "The view from the ridge", &pic)); r.run(20);
+    CHECK(r.sees("picture..."));
+    r.run(2000);
+    CHECK(!r.sees("picture...") && r.sees("The view from the ridge"));
+    r.shot("21-picture");
+    r.tap(100, 100);
+    CHECK(!r.sees("Message..."));
+    r.run(3000);
+    CHECK(!r.sees("Opening"));
+    const uint16_t sky = spot(r, 160, 20), grass = spot(r, 160, 225);
+    CHECK((sky & 31) > 18 && (grass >> 5 & 63) > (grass >> 11) * 2);     // blue above, green below
+    r.shot("22-full-screen");
+    r.tap(100, 100);
+    CHECK(r.sees("Message..."));
+    r.key(KEY_UP); r.key(KEY_ENTER);
+    CHECK(r.sees("View picture"));
+    r.key(KEY_DOWN); r.key(KEY_DOWN); r.key(KEY_ENTER);
+    CHECK(r.sees("400 x 300"));
+    r.key(KEY_LEFT); r.tap(10, 10);
+    CHECK(r.sees("[picture] The view"));
+    std::vector<uint8_t> webp = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P' };
+    webp.resize(3000);
+    r.ui.onMessage(msg(p.addr, "", &webp, "webp")); r.run(20);
+    CHECK(r.sees("[a picture this device"));
+    CHECK(pics() == 1);
+    r.run(20000);
+  }
+  {   // still there after a restart, and files nobody needs are not
+    g_files["pic7"] = pic;
+    Hal hal; DemoMessenger net; DeckUi ui(hal, net);
+    net.begin(nullptr); net.setName("Rob"); net.addContact(alice);
+    ui.begin();
+    CHECK(pics() == 1);
+    ui.key(KEY_ENTER); for (int i = 0; i < 200; i++) { fake_ms += 10; ui.loop(); }
+    CHECK(hal.canvas.text.find("The view from the ridge") != std::string::npos && hal.canvas.text.find("picture...") == std::string::npos);
+    CHECK(hal.canvas.text.find("-97 dBm  3 mesh hops  1 hop") != std::string::npos);
+    // many: the oldest make room, by number and by size
+    for (int i = 0; i < 30; i++) ui.onMessage(msg(alice, "one more", &pic));
+    CHECK(pics() == DECK_PICS);
+    auto large = pic; large.resize(600000);
+    for (int i = 0; i < 6; i++) ui.onMessage(msg(alice, "large", &large));
+    size_t sum = 0; for (auto& f : g_files) if (!f.first.compare(0, 3, "pic")) sum += f.second.size();
+    CHECK(sum <= DECK_PIC_BYTES && sum > DECK_PIC_BYTES / 2);
+    hal.full = true;
+    ui.onMessage(msg(alice, "no room", &pic)); fake_ms += 10; ui.loop();
+    CHECK(hal.canvas.text.find("there is no") != std::string::npos);
+    hal.full = false;
+    for (int i = 0; i < DECK_MAX_MSGS; i++) ui.onMessage(msg(alice, "text"));
+    CHECK(pics() == 0);
+  }
+  {   // not kept: in memory only, until that is turned on
+    g_files.clear();
+    Rig r; named(r); r.run(3000); pick(r, "Alice");
+    DeckPrefs off; off.keep_msgs = 0; g_files["ui"].assign((uint8_t*)&off, (uint8_t*)&off + sizeof(off));
+    Hal hal; DemoMessenger net; DeckUi ui(hal, net);
+    net.begin(nullptr); net.setName("Rob"); net.addContact(alice);
+    ui.begin();
+    ui.onMessage(msg(alice, "secret", &pic));
+    ui.key(KEY_ENTER); for (int i = 0; i < 200; i++) { fake_ms += 10; ui.loop(); }
+    CHECK(pics() == 0 && hal.canvas.text.find("secret") != std::string::npos && hal.canvas.text.find("picture...") == std::string::npos);
+    ui.key(KEY_LEFT); ui.key(KEY_RIGHT); ui.key(KEY_RIGHT);
+    for (int i = 0; i < 3; i++) ui.key(KEY_DOWN);
+    ui.key(KEY_ENTER); fake_ms += 10; ui.loop();
+    CHECK(hal.canvas.text.find("saved on this device") != std::string::npos);
+    CHECK(pics() == 1);
+  }
+}
+
 // More messages than there is room for, odd texts, every key and tap on every screen.
 static void rough_handling(uint32_t seed) {
+  const auto pic = file("picture.jpg");
   Rig r; named(r); r.run(3000);
   Person p; r.net.heard(0, p);
   char big[700]; memset(big, 'W', sizeof(big) - 1); big[sizeof(big) - 1] = 0;
   const char* odd[] = { "", "\n\n\n", "> ", "> only a quote", big, "\xF0\x9F\x91", "\xFF\xFE\x80", "\x01\x80\x80", "a\tb\rc", "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD\xF0\x9F\x91\x8D" };
-  for (int i = 0; i < 250; i++) { r.ui.onMessage(p.addr, odd[i % 10]); r.run(10); }
+  for (int i = 0; i < 250; i++) { r.ui.onMessage(msg(p.addr, odd[i % 10], i % 7 ? nullptr : &pic)); r.run(10); }
   auto rnd = [&](int n) { seed = seed * 1103515245u + 12345u; return (int)((seed >> 16) % n); };
   static const int KEYS[] = { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_CLICK, KEY_ENTER, KEY_BACKSPACE, 'a', 'y', 'n', ' ' };
   for (int i = 0; i < 10000; i++) {
@@ -271,7 +413,7 @@ static void rough_handling(uint32_t seed) {
     if (what < 11) r.ui.key(KEYS[rnd(11)]);
     else if (what < 16) r.ui.tap(rnd(DECK_W), rnd(DECK_H));
     else if (what < 18) r.ui.drag(rnd(121) - 60);
-    else if (what < 19) r.ui.onMessage(p.addr, odd[rnd(10)]);
+    else if (what < 19) { MsgIn m = msg(p.addr, odd[rnd(10)], rnd(4) ? nullptr : &pic); if (!rnd(5)) { m.reaction_to = m.id; m.reaction = odd[rnd(10)]; } if (!rnd(5)) m.reply_to = m.id; m.verified = rnd(2); r.ui.onMessage(m); r.ui.onTransfer(rnd(3) * 500, rnd(2) * 1000); }
     fake_ms += rnd(400);
     r.ui.loop();
   }
@@ -291,6 +433,9 @@ int main(int argc, char** argv) {
   RUN(1, screen_sleeps_and_wakes);
   RUN(1, settings);
   RUN(1, messages_survive_a_restart);
+  RUN(1, signal_and_details);
+  RUN(1, replies_and_reactions);
+  RUN(1, pictures);
   if (part != 1) { printf("rough_handling\n"); rough_handling(part * 7 + 1); }
   printf("%d checks, %d failed\n", g_checks, g_fail);
   return g_fail ? 1 : 0;

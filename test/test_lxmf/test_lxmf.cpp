@@ -126,8 +126,15 @@ struct Client : Host, Events {
   void random(uint8_t* o, size_t n) override { while (n--) { rng = rng * 1664525u + 1013904223u; *o++ = (uint8_t)(rng >> 24); } }
   size_t load(const char* f, uint8_t* o, size_t cap) override { auto& b = files[f]; if (!b.empty()) memcpy(o, b.data(), b.size() < cap ? b.size() : cap); return b.size(); }
   bool save(const char* f, const uint8_t* d, size_t n) override { files[f] = Buf(d, d + n); saves++; return true; }
-  void onMessage(const uint8_t* from, const char* t) override { got.push_back(t); node->addContact(from); }
-  void onDelivery(uint32_t t, Sent s, uint8_t a) override { sent[t].push_back(s); attempts = a; }
+  void onMessage(const Incoming& m) override {
+    got.push_back(m.text); last_rx = m.rx; verified = m.verified; over_link = m.link; image = m.image ? Buf(m.image, m.image + m.image_len) : Buf(); image_type = m.image_type;
+    reaction = m.reaction_to ? m.reaction : ""; if (m.verified) node->addContact(m.from);
+  }
+  uint8_t* grab(size_t n) override { if (n > room) return nullptr; lent++; return (uint8_t*)malloc(n); }
+  void drop(uint8_t* p) override { lent--; free(p); }
+  void onTransfer(size_t d, size_t t) override { done = d; total = t; }
+  Rx last_rx = {}; bool verified = false, over_link = false; Buf image; std::string image_type, reaction; size_t room = 1 << 20, done = 0, total = 0; int lent = 0;
+  void onDelivery(uint32_t t, Sent s, uint8_t a, const Rx* r) override { sent[t].push_back(s); attempts = a; if (r) last_rx = *r; }
   Sent last(uint32_t t) { return sent[t].empty() ? Sent::TRYING : sent[t].back(); }
 };
 struct Net {
@@ -320,6 +327,123 @@ static void test_garbage() {   // damaged versions of real packets; fuzz/fuzz_lx
   TEST_ASSERT_EQUAL(got, b.got.size());
 }
 
+// ---- links ----
+// Someone who opens a link and sends one message over it, over a radio that needs `airtime` ms per
+// packet and does nothing else meanwhile.
+struct Caller {
+  Client& c; Net& net; Identity me; uint8_t addr[HASH], id[HASH], keys[64]; bool open = false;
+  std::vector<Buf> parts; uint8_t salt[4] = {9, 8, 7, 6}, hash[32], proof[32]; uint32_t airtime = 0, free_at = 0; size_t seen = 0;
+  std::vector<std::pair<uint32_t, Buf>> way; int sent = 0, wants = 0, stopped = 0, proofs = 0; std::function<bool(int)> lose = [](int) { return false; };
+  Caller(Client& to, int seed) : c(to), net(*to.net) { uint8_t k[64]; for (int i = 0; i < 64; i++) k[i] = (uint8_t)(seed * 31 + i * 5); me.from_private(k); dest_hash(DELIVERY_NAME, me.hash, addr); }
+  void put(const Buf& p) { free_at = (free_at > net.now ? free_at : net.now) + airtime; way.push_back({free_at, p}); }
+  void say(uint8_t ctx, const Buf& d) { uint8_t iv[16] = {1}, tok[MTU], pkt[MTU]; size_t n = link_seal(keys, iv, d.data(), d.size(), tok); put(Buf(pkt, pkt + build_link_packet(false, id, ctx, tok, n, pkt))); }
+  void call(uint32_t mtu = 500) {
+    Buf p = {0x02, 0x00}; p.insert(p.end(), c.node->address(), c.node->address() + HASH); p.push_back(0);
+    uint8_t prv[32] = {5, 6, (uint8_t)net.now}, pub[32]; crypto_x25519_public_key(pub, prv); p.insert(p.end(), pub, pub + 32); p.insert(p.end(), me.pub + 32, me.pub + 64);
+    if (mtu) { p.push_back(0x20 | mtu >> 16); p.push_back((uint8_t)(mtu >> 8)); p.push_back((uint8_t)mtu); }
+    mesh::RnsPacket h; mesh::rns_parse(p.data(), (uint16_t)p.size(), &h); mesh::rns_link_id(h, id);
+    seen = net.log.size(); c.node->receive(p.data(), p.size(), net.now);
+    TEST_ASSERT_EQUAL(seen + 1, net.log.size()); const Buf a = net.log.back(); seen++;
+    TEST_ASSERT_EQUAL(19 + (mtu ? 99 : 96), a.size()); TEST_ASSERT_EQUAL_HEX8(0x0F, a[0]); SAME(id, &a[2], HASH); TEST_ASSERT_EQUAL_HEX8(0xFF, a[18]);
+    Buf m(id, id + HASH); m.insert(m.end(), a.begin() + 83, a.begin() + 115); Identity them; them.from_private(&c.files["me"][1]);
+    m.insert(m.end(), them.pub + 32, them.pub + 64); m.insert(m.end(), a.begin() + 115, a.end()); TEST_ASSERT_TRUE(verify(them.pub, m.data(), m.size(), &a[19]));
+    link_keys(prv, &a[83], id, keys); open = true; say(CTX_RTT, {0xCB, 0, 0, 0, 0, 0, 0, 0, 0});
+  }
+  Buf message(const char* text, size_t image) {
+    Buf p = {0x94, 0xCB, 0x41, 0xDA, 0, 0, 0, 0, 0, (uint8_t)image, 0xC4, 0, 0xC4, (uint8_t)strlen(text)}; p.insert(p.end(), text, text + strlen(text));
+    if (image) { for (int b : {0x81, 0x06, 0x92, 0xA3, (int)'j', (int)'p', (int)'g', 0xC6, 0, (int)(image >> 16), (int)(image >> 8 & 255), (int)(image & 255)}) p.push_back((uint8_t)b); for (size_t i = 0; i < image; i++) p.push_back((uint8_t)(i * 7 + i / 251)); } else p.push_back(0x80);
+    Buf m(c.node->address(), c.node->address() + HASH); m.insert(m.end(), addr, addr + HASH); Buf s = m; s.insert(s.end(), p.begin(), p.end()); uint8_t mid[32], sig[64]; mesh::sha256(s.data(), s.size(), mid);
+    s.insert(s.end(), mid, mid + 32); me.sign(s.data(), s.size(), sig); m.insert(m.end(), sig, sig + 64); m.insert(m.end(), p.begin(), p.end()); return m;
+  }
+  static void be(Buf& b, char k, uint32_t v) { b.push_back(0xA1); b.push_back(k); b.push_back(0xCE); for (int i = 24; i >= 0; i -= 8) b.push_back((uint8_t)(v >> i)); }
+  static void bin(Buf& b, char k, const uint8_t* d, size_t n) { b.push_back(0xA1); b.push_back(k); b.push_back(0xC5); b.push_back((uint8_t)(n >> 8)); b.push_back((uint8_t)n); b.insert(b.end(), d, d + n); }
+  Buf map(size_t from) { Buf m; for (size_t i = from; i < parts.size() && i < from + MAP_MAX; i++) { Bytes b[2] = {{parts[i].data(), parts[i].size()}, {salt, 4}}; uint8_t h[32]; sha256(b, 2, h); m.insert(m.end(), h, h + 4); } return m; }
+  void offer(const Buf& body, size_t sdu = 464, uint32_t flags = 1, bool no_map = false, bool wrong = false) {
+    Bytes a[2] = {{body.data(), body.size()}, {salt, 4}}; sha256(a, 2, hash); a[1] = {hash, 32}; sha256(a, 2, proof);
+    Buf plain(4, 0x55); plain.insert(plain.end(), body.begin(), body.end()); if (wrong) plain.back() ^= 1;
+    Buf t((plain.size() / 16 + 1) * 16 + 48); uint8_t iv[16] = {3}; link_seal(keys, iv, plain.data(), plain.size(), t.data());
+    parts.clear(); for (size_t o = 0; o < t.size(); o += sdu) parts.push_back(Buf(t.begin() + o, t.begin() + (o + sdu < t.size() ? o + sdu : t.size())));
+    Buf d = {0x8B}; be(d, 't', (uint32_t)t.size()); be(d, 'd', (uint32_t)body.size()); be(d, 'n', (uint32_t)parts.size()); bin(d, 'h', hash, 32); bin(d, 'r', salt, 4); bin(d, 'o', hash, 32);
+    be(d, 'i', 1); be(d, 'l', 1); d.push_back(0xA1); d.push_back('q'); d.push_back(0xC0); be(d, 'f', flags); Buf m = no_map ? Buf() : map(0); bin(d, 'm', m.data(), m.size()); say(CTX_OFFER, d);
+  }
+  void answer(const Buf& p) {
+    if (p.size() < 19 || memcmp(&p[2], id, HASH)) return;
+    if (p[18] == CTX_WHOLE) { TEST_ASSERT_EQUAL(83, p.size()); SAME(hash, &p[19], 32); SAME(proof, &p[51], 32); proofs++; return; }
+    if (p[18] == CTX_WE_STOP) { stopped++; return; }
+    if (p[18] != CTX_WANT) return;
+    Buf t(p.begin() + 19, p.end()); int n = link_open(keys, t.data(), t.size()); TEST_ASSERT_GREATER_THAN(0, n); const uint8_t* d = &t[16]; wants++;
+    size_t o = d[0] == 0xFF ? 5 : 1; SAME(hash, d + o, 32); o += 32; Buf all; for (size_t i = 0; i < parts.size(); i += MAP_MAX) { Buf m = map(i); all.insert(all.end(), m.begin(), m.end()); }
+    for (; o < (size_t)n; o += 4) for (size_t i = 0; i < parts.size(); i++) if (!memcmp(&all[i * 4], d + o, 4)) {
+      sent++; if (lose(sent)) { free_at = (free_at > net.now ? free_at : net.now) + airtime; break; }
+      uint8_t pkt[MTU]; put(Buf(pkt, pkt + build_link_packet(false, id, CTX_PART, parts[i].data(), parts[i].size(), pkt))); break;
+    }
+    if (d[0] >= 0xFE) {
+      size_t seg = 0; if (d[0] == 0xFF) { for (size_t i = 0; i < parts.size(); i++) if (!memcmp(&all[i * 4], d + 1, 4)) seg = i + 1; TEST_ASSERT_EQUAL(0, seg % MAP_MAX); }
+      Buf b(hash, hash + 32), m = map(seg); b.push_back(0x92); b.push_back((uint8_t)(seg / MAP_MAX)); b.push_back(0xC5); b.push_back((uint8_t)(m.size() >> 8)); b.push_back((uint8_t)m.size()); b.insert(b.end(), m.begin(), m.end()); say(CTX_MAP, b);
+    }
+  }
+  void run(uint32_t ms) {
+    for (uint32_t end = net.now + ms; (int32_t)(end - net.now) > 0;) {
+      net.run(50); while (seen < net.log.size()) { const Buf p = net.log[seen++]; answer(p); }
+      while (!way.empty() && way[0].first <= net.now) { Buf p = way[0].second; way.erase(way.begin()); Rx rx = {-63, 7.5f, true, 2, 0}; c.node->receive(p.data(), p.size(), net.now, rx); }
+    }
+  }
+};
+static Buf caller_announce(Caller& k, const char* name) { uint8_t p[MTU], r[5] = {1, 2, 3, 4, (uint8_t)k.net.now}, st[STAMP_NET] = {0}; return Buf(p, p + build_announce(k.me, name, nullptr, r, 1798000000 + k.net.now, st, false, p)); }
+
+static void test_a_message_over_a_link() {
+  for (uint32_t mtu : {500u, 8192u, 300u, 0u}) {
+    Net net; Client a(&net, 1); a.node->setName("A"); net.run(1000); Caller k(a, 9); hear(a, caller_announce(k, "Kay"));
+    k.call(mtu); k.run(100); Buf m = k.message("hello", 0); size_t before = net.log.size(); k.say(CTX_NONE, m); k.run(100);
+    TEST_ASSERT_EQUAL(1, a.got.size()); TEST_ASSERT_EQUAL_STRING("hello", a.got[0].c_str()); TEST_ASSERT_TRUE(a.over_link && a.verified);
+    TEST_ASSERT_EQUAL(-63, (int)a.last_rx.rssi); TEST_ASSERT_EQUAL(2, a.last_rx.mesh_hops); TEST_ASSERT_EQUAL(1, a.last_rx.hops);
+    TEST_ASSERT_EQUAL(before + 1, net.log.size()); const Buf& p = net.log.back(); TEST_ASSERT_EQUAL(19 + 96, p.size()); TEST_ASSERT_EQUAL(0, p[18]);
+    k.say(CTX_NONE, m); k.run(100); TEST_ASSERT_EQUAL(1, a.got.size()); TEST_ASSERT_EQUAL(before + 2, net.log.size());     // a repeat is proven, not shown
+    Buf bad = m; bad[40] ^= 1; k.say(CTX_NONE, bad); k.run(100); TEST_ASSERT_EQUAL(before + 2, net.log.size());
+    uint8_t ping = 0xFF, pkt[MTU]; k.put(Buf(pkt, pkt + build_link_packet(false, k.id, CTX_ALIVE, &ping, 1, pkt))); k.run(100); TEST_ASSERT_EQUAL_HEX8(0xFE, net.log.back()[19]); TEST_ASSERT_EQUAL(20, net.log.back().size());
+    TEST_ASSERT_EQUAL(1, a.node->links()); k.say(CTX_CLOSE, Buf(k.id, k.id + HASH)); k.run(100); TEST_ASSERT_EQUAL(0, a.node->links());
+  }
+}
+static void test_a_picture_over_a_slow_radio() {   // 4 s per packet, 90 KB: no part may be asked for twice
+  Net net; Client a(&net, 1); a.node->announce_every_ms = 0; Caller k(a, 9); hear(a, caller_announce(k, "Kay")); k.airtime = 4000;
+  k.call(); k.run(5000); k.offer(k.message("look", 90000)); k.run(15 * 60 * 1000);
+  TEST_ASSERT_EQUAL(1, a.got.size()); TEST_ASSERT_EQUAL(90000, a.image.size()); TEST_ASSERT_EQUAL_STRING("jpg", a.image_type.c_str()); TEST_ASSERT_EQUAL_HEX8((uint8_t)(89999 * 7 + 89999 / 251), a.image.back());
+  TEST_ASSERT_EQUAL(k.parts.size(), k.sent); TEST_ASSERT_EQUAL(2, k.proofs); TEST_ASSERT_EQUAL(0, a.lent); TEST_ASSERT_EQUAL(0, a.total);
+  k.offer(k.message("look", 90000)); k.run(9000); TEST_ASSERT_EQUAL(3, k.proofs); TEST_ASSERT_EQUAL(1, a.got.size());    // offered again: the proof was lost
+}
+static void test_a_picture_with_losses() {
+  for (int size : {100, 460, 5000, 34800, 40000}) {
+    Net net; Client a(&net, 1); Caller k(a, 9); hear(a, caller_announce(k, "Kay")); k.airtime = 1000; k.lose = [](int n) { return n % 5 == 0; };
+    k.call(); k.run(3000); k.offer(k.message("", (size_t)size), 464, 1, size == 40000); k.run(20 * 60 * 1000);
+    TEST_ASSERT_EQUAL(size, a.image.size()); TEST_ASSERT_LESS_THAN((int)k.parts.size() * 3 / 2 + 4, k.sent); TEST_ASSERT_EQUAL(0, a.lent);
+  }
+}
+static void test_transfers_that_do_not_work_out() {
+  Net net; Client a(&net, 1); Caller k(a, 9); hear(a, caller_announce(k, "Kay")); k.call(); k.run(100); Buf m = k.message("", 9000);
+  for (uint32_t flags : {3u, 5u, 33u, 0u}) { int n = k.stopped; k.offer(m, 464, flags); k.run(200); TEST_ASSERT_EQUAL(n + 1, k.stopped); }   // compressed, split, with metadata, plain
+  a.room = 1000; k.offer(m); k.run(200); TEST_ASSERT_EQUAL(5, k.stopped); a.room = 1 << 20;
+  k.offer(m, 464, 1, false, true); k.run(3000); TEST_ASSERT_EQUAL(6, k.stopped);             // not what was announced
+  k.lose = [](int) { return true; }; k.offer(m); k.run(500); TEST_ASSERT_EQUAL(1, a.lent); TEST_ASSERT_TRUE(a.total > 9000);
+  k.say(CTX_SENDER_STOPS, Buf(k.hash, k.hash + 32)); k.run(200); TEST_ASSERT_EQUAL(0, a.lent); TEST_ASSERT_EQUAL(7, k.stopped); TEST_ASSERT_EQUAL(0, a.total);
+  k.offer(m); k.run(40 * 60 * 1000); TEST_ASSERT_EQUAL(0, a.lent); TEST_ASSERT_EQUAL(8, k.stopped); TEST_ASSERT_LESS_THAN(25, k.wants);   // it gives up
+  TEST_ASSERT_EQUAL(0, a.got.size()); TEST_ASSERT_EQUAL(0, a.node->links());
+  k.call(); k.run(100); k.offer(m); k.run(300); TEST_ASSERT_EQUAL(1, a.lent); k.say(CTX_CLOSE, Buf(k.id, k.id + HASH)); k.run(200); TEST_ASSERT_EQUAL(0, a.lent);
+}
+static void test_a_picture_from_someone_unknown() {   // waits for the sender's key; without one it is shown as such
+  for (bool known : {true, false}) {
+    Net net; Client a(&net, 1); Caller k(a, 9); k.call(); k.run(100); k.offer(k.message("who?", 5000)); k.run(20000); TEST_ASSERT_EQUAL(0, a.got.size()); TEST_ASSERT_EQUAL(2, k.proofs);
+    if (known) hear(a, caller_announce(k, "Kay"));
+    k.run(known ? 2000 : 60000); TEST_ASSERT_EQUAL(1, a.got.size()); TEST_ASSERT_EQUAL(known, a.verified); TEST_ASSERT_EQUAL(0, a.lent);
+  }
+}
+static void test_many_links() {
+  Net net; Client a(&net, 1); std::vector<Caller> k; for (int i = 0; i < 6; i++) k.emplace_back(a, 20 + i);
+  for (auto& c : k) { hear(a, caller_announce(c, "x")); c.call(); c.run(100); } TEST_ASSERT_EQUAL(Links::LINKS, a.node->links());
+  k[5].say(CTX_NONE, k[5].message("last", 0)); k[5].run(100); TEST_ASSERT_EQUAL(1, a.got.size());
+  k[0].say(CTX_NONE, k[0].message("gone", 0)); k[0].run(100); TEST_ASSERT_EQUAL(1, a.got.size());
+  net.run(14 * 60 * 1000); TEST_ASSERT_EQUAL(0, a.node->links());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_aes); RUN_TEST(test_hkdf); RUN_TEST(test_identities); RUN_TEST(test_messages_of_stock_lxmf); RUN_TEST(test_a_stamped_message_of_stock_lxmf);
@@ -327,6 +451,7 @@ int main() {
   RUN_TEST(test_two_people_talk); RUN_TEST(test_lost_packets_are_sent_again); RUN_TEST(test_nobody_answers_then_a_late_proof); RUN_TEST(test_a_restart_keeps_everything);
   RUN_TEST(test_a_message_from_someone_unknown); RUN_TEST(test_an_address_typed_in); RUN_TEST(test_work_for_those_who_ask_and_relays); RUN_TEST(test_the_clock);
   RUN_TEST(test_our_ratchets); RUN_TEST(test_less_than_one_bit_is_no_work); RUN_TEST(test_a_new_way_is_waited_for);
-  RUN_TEST(test_a_crowd); RUN_TEST(test_old_announces_change_nothing); RUN_TEST(test_we_do_not_talk_too_much); RUN_TEST(test_a_busy_radio); RUN_TEST(test_many_at_once); RUN_TEST(test_garbage);
+  RUN_TEST(test_a_crowd); RUN_TEST(test_old_announces_change_nothing); RUN_TEST(test_we_do_not_talk_too_much); RUN_TEST(test_a_message_over_a_link); RUN_TEST(test_a_picture_over_a_slow_radio); RUN_TEST(test_a_picture_with_losses); RUN_TEST(test_transfers_that_do_not_work_out); RUN_TEST(test_a_picture_from_someone_unknown); RUN_TEST(test_many_links);
+  RUN_TEST(test_a_busy_radio); RUN_TEST(test_many_at_once); RUN_TEST(test_garbage);
   return UNITY_END();
 }

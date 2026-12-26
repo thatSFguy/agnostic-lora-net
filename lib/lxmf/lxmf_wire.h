@@ -1,4 +1,4 @@
-// The packets of a small LXMF client: announces and single-packet ("opportunistic") messages.
+// The packets of a small LXMF client: announces and messages.
 // Pure functions over fixed buffers. § = SPEC.md of thatSFguy/reticulum-specifications.
 #pragma once
 
@@ -17,6 +17,13 @@ constexpr size_t PAYLOAD_MAX = BODY_MAX - HASH - 64;
 constexpr size_t TEXT_MAX  = PAYLOAD_MAX - (1 + 9 + 2 + 3 + 1) - (2 + STAMP_MSG);
 
 enum : uint8_t { CTX_NONE = 0x00, CTX_PATH_RESPONSE = 0x0B };
+
+// How a packet reached us, for people to look at.
+struct Rx {
+  float   rssi, snr; bool ok;                     // ok: the radio measured these
+  uint8_t mesh_hops;                              // radio hops on the way here, 0 = not known
+  uint8_t hops;                                   // Reticulum's count, 1 = heard directly
+};
 
 extern const uint8_t DELIVERY_NAME[10];           // name hash of "lxmf.delivery"
 extern const uint8_t PATH_REQUEST_DEST[HASH];     // where path requests go (§7.1)
@@ -56,10 +63,17 @@ struct Message {
   const uint8_t* title; size_t title_len;
   const uint8_t* text;  size_t text_len;
   double         time;
-  bool           fields;                          // something besides text came along
   uint8_t        id[32];
+  // What came along besides text (§5.9); null or 0 if it did not.
+  const uint8_t* image; size_t image_len;
+  char           image_type[8];                   // "jpg", "webp": what the sender calls it
+  char           file[40]; size_t file_len;       // the first file, by name
+  int            files;
+  bool           audio, other;
+  const uint8_t* reply_to;                        // 32-byte ids of messages
+  const uint8_t* reaction_to; char reaction[24];
 };
-// Reads a body; check_message then tells whether `pub` signed it.
+// Reads a body of any length; check_message then tells whether `pub` signed it.
 bool parse_message(const uint8_t* body, size_t n, const uint8_t to[HASH], Message& out);
 bool check_message(const uint8_t* body, size_t n, const uint8_t to[HASH], const uint8_t pub[64]);
 
@@ -70,6 +84,18 @@ size_t build_path_request(const uint8_t want[HASH], const uint8_t me[HASH], cons
                           const uint8_t stamp[STAMP_NET], uint8_t out[MTU]);
 size_t build_proof(const Identity& me, const uint8_t packet_hash[32], uint8_t out[MTU]);
 bool   packet_hash(const uint8_t* pkt, size_t n, uint8_t out[32]);
+
+// ---- links (§6) and what is sent in parts over them (§10) ----
+enum : uint8_t { CTX_PART = 0x01, CTX_OFFER = 0x02, CTX_WANT = 0x03, CTX_MAP = 0x04, CTX_WHOLE = 0x05, CTX_SENDER_STOPS = 0x06,
+                 CTX_WE_STOP = 0x07, CTX_PROOF_AGAIN = 0x08, CTX_ALIVE = 0xFA, CTX_CLOSE = 0xFC, CTX_RTT = 0xFE, CTX_LINK_PROOF = 0xFF };
+constexpr size_t MAP_MAX = 74;                    // part hashes in one packet (§10.4)
+struct Offer {                                    // RNS calls it a resource advertisement; points into the packet
+  const uint8_t *hash, *salt, *map; size_t map_count;
+  uint32_t size, parts, segments, flags;
+};
+bool   parse_offer(const uint8_t* d, size_t n, Offer& out);
+bool   parse_map_update(const uint8_t* d, size_t n, uint32_t& segment, const uint8_t*& map, size_t& count);
+size_t build_link_packet(bool proof, const uint8_t link[HASH], uint8_t context, const uint8_t* data, size_t n, uint8_t out[MTU]);
 
 // Copies UTF-8 text without control characters, cut at a whole character.
 void copy_text(char* out, size_t cap, const uint8_t* in, size_t n, bool lines);

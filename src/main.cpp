@@ -2773,7 +2773,7 @@ static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
     if (!rns_edge.from_mesh(src, payload, plen, millis())) return;   // as for `kiss auto` below
     { mesh::RnsPacket rp;
       if (mesh::rns_parse(payload, plen, &rp) == mesh::RNS_PARSE_OK) rns_targets.heard(src, millis()); }
-    builtin_app::receive(payload, plen);
+    builtin_app::receive(payload, plen, { rx_sig.rssi, rx_sig.snr, rx_sig.ok, rx_sig.hops });
     return;
 #endif
 #ifdef AGN_BLE

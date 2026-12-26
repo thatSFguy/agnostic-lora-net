@@ -7,6 +7,7 @@
 
 #include <Arduino.h>
 #include "DeckHal.h"
+#include "DeckJpeg.h"
 #include "Messenger.h"
 
 #define DECK_MAX_CHATS      32
@@ -14,6 +15,9 @@
 #define DECK_MAX_PEOPLE     64
 #define DECK_MAX_HITS       48
 #define DECK_COMPOSE_MAX    240
+#define DECK_PICS           24          // pictures kept, and
+#define DECK_PIC_BYTES      2000000UL   // together at most this large; the oldest make room
+#define DECK_PIC_CACHE      10          // drawn ones held in memory
 
 struct DChat {
   uint8_t  addr[MSGR_ADDR];
@@ -31,7 +35,24 @@ struct DMsg {
   uint8_t  attempt;               // from 1; 0 = not on the air yet
   uint32_t ticket;                // the messenger's, while it may still report
   uint32_t ts;                    // our clock when sent or received; 0 = not known then
+  uint32_t written;               // by the sender's clock, for one that came in
+  uint8_t  mid[8];                // the start of its id: replies and reactions name it
+  Signal   sig;                   // how it came in, or how its delivery proof did
+  bool     link, unverified;
+  uint8_t  pic;                   // its file is "pic<this - 1>"; 0 = no picture
+  uint32_t pic_len;
+  uint16_t pic_w, pic_h;
+  uint8_t* pic_ram;               // the picture itself, when messages are not kept
+  char     reaction[24];
   char     text[MSGR_TEXT + 1];
+};
+
+struct DPic {                     // a picture as drawn; px NULL = this place is free
+  uint16_t  msg;
+  bool      full;                 // for the whole screen, not for the chat
+  int16_t   w, h;                 // 0 = it could not be drawn
+  uint16_t* px;
+  uint32_t  used;
 };
 
 // Kept in the file "ui". Only ever add at the end.
@@ -42,13 +63,13 @@ struct DeckPrefs {
   uint8_t quiet = 0;              // no sounds
 };
 
-enum class DScreen : uint8_t { CHATS, PEOPLE, SETTINGS, CHAT, ACTIONS, NAME, ABOUT, PROMPT };
+enum class DScreen : uint8_t { CHATS, PEOPLE, SETTINGS, CHAT, ACTIONS, NAME, ABOUT, PROMPT, PICTURE, DETAILS };
 enum class DPrompt : uint8_t { NONE, REMOVE_CHAT, CLEAR_MESSAGES, KEEP_OFF };
-enum DAction : uint8_t { ACT_REPLY, ACT_RESEND, ACT_CANCEL };
+enum DAction : uint8_t { ACT_REPLY, ACT_RESEND, ACT_CANCEL, ACT_PICTURE, ACT_DETAILS };
 
 // Touch targets, registered while drawing (so they always match the screen).
 enum DHitType : uint8_t { HIT_TAB = 1, HIT_BACK, HIT_SEND, HIT_CHAT_ROW, HIT_PERSON_ROW, HIT_MSG, HIT_ACTION,
-                          HIT_YES, HIT_NO, HIT_SET_ROW, HIT_REPLY_CANCEL };
+                          HIT_YES, HIT_NO, HIT_SET_ROW, HIT_REPLY_CANCEL, HIT_PICTURE, HIT_PERSON };
 struct DHit { int16_t x, y, w, h; uint8_t type; uint8_t index; };
 
 class DeckUi : public MessengerEvents {
@@ -85,8 +106,16 @@ class DeckUi : public MessengerEvents {
   int  _sel_msg = -1;             // highlighted message slot in the open chat, -1 = none
   int  _scroll_px = 0;            // open chat scrolled up by touch, pixels
   bool _setup = false;            // first start: pick a name
-  uint8_t _actions[4];
+  uint8_t _actions[5];
   int  _num_actions = 0, _action_sel = 0;
+
+  uint16_t _look = 0;             // message whose picture or details are open; 0 = the person's details
+  DPic     _pics[DECK_PIC_CACHE] = {};
+  uint32_t _pic_use = 0;
+  DeckJpeg* _jpeg = NULL;         // drawing _job's picture from _job_data
+  uint8_t* _job_data = NULL;
+  DPic     _job = {};
+  size_t   _rx_done = 0, _rx_total = 0;   // something large arriving
 
   char _compose[DECK_COMPOSE_MAX + 1];
   int  _compose_len = 0;
@@ -113,6 +142,9 @@ class DeckUi : public MessengerEvents {
   int  findChat(const uint8_t* addr) const;
   DMsg* addMsg(int chat, uint8_t status, const char* text);
   DMsg* lastMsg(int chat);
+  DMsg* msgById(uint16_t id);
+  DMsg* msgByMid(const uint8_t* mid, int chat);
+  void addNote(DMsg& m, const char* note);
   void markActivity(int chat, bool incoming);
   int  chatMessages(int chat, int* slots, int max);
   int  sortedChats(int* order);
@@ -125,6 +157,14 @@ class DeckUi : public MessengerEvents {
   void sendCompose();
   bool sendText(const char* text);
   void startReply(const DMsg& m);
+
+  // pictures
+  bool keepPicture(DMsg& m, const uint8_t* data, size_t len);
+  void dropPicture(DMsg& m);
+  bool storePicture(DMsg& m);
+  const DPic* picture(const DMsg& m, bool full);
+  void picStep();
+  void picStop();
 
   // input
   void handleKey(int key);
@@ -165,6 +205,10 @@ class DeckUi : public MessengerEvents {
   void drawName();
   void drawAbout();
   void drawPrompt();
+  void drawPicture();
+  void drawDetails();
+  void drawTransfer();
+  void drawPixels(const DPic& p, int x, int y, int top, int bottom);
   void drawCompose(const char* placeholder);
   void drawToast();
   void drawBattery(int right_x, int y);
@@ -177,7 +221,7 @@ class DeckUi : public MessengerEvents {
 
 public:
   DeckUi(DeckHal& hal, Messenger& net) : _hal(hal), _net(net) {}
-  ~DeckUi() { free(_msgs); free(_people); }
+  ~DeckUi();
   void begin();
   void loop();
   // input, from the device or a test
@@ -185,6 +229,7 @@ public:
   void tap(int x, int y);
   void drag(int dy);
 
-  void onMessage(const uint8_t* addr, const char* text) override;
-  void onDelivery(uint32_t ticket, Delivery d, uint8_t attempt) override;
+  void onMessage(const MsgIn& m) override;
+  void onDelivery(uint32_t ticket, Delivery d, uint8_t attempt, const Signal* receipt) override;
+  void onTransfer(size_t done, size_t total) override;
 };

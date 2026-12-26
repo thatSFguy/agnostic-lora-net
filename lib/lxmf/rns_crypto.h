@@ -22,6 +22,9 @@ void hkdf_sha256(const uint8_t* ikm, size_t ikm_len, const uint8_t* salt, size_t
 // in place and returns the length without the padding, -1 if the padding is wrong.
 void aes256_cbc_encrypt(const uint8_t key[32], const uint8_t iv[16], const uint8_t* in, size_t n, uint8_t* out);
 int  aes256_cbc_decrypt(const uint8_t key[32], const uint8_t iv[16], uint8_t* buf, size_t n);
+// Whole blocks in place, padding left alone; iv becomes what the next piece needs.
+void aes256_cbc_blocks(const uint8_t key[32], uint8_t iv[16], uint8_t* buf, size_t n);
+int  unpadded(const uint8_t* buf, size_t n);       // length without the padding, -1 if it is wrong
 
 // Us: a 64-byte private key (X25519, then the Ed25519 seed), as Reticulum stores it (§1.3).
 struct Identity {
@@ -33,6 +36,7 @@ struct Identity {
   void sign(const uint8_t* msg, size_t n, uint8_t sig[64]) const;
 };
 bool verify(const uint8_t pub[64], const uint8_t* msg, size_t n, const uint8_t sig[64]);
+bool verify(const uint8_t pub[64], const Bytes* parts, int count, const uint8_t sig[64]);
 void identity_hash(const uint8_t pub[64], uint8_t out[HASH]);
 void name_hash(const char* full_name, uint8_t out[10]);
 void dest_hash(const uint8_t name[10], const uint8_t identity[HASH], uint8_t out[HASH]);   // §1.2
@@ -45,6 +49,13 @@ size_t token_seal(const uint8_t to_x25519[32], const uint8_t to_identity[HASH], 
 // The key is the first half of our private key or a ratchet's; a wrong key leaves tok as it was.
 int  token_open(const uint8_t x25519_prv[32], const uint8_t identity[HASH], uint8_t* tok, size_t n);
 inline int token_open(const Identity& me, uint8_t* tok, size_t n) { return token_open(me.prv, me.hash, tok, n); }
+
+// The same on a link, whose two ends already share the keys (§6.4): no key in front, and the text
+// starts at tok + 16.
+constexpr size_t LINK_OVERHEAD = 16 + 32;
+void   link_keys(const uint8_t eph_prv[32], const uint8_t their_x25519[32], const uint8_t link_id[HASH], uint8_t keys[64]);
+size_t link_seal(const uint8_t keys[64], const uint8_t iv[16], const uint8_t* plain, size_t n, uint8_t* out);
+int    link_open(const uint8_t keys[64], uint8_t* tok, size_t n);
 
 // Proof of work (§5.7.2): find bytes that make SHA-256(material, bytes) small enough. The search
 // is cut into slices so that a screen and a radio can run beside it.
