@@ -70,8 +70,8 @@ board lists of the web flasher and the controller, the size budget, and the list
 `AGN_BOARD_HELTEC_V4_ESP32S3`. Firmware files are called `<name>`, and on the release page
 they end in the version: `heltec-v4-esp32s3-v0.19.0.bin` (`scripts/release_files.sh`).
 
-The name people see in a list starts with the manufacturer too: `Seeed XIAO ESP32-S3`, not
-`XIAO ESP32-S3`.
+The name people see in a list starts with the manufacturer too, as its own word: `Seeed XIAO
+ESP32-S3`, `RAK WisBlock 4631`. Lists are sorted by that name, and no board is preselected.
 
 ## Keep the core portable and unchanged
 

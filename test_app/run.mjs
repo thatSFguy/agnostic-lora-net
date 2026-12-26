@@ -226,13 +226,13 @@ const tests = {
   async 'firmware: the board has to be chosen, and is remembered for the node'() {
     await fresh(); await click('#tab-fw'); await pickNode(NEAR); assert.ok(!await enabled('#fwsend'), 'no board is assumed');
     await ev(`(e => { e.value = 'rak-4631-nrf52840'; e.dispatchEvent(new Event('change')); })(document.getElementById('fwboard'))`); await click('#fwsend');
-    assert.deepEqual(await calls('fw_start'), [{ id: NEAR, board: 'rak-4631-nrf52840', file: null, label: 'RAK4631' }]);
+    assert.deepEqual(await calls('fw_start'), [{ id: NEAR, board: 'rak-4631-nrf52840', file: null, label: 'RAK WisBlock 4631' }]);
     await pickNode(OLD); assert.equal(await ev(`document.getElementById('fwboard').value`), ''); await pickNode(NEAR); assert.equal(await ev(`document.getElementById('fwboard').value`), 'rak-4631-nrf52840');
   },
   async 'firmware: a node that reports its board needs no choice'() {
     const says = board => withNode(NEAR, { status: F.status({ id: NEAR, name: 'Ridge', board }) });
-    await fresh({ snap: says('rak-4631-nrf52840') }); await pickNode(NEAR); assert.match(await text('#dinfo'), /Board RAK4631/);
-    await click('#tab-fw'); await pickNode(NEAR); assert.ok(!await enabled('#fwboard')); assert.match(await text('#fwform'), /reports its board: RAK4631/); await click('#fwsend');
+    await fresh({ snap: says('rak-4631-nrf52840') }); await pickNode(NEAR); assert.match(await text('#dinfo'), /Board RAK WisBlock 4631/);
+    await click('#tab-fw'); await pickNode(NEAR); assert.ok(!await enabled('#fwboard')); assert.match(await text('#fwform'), /reports its board: RAK WisBlock 4631/); await click('#fwsend');
     assert.equal((await calls('fw_start'))[0].board, 'rak-4631-nrf52840');
     await emit(says(null)); assert.equal(await ev(`document.getElementById('fwboard').value`), 'rak-4631-nrf52840', 'remembered'); assert.ok(await enabled('#fwboard'));
     await emit(says('heltec-v3-esp32s3')); assert.match(await text('#fwform'), /Heltec V3.*no image for it/); assert.ok(!await enabled('#fwsend'));
@@ -248,7 +248,14 @@ const tests = {
     assert.deepEqual(sorted(file('web/index.html').match(/<select id="rem_fw_board">[\s\S]*?<\/select>/)[0].matchAll(/value="([^"]+)"/g)), radio, 'the web page');
     // what people see starts with the manufacturer, as the name does
     const seen = [...await ev(`FW_BOARDS.concat(OTHER_BOARDS)`), ...['web/index.html', 'controller/internal/httpd/index.html'].flatMap(f => [...file(f).matchAll(/<option value="([a-z0-9]+-[a-z0-9]+-[a-z0-9]+)">([^<]+)/g)].map(m => [m[1], m[2]]))];
-    assert.ok(seen.length > 30); assert.deepEqual(seen.filter(([k, label]) => !label.toLowerCase().startsWith(k.split('-')[0])), [], 'names people see');
+    assert.ok(seen.length > 30); assert.deepEqual(seen.filter(([k, label]) => label !== 'WHY2025 badge' && !label.startsWith('WHY2025 badge ') && label.toLowerCase().split(' ')[0] !== k.split('-')[0]), [], 'names people see');
+    // sorted, and none preselected
+    const lists = [await ev(`FW_BOARDS.map(b => b[1])`), await ev(`OTHER_BOARDS.map(b => b[1])`)];
+    for (const [f, id] of [['web/index.html', 'board'], ['web/index.html', 'rem_fw_board'], ['controller/internal/httpd/index.html', 'fl_board']]) {
+      const o = [...file(f).match(new RegExp(`<select id="${id}">[\\s\\S]*?</select>`))[0].matchAll(/<option value="([^"]*)"[^>]*>([^<]+)/g)];
+      assert.equal(o[0][1], '', id + ': nothing preselected'); lists.push(o.slice(1).map(m => m[2]));
+    }
+    for (const l of lists) assert.deepEqual(l, [...l].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1), 'sorted');
   },
   async 'firmware: a file is sent as it is'() {
     await fresh(); await click('#tab-fw'); await pickNode(NEAR); await setFile('#fwfile', 'my.app.bin', [0, 1, 254, 255]); await click('#fwsend');

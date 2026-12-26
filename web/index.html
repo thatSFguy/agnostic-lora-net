@@ -146,23 +146,25 @@
     <p class="hint">Pick the board and connect it over USB.</p>
     <div class="row">
       <select id="board">
-        <option value="rak-4631-nrf52840">RAK4631 (WisBlock)</option>
-        <option value="seeed-xiaowio-nrf52840">Seeed XIAO nRF52840 + Wio-SX1262</option>
+        <option value="" selected>Choose your board…</option>
         <option value="generic-promicro-nrf52840">Generic Pro Micro nRF52840 (“faketec”)</option>
-        <option value="seeed-wiotrackerl1-nrf52840">Seeed Wio Tracker L1 / L1 Pro (nRF52840)</option>
-        <option value="seeed-solar-nrf52840">Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840)</option>
-        <option value="seeed-t1000e-nrf52840">Seeed SenseCAP T1000-E (nRF52840)</option>
         <option value="heltec-t114-nrf52840">Heltec T114 (nRF52840)</option>
-        <option value="rak-3401-nrf52840">RAK3401 + RAK13302 1 W radio (nRF52840)</option>
-        <option value="seeed-xiaowio-esp32s3">Seeed XIAO ESP32-S3 + Wio-SX1262</option>
         <option value="heltec-v3-esp32s3">Heltec WiFi LoRa 32 V3 (ESP32-S3, with screen)</option>
         <option value="heltec-v4-esp32s3">Heltec WiFi LoRa 32 V4 (ESP32-S3)</option>
-        <option value="lilygo-tlorav21-esp32">LilyGo T-LoRa V2.1-1.6 (ESP32, with screen)</option>
         <option value="lilygo-tdeck-esp32s3">LilyGo T-Deck / T-Deck Plus (ESP32-S3, screen not used yet)</option>
+        <option value="lilygo-tlorav21-esp32">LilyGo T-LoRa V2.1-1.6 (ESP32, with screen)</option>
+        <option value="rak-3401-nrf52840">RAK WisBlock 3401 + 13302 1 W radio (nRF52840)</option>
+        <option value="rak-4631-nrf52840">RAK WisBlock 4631 (nRF52840)</option>
+        <option value="seeed-solar-nrf52840">Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840)</option>
+        <option value="seeed-t1000e-nrf52840">Seeed SenseCAP T1000-E (nRF52840)</option>
+        <option value="seeed-wiotrackerl1-nrf52840">Seeed Wio Tracker L1 / L1 Pro (nRF52840)</option>
+        <option value="seeed-xiaowio-esp32s3">Seeed XIAO ESP32-S3 + Wio-SX1262</option>
+        <option value="seeed-xiaowio-nrf52840">Seeed XIAO nRF52840 + Wio-SX1262</option>
         <option value="why-2025badge-esp32c6">WHY2025 badge (ESP32-C6, after the radio mod)</option>
       </select>
       <label class="row" style="margin:0"><input type="checkbox" id="isBoot"> already in bootloader</label>
     </div>
+    <p id="boardMsg" class="hide" role="alert"><b>Choose your board first.</b> The wrong firmware will not run on it.</p>
     <p class="hint">You pick the node's serial port; the page restarts it into its bootloader, which
       appears as a <b>new</b> port that you pick once more. Tick "already in bootloader" for a
       new board or one you have double-tapped reset on (a T1000-E has no reset button: hold its
@@ -520,14 +522,15 @@
       has the update loader; tried on hardware over one hop, on the Pro Micro only.</p>
     <div class="row"><span class="lab">Image for</span>
       <select id="rem_fw_board">
+        <option value="" selected>Choose your board…</option>
         <option value="generic-promicro-nrf52840">Generic Pro Micro nRF52840</option>
-        <option value="rak-4631-nrf52840">RAK4631</option>
-        <option value="seeed-xiaowio-nrf52840">Seeed XIAO nRF52840</option>
-        <option value="seeed-wiotrackerl1-nrf52840">Seeed Wio Tracker L1 / L1 Pro</option>
-        <option value="seeed-solar-nrf52840">Seeed SenseCAP Solar Node</option>
         <option value="heltec-t114-nrf52840">Heltec T114</option>
-        <option value="rak-3401-nrf52840">RAK3401</option>
+        <option value="rak-3401-nrf52840">RAK WisBlock 3401</option>
+        <option value="rak-4631-nrf52840">RAK WisBlock 4631</option>
+        <option value="seeed-solar-nrf52840">Seeed SenseCAP Solar Node</option>
         <option value="seeed-t1000e-nrf52840">Seeed SenseCAP T1000-E</option>
+        <option value="seeed-wiotrackerl1-nrf52840">Seeed Wio Tracker L1 / L1 Pro</option>
+        <option value="seeed-xiaowio-nrf52840">Seeed XIAO nRF52840</option>
       </select>
       <span class="hint" style="margin:0">or a file:</span>
       <input type="file" id="rem_fw_file" accept=".bin"></div>

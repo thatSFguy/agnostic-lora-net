@@ -126,17 +126,18 @@
     <div class="kv" style="color:var(--lower)">Firmware only — flashing doesn't change provisioning. The controller key persists in flash across reflashes, so a previously-provisioned node stays provisioned; a brand-new node still needs it. After it reboots, connect below and check/sync under <b>Provisioning</b> (and set a BLE PIN there).</div>
     <div class="grid" style="margin-top:.6rem">
       <label>Board<select id="fl_board">
-        <option value="rak-4631-nrf52840">RAK4631 (nRF52840 + SX1262)</option>
-        <option value="seeed-xiaowio-nrf52840">Seeed XIAO nRF52840 + Wio-SX1262</option>
+        <option value="" selected>Choose your board…</option>
         <option value="generic-promicro-nrf52840">Generic Pro Micro nRF52840 ("faketec")</option>
-        <option value="seeed-t1000e-nrf52840">Seeed SenseCAP T1000-E (LR1110)</option>
-        <option value="seeed-wiotrackerl1-nrf52840">Seeed Wio Tracker L1 / L1 Pro (nRF52840 + SX1262)</option>
-        <option value="seeed-solar-nrf52840">Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840 + SX1262)</option>
         <option value="heltec-t114-nrf52840">Heltec T114 (nRF52840 + SX1262)</option>
-        <option value="rak-3401-nrf52840">RAK3401 + RAK13302 1 W (nRF52840 + SX1262)</option>
         <option value="heltec-v3-esp32s3">Heltec V3 (ESP32 — flash via CLI)</option>
         <option value="heltec-v4-esp32s3">Heltec V4 (ESP32 — flash via CLI)</option>
+        <option value="rak-3401-nrf52840">RAK WisBlock 3401 + 13302 1 W (nRF52840 + SX1262)</option>
+        <option value="rak-4631-nrf52840">RAK WisBlock 4631 (nRF52840 + SX1262)</option>
+        <option value="seeed-solar-nrf52840">Seeed SenseCAP Solar Node P1 / P1-Pro (nRF52840 + SX1262)</option>
+        <option value="seeed-t1000e-nrf52840">Seeed SenseCAP T1000-E (LR1110)</option>
+        <option value="seeed-wiotrackerl1-nrf52840">Seeed Wio Tracker L1 / L1 Pro (nRF52840 + SX1262)</option>
         <option value="seeed-xiaowio-esp32s3">Seeed XIAO ESP32-S3 + Wio-SX1262 (ESP32 — flash via CLI)</option>
+        <option value="seeed-xiaowio-nrf52840">Seeed XIAO nRF52840 + Wio-SX1262</option>
       </select></label>
       <label>Firmware base URL<input id="fl_base" style="width:100%" placeholder="(/fw/ — served by the control plane)"></label>
     </div>
@@ -776,7 +777,7 @@ async function flDoFlash(port){   // DFU a freshly-picked port (the bootloader)
 // reboot into the bootloader. The bootloader RE-ENUMERATES as a new serial port, so we
 // can't reuse the handle — the user must pick it at step ② (which also gives requestPort
 // the fresh user gesture it requires).
-async function flStart(){ const board=$('#fl_board').value; $('#fl_finish').classList.add('hide');
+async function flStart(){ const board=$('#fl_board').value; if(!board){ flState('choose your board first','bad'); return; } $('#fl_finish').classList.add('hide');
   if(flIsEsp(board)){ const env=board; flState('ESP32 — flash via CLI');
     flog('This is an ESP32 board; the in-browser flasher is nRF52 serial-DFU only and does not apply.');
     flog('Flash it with:  pio run -e '+env+' -t upload');
