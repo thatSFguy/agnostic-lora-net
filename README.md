@@ -5,6 +5,12 @@
 [![status: alpha](https://img.shields.io/badge/status-alpha-blue)](#project-status)
 MIT licensed.
 
+- **[Flash and set up a node](https://thatsfguy.github.io/reticulum-lora-mesh/)**: the RLM web page, nothing to install
+- **[Send messages](https://thatsfguy.github.io/reticulum-webclient/)**: the Reticulum web client, in the browser
+- **[Downloads](https://github.com/thatSFguy/reticulum-lora-mesh/releases)**: firmware files and the desktop app
+
+Both pages reach a node over Bluetooth or USB. Use Chrome or Edge on a computer; Chrome on Android works over Bluetooth.
+
 > **Alpha, and ready to try.** It runs on real hardware, and the numbers below
 > were measured on it. Alpha means the radio format can still change between versions, so
 > update all your nodes together.
@@ -18,7 +24,7 @@ supported for.
 It is a **standalone LoRa mesh network for [Reticulum](https://reticulum.network)**, made for
 apps that connect to an RNode. **It is not compatible with RNode radios over the air:** every
 radio in the network runs this firmware. Plug a node into a computer or pair it with a phone, and Reticulum, Sideband
-or the Reticulum web client use it as an ordinary RNode, with no change on the host.
+or the [Reticulum web client](https://thatsfguy.github.io/reticulum-webclient/) use it as an ordinary RNode, with no change on the host.
 Behind that node, the mesh routes each packet hop by hop to the node that serves its
 destination, with acknowledgements and retries on every hop. The mesh carries the
 packets as opaque bytes and never sees inside them.
