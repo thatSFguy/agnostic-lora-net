@@ -414,6 +414,19 @@ function renderNetTable() {
   el.querySelectorAll('tr[data-id]').forEach((tr) => tr.onclick = () => { selected = tr.dataset.id; setKey = null; render(); });
 }
 
+// The noise a node hears, from its neighbours' signal and SNR. The signal strength includes the noise, and
+// the SNR reads at most about 12, so a strong neighbour gives a figure that is too high, never too low:
+// the lowest is nearest the truth, and only a weak neighbour gives it exactly.
+function noiseLine(nbrs) {
+  const all = (nbrs || []).filter((x) => x.rssi && x.snr != null).map((x) => ({ n: Math.round(x.rssi - 10 * Math.log10(1 + 10 ** (x.snr / 10))), snr: x.snr }));
+  if (!all.length) return '';
+  const best = all.reduce((a, b) => (b.n < a.n ? b : a)), exact = best.snr <= 6;
+  const verdict = best.n < -105 ? 'normal'
+    : !exact ? '<span class="muted">only strong neighbours, so no exact figure</span>'
+    : best.n >= -90 ? '<span class="err">very high: it hears only strong nodes</span>' : '<span class="warn">high: weak nodes get lost</span>';
+  return `<dt title="Worked out from the signal and SNR of its neighbours. About -115 dBm is a quiet place.">Noise</dt><dd>${exact ? 'about ' : ''}${best.n} dBm${exact ? '' : ' or lower'} · ${verdict}</dd>`;
+}
+
 // The settings form is drawn only when the node or what it may do changes, so typing is not lost.
 let setKey = null;
 function renderDetail() {
@@ -440,6 +453,7 @@ function renderDetail() {
       <dt>Firmware</dt><dd>${esc(s.fw || '—')}</dd>
       ${s.board ? `<dt>Board</dt><dd>${esc(boardLabel(s.board))}</dd>` : ''}
       <dt>Power</dt><dd>${s.power_dbm != null ? s.power_dbm + ' dBm' : '—'}${s.sf ? ` · SF${s.sf}` : ''}${v.power_kept != null ? ` · ${v.power_kept} dBm set here, kept while the app runs` : ''}</dd>
+      ${noiseLine(s.nbrs)}
       <dt>Location</dt><dd>${s.cell ? esc(s.cell) : '<span class="muted">not set</span>'}</dd>
       <dt>On the map</dt><dd>${mapLine(v)}</dd>
       <dt>Heard</dt><dd>${heardCell(v)}${!v.is_gateway && gw.running ? ` · <button class="link" id="asknow">ask now</button>` : ''}</dd>
@@ -606,6 +620,7 @@ function renderRead() {
       <dt>Firmware</dt><dd>${esc(n.fw || '?')} <span class="sub">${esc(n.built || '')}</span></dd>
       ${n.board ? `<dt>Board</dt><dd>${esc(boardLabel(n.board))}</dd>` : ''}
       <dt>Radio</dt><dd>${rf ? `${(rf.freq_hz / 1e6).toFixed(3)} MHz · ${rf.bw_hz / 1000} kHz · SF${rf.sf} · ${rf.power_dbm} dBm` : '—'}</dd>
+      ${noiseLine(n.nbrs)}
       <dt>Radio chip restarts</dt><dd>${n.radio_restarts ?? '—'}${n.radio_restarts ? ' <span class="warn">often a supply that sags when sending</span>' : ''}</dd>
       <dt>Low-battery cut-off</dt><dd>${n.lowbatt && n.lowbatt[0] ? `${n.lowbatt[0]} mV, resume ${n.lowbatt[1]} mV` : 'off'}</dd>
       <dt>Sleep</dt><dd>${n.sleep == null ? '—' : n.sleep ? 'on' : 'off'}</dd>
