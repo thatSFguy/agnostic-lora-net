@@ -1,17 +1,19 @@
 # T-Deck messenger (in the making)
 
-A Reticulum messenger on the LilyGo T-Deck, with RLM as its radio. The screens and the messages
-exist, but not yet together on the device: there the screens still show made-up people and nothing
-is sent.
+A Reticulum messenger on the LilyGo T-Deck, with RLM as its radio: the T-Deck is a full node of the
+mesh, and the messenger is its app. It starts and joins the mesh; messages to other people over the
+air are not tested yet.
 
 - `ui/`: the screens. They know a messaging network only as `Messenger.h` and the hardware only as
   `DeckHal.h`.
-- `demo/`: the made-up network.
+- `demo/`: the screens alone, with a made-up network.
 - `net/`: the real one, LXMF over Reticulum, from `lib/lxmf`.
-- `device/`: the T-Deck's screen, keyboard, trackball, touch panel and speaker.
+- `device/`: the T-Deck's screen, keyboard, trackball, touch panel and speaker, and `deck_app.cpp`,
+  which ties it all to the node (`include/builtin_app.h`).
 
 ```
 pio run -e lilygo-tdeck-messenger -t upload     # on a T-Deck
+pio run -e lilygo-tdeck-demo -t upload          # its screens with made-up people, no radio
 bash test_deck/run.sh shots                     # on a PC: tests, and a picture of every screen
 pio test -e native -f test_lxmf                 # the messages: test vectors, lost packets, restarts
 bash test_lxmf/run.sh                           # the messages to and from stock Reticulum and LXMF

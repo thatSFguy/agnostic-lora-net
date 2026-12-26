@@ -1,11 +1,11 @@
 // The T-Deck messenger with a made-up network: to judge the screens on the real thing.
 
 #include <Arduino.h>
-#include "../demo/DemoMessenger.h"
+#include "DemoMessenger.h"
 #include "../ui/DeckUi.h"
-#include "DeckDevice.h"
-#include "DeckInput.h"
-#include "DeckTouch.h"
+#include "../device/DeckDevice.h"
+#include "../device/DeckInput.h"
+#include "../device/DeckTouch.h"
 
 #define PIN_POWER    10      // radio, screen, keyboard, speaker
 #define PIN_SCK      40
@@ -20,7 +20,7 @@ void IRAM_ATTR DeckInput::isrDown()  { _edges[1]++; }
 void IRAM_ATTR DeckInput::isrLeft()  { _edges[2]++; }
 void IRAM_ATTR DeckInput::isrRight() { _edges[3]++; }
 
-static DeckDevice    device(SPI);
+static DeckDevice    device(SPI, "demo");
 static DemoMessenger net;
 static DeckUi        ui(device, net);
 static DeckInput     input;

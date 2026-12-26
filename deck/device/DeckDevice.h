@@ -26,11 +26,12 @@ class DeckDevice : public DeckHal {
   bool _on = false;
   uint16_t _mv = 0;
   uint32_t _mv_at = 0;
+  const char* _files;        // files are called /<this>_<name>
 
 public:
   bool keyboard = false;     // answered at the last look
 
-  explicit DeckDevice(SPIClass& spi) : _tft(&spi, TFT_PIN_CS, TFT_PIN_DC, -1) {}
+  DeckDevice(SPIClass& spi, const char* files) : _tft(&spi, TFT_PIN_CS, TFT_PIN_DC, -1), _files(files) {}
 
   bool begin() {
     LittleFS.begin(true);
@@ -71,7 +72,7 @@ public:
   bool keyboardPresent() const override { return keyboard; }
 
   size_t load(const char* name, uint8_t* buf, size_t cap) override {
-    char path[24]; snprintf(path, sizeof(path), "/deck_%s", name);
+    char path[24]; snprintf(path, sizeof(path), "/%s_%s", _files, name);
     if (!LittleFS.exists(path)) return 0;
     fs::File f = LittleFS.open(path, "r");
     if (!f) return 0;
@@ -81,7 +82,7 @@ public:
   }
   // Written beside the old file and then renamed: a power cut leaves one of the two whole.
   bool save(const char* name, const uint8_t* buf, size_t len) override {
-    char path[24]; snprintf(path, sizeof(path), "/deck_%s", name);
+    char path[24]; snprintf(path, sizeof(path), "/%s_%s", _files, name);
     fs::File f = LittleFS.open("/deck_new", "w");
     if (!f) return false;
     const bool ok = len == 0 || f.write(buf, len) == len;

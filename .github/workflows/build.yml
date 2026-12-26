@@ -56,7 +56,7 @@ jobs:
       # The T-Deck messenger (deck/), in the making: not released, so not in the size table.
       - name: T-Deck messenger (screen tests on the PC + build)
         run: |
-          pio run -e lilygo-tdeck-messenger
+          pio run -e lilygo-tdeck-messenger -e lilygo-tdeck-demo
           bash test_deck/run.sh
 
       # Size budget gate (docs/size-budget.md): emits a per-board flash/RAM
