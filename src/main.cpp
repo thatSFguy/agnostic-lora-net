@@ -49,7 +49,6 @@
 #include "boot_ids.h"
 #include "fwxfer.h"
 #ifdef AGN_APP
-#include <bootloader_random.h>
 #include "builtin_app.h"
 #endif
 #ifdef AGN_BLE
@@ -1114,6 +1113,9 @@ static uint8_t node_sk[64];
 static uint8_t node_pk[32];
 static bool    node_have_key = false;
 
+#if defined(ESP32)
+#  include <bootloader_random.h>
+#endif
 // Fill `buf` with hardware-TRNG entropy. A node with no real RNG must NOT mint a guessable
 // key, so an unsupported target fails to BUILD rather than silently fall back to a PRNG.
 // Called before the SoftDevice is enabled, so direct NRF_RNG access is safe (no sd_rand).
@@ -1128,19 +1130,11 @@ static void entropy_fill(uint8_t* buf, size_t n) {
     }
     NRF_RNG->TASKS_STOP = 1;
 #elif defined(ESP32)
-#ifdef AGN_APP
-    // This build never turns on Bluetooth, and without a radio the chip's random numbers need this
-    // noise source to be sure. Only called in setup(), before the battery reading needs the ADC.
-    bootloader_random_enable();
-#endif
     for (size_t i = 0; i < n; i += 4) {
         uint32_t r = esp_random();
         size_t c = (n - i >= 4) ? 4 : (n - i);
         memcpy(buf + i, &r, c);
     }
-#ifdef AGN_APP
-    bootloader_random_disable();
-#endif
 #else
     #error "no hardware TRNG for this target — node keygen would be insecure"
 #endif
@@ -1171,7 +1165,15 @@ static node_id_t node_key_init() {
     if ((uint32_t)AGN_NODE_ID != 0u) return nid_from_u32((uint32_t)AGN_NODE_ID);
     if (!key_cfg_load()) {
         uint8_t seed[32];
+#if defined(ESP32)
+        // Bluetooth is not on yet, and without a radio the chip's random numbers are only sure to be
+        // random with this noise source. It borrows the ADC, which nothing uses this early.
+        bootloader_random_enable();
         entropy_fill(seed, sizeof(seed));
+        bootloader_random_disable();
+#else
+        entropy_fill(seed, sizeof(seed));
+#endif
         crypto_ed25519_key_pair(node_sk, node_pk, seed);   // consumes (wipes) seed
         key_cfg_save();
     }
