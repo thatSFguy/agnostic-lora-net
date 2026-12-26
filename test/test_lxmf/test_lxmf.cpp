@@ -436,6 +436,10 @@ static void test_a_picture_from_someone_unknown() {   // waits for the sender's 
     k.run(known ? 2000 : 60000); TEST_ASSERT_EQUAL(1, a.got.size()); TEST_ASSERT_EQUAL(known, a.verified); TEST_ASSERT_EQUAL(0, a.lent);
   }
 }
+static void test_sizes_that_are_no_numbers() {   // found by the fuzzer: NaN is neither too small nor too large
+  Buf nan = hex("81a174caffffffff"); Offer o; TEST_ASSERT_FALSE(parse_offer(nan.data(), nan.size(), o));
+  Buf seg = hex("92caffffffffc40401020304"); uint32_t s; const uint8_t* m; size_t n; TEST_ASSERT_FALSE(parse_map_update(seg.data(), seg.size(), s, m, n));
+}
 static void test_many_links() {
   Net net; Client a(&net, 1); std::vector<Caller> k; for (int i = 0; i < 6; i++) k.emplace_back(a, 20 + i);
   for (auto& c : k) { hear(a, caller_announce(c, "x")); c.call(); c.run(100); } TEST_ASSERT_EQUAL(Links::LINKS, a.node->links());
@@ -451,7 +455,7 @@ int main() {
   RUN_TEST(test_two_people_talk); RUN_TEST(test_lost_packets_are_sent_again); RUN_TEST(test_nobody_answers_then_a_late_proof); RUN_TEST(test_a_restart_keeps_everything);
   RUN_TEST(test_a_message_from_someone_unknown); RUN_TEST(test_an_address_typed_in); RUN_TEST(test_work_for_those_who_ask_and_relays); RUN_TEST(test_the_clock);
   RUN_TEST(test_our_ratchets); RUN_TEST(test_less_than_one_bit_is_no_work); RUN_TEST(test_a_new_way_is_waited_for);
-  RUN_TEST(test_a_crowd); RUN_TEST(test_old_announces_change_nothing); RUN_TEST(test_we_do_not_talk_too_much); RUN_TEST(test_a_message_over_a_link); RUN_TEST(test_a_picture_over_a_slow_radio); RUN_TEST(test_a_picture_with_losses); RUN_TEST(test_transfers_that_do_not_work_out); RUN_TEST(test_a_picture_from_someone_unknown); RUN_TEST(test_many_links);
+  RUN_TEST(test_a_crowd); RUN_TEST(test_old_announces_change_nothing); RUN_TEST(test_we_do_not_talk_too_much); RUN_TEST(test_a_message_over_a_link); RUN_TEST(test_a_picture_over_a_slow_radio); RUN_TEST(test_a_picture_with_losses); RUN_TEST(test_transfers_that_do_not_work_out); RUN_TEST(test_a_picture_from_someone_unknown); RUN_TEST(test_many_links); RUN_TEST(test_sizes_that_are_no_numbers);
   RUN_TEST(test_a_busy_radio); RUN_TEST(test_many_at_once); RUN_TEST(test_garbage);
   return UNITY_END();
 }

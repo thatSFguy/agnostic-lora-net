@@ -270,8 +270,8 @@ bool parse_offer(const uint8_t* d, size_t n, Offer& a) {
       if (!in.bytes(p, len) || (c == 'h' && len != 32) || (c == 'r' && len != 4) || (c == 'm' && len % 4)) return false;
       if (c == 'h') { a.hash = p; seen |= 1; } else if (c == 'r') { a.salt = p; seen |= 2; } else { a.map = p; a.map_count = len / 4; seen |= 4; }
     } else if (c == 't' || c == 'n' || c == 'l' || c == 'f') {
-      if (!in.number(v) || v < 0 || v > 4294967040.0) return false;
-      uint32_t u = (uint32_t)v;
+      if (!in.number(v) || !(v >= 0 && v <= 4294967040.0)) return false;
+      uint32_t u = (uint32_t)v;                    // put that way, the check above also stops NaN
       if (c == 't') { a.size = u; seen |= 8; } else if (c == 'n') { a.parts = u; seen |= 16; } else if (c == 'l') { a.segments = u; seen |= 32; } else { a.flags = u; seen |= 64; }
     } else in.skip();
   }
@@ -279,7 +279,7 @@ bool parse_offer(const uint8_t* d, size_t n, Offer& a) {
 }
 bool parse_map_update(const uint8_t* d, size_t n, uint32_t& segment, const uint8_t*& map, size_t& count) {
   In in{d, n}; uint32_t two; double s; size_t len;
-  if (!in.array(two) || two < 2 || !in.number(s) || s < 0 || s > 1e6 || !in.bytes(map, len) || len % 4) return false;
+  if (!in.array(two) || two < 2 || !in.number(s) || !(s >= 0 && s <= 1e6) || !in.bytes(map, len) || len % 4) return false;
   segment = (uint32_t)s; count = len / 4; return true;
 }
 size_t build_link_packet(bool proof, const uint8_t link[HASH], uint8_t context, const uint8_t* data, size_t n, uint8_t out[MTU]) {
