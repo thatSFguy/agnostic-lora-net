@@ -22,7 +22,7 @@
     !defined(AGN_BOARD_LILYGO_TLORAV21_ESP32) && !defined(AGN_BOARD_SEEED_WIOTRACKERL1_NRF52840) && \
     !defined(AGN_BOARD_SEEED_SOLAR_NRF52840) && !defined(AGN_BOARD_HELTEC_V3_ESP32S3) && \
     !defined(AGN_BOARD_HELTEC_T114_NRF52840) && !defined(AGN_BOARD_RAK_3401_NRF52840) && \
-    !defined(AGN_BOARD_WHY_2025BADGE_ESP32C6)
+    !defined(AGN_BOARD_WHY_2025BADGE_ESP32C6) && !defined(AGN_BOARD_LILYGO_TDECK_ESP32S3)
 #  if defined(ARDUINO) && !defined(AGN_COMPILE_CHECK)
 #    error "No known AGN_BOARD_* for this env: check the -DAGN_BOARD_ flag in platformio.ini"
 #  endif
@@ -178,6 +178,28 @@
 #  define LORA_TCXO_VOLTAGE 0.0f
 #  define AGN_OFF_PINS   { 10, 15 }   // keyboard and screen backlights
 // The C6 board definition's LED is an RGB LED on GPIO 8, which the badge does not have.
+#  undef LED_BUILTIN
+
+#elif defined(AGN_BOARD_LILYGO_TDECK_ESP32S3)
+#  define AGN_BOARD_ID mesh::BOARD_LILYGO_TDECK_ESP32S3
+// LilyGo T-Deck and T-Deck Plus. ESP32-S3 + SX1262, 1.8 V TCXO. Pins from MeshCore's and
+// Meshtastic's T-Deck variants, which agree; the antenna switch is on DIO2 inside the radio
+// module (Meshtastic's note; MeshCore turns that off). One switch powers the radio, screen,
+// keyboard and speaker. The radio, screen and SD card share the SPI wires, so the select lines of
+// the other two are held high.
+#  define LORA_SPI_NSS   9
+#  define LORA_DIO1      45
+#  define LORA_NRST      17
+#  define LORA_BUSY      13
+#  define LORA_SPI_SCK   40
+#  define LORA_SPI_MISO  38
+#  define LORA_SPI_MOSI  41
+#  define LORA_TCXO_VOLTAGE 1.8f
+#  define LORA_VEXT_EN        10
+#  define LORA_VEXT_ON_LEVEL  HIGH
+#  define AGN_OFF_PINS   { 42 }        // screen backlight: nothing is drawn yet
+#  define AGN_HIGH_PINS  { 12, 39 }    // select lines of the screen and the SD card
+// The board definition's LED is an RGB LED on GPIO 48, which is a microphone clock here.
 #  undef LED_BUILTIN
 
 #elif defined(AGN_BOARD_SEEED_XIAOWIO_ESP32S3)

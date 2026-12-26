@@ -48,6 +48,9 @@
 #include "ble_name.h"
 #include "boot_ids.h"
 #include "fwxfer.h"
+#ifdef AGN_APP
+#include "builtin_app.h"
+#endif
 #ifdef AGN_BLE
 #include "ble_compat.h"    // Bluefruit on nRF52; the same calls on NimBLE for the ESP32-S3
 #endif
@@ -224,7 +227,11 @@ static const uint32_t RNS_FANOUT_BURST_MS       = 5000;    // most credit that c
 // second each for an announce. With only the burst, that left minutes of debt, and the next
 // announce waited it out while nobody could send to this node's host.
 static const uint32_t RNS_FANOUT_START_MS       = 20000;
+#ifdef AGN_APP
+static inline bool kiss_auto() { return true; }            // the built-in app is always there
+#else
 static inline bool kiss_auto() { return kiss_mode && kiss_dst.is_zero(); }
+#endif
 static const char     KISS_PATH[]  = "/agn_kiss.cfg";
 static const uint32_t KISS_MAGIC   = 0x534B4741;   // "AGKS"
 struct __attribute__((packed)) KissStore { uint32_t magic; node_id_t dst; uint8_t enabled; };
@@ -360,6 +367,9 @@ static void rf_save(const RadioCfg& c) {
   #define AGN_VBAT_MV_SCALE 4.9f          // read in calibrated mV, so usable without `batt cal`
 #elif defined(AGN_BOARD_LILYGO_TLORAV21_ESP32)
   #define AGN_VBAT_PIN 35                 // half the battery voltage
+  #define AGN_VBAT_MV_SCALE 2.0f          // read in calibrated mV, so usable without `batt cal`
+#elif defined(AGN_BOARD_LILYGO_TDECK_ESP32S3)
+  #define AGN_VBAT_PIN 4                  // half the battery voltage (100k/100k)
   #define AGN_VBAT_MV_SCALE 2.0f          // read in calibrated mV, so usable without `batt cal`
 #elif defined(PIN_VBAT)
   #define AGN_VBAT_PIN PIN_VBAT
@@ -631,6 +641,9 @@ static uint16_t  ble_open_max = 0;
 
 // A host transport (USB tunnel or BLE) is attached and wants opaque app frames.
 static inline bool host_tunnel_active() {
+#ifdef AGN_APP
+    return true;
+#endif
 #ifdef AGN_BLE
     if (ble_connected) return true;
 #endif
@@ -2756,6 +2769,13 @@ static void hdlc_write(const uint8_t* d, uint16_t n) {
 // first hex pair. The old uint32 id was LE here; the byte-array drops that reversal.)
 static void tunnel_emit(node_id_t src, const uint8_t* payload, uint16_t plen) {
     if (plen > TUN_HOST_MAX) plen = TUN_HOST_MAX;
+#ifdef AGN_APP
+    if (!rns_edge.from_mesh(src, payload, plen, millis())) return;   // as for `kiss auto` below
+    { mesh::RnsPacket rp;
+      if (mesh::rns_parse(payload, plen, &rp) == mesh::RNS_PARSE_OK) rns_targets.heard(src, millis()); }
+    builtin_app::receive(payload, plen, { rx_sig.rssi, rx_sig.snr, rx_sig.ok, rx_sig.hops });
+    return;
+#endif
 #ifdef AGN_BLE
     bool usb_leg = !ble_connected;     // host_write prefers a connected BLE client
     bool ble_rn  = ble_rnode_on();     // ...which is a Reticulum host if it did the handshake
@@ -4210,6 +4230,10 @@ extern "C" __attribute__((naked)) void HardFault_Handler(void) {
 void setup() {
     boot_ms = millis();
     Serial.begin(115200);
+#ifdef AGN_HIGH_PINS
+    { static const uint8_t hi[] = AGN_HIGH_PINS;   // select lines of other chips on the radio's SPI wires
+      for (uint8_t p : hi) { digitalWrite(p, HIGH); pinMode(p, OUTPUT); digitalWrite(p, HIGH); } }
+#endif
 #ifdef AGN_OFF_PINS
     { static const uint8_t off[] = AGN_OFF_PINS;   // lines the board leaves to us: held low (off)
       for (uint8_t p : off) { pinMode(p, OUTPUT); digitalWrite(p, LOW); } }
@@ -4295,6 +4319,9 @@ void setup() {
 #endif
     net_cfg_load();    // restore the beacon-period setting (0 = auto-by-SF)
     kiss_cfg_load();   // restore KISS TNC mode (the node can boot as a TNC appliance)
+#ifdef AGN_APP
+    kiss_mode = false; kiss_dst = node_id_t{};   // USB is the console: the app is not out there
+#endif
     node_cfg_load();   // restore the node's name
     ctrl_cfg_load();   // restore the controller pubkey + replay counter
 
@@ -4349,6 +4376,9 @@ void setup() {
     next_beacon_ms = millis() + 2000 + (uint32_t)random(0, 4000);   // say hello soon after boot
     next_tick_ms   = millis() + TICK_PERIOD_MS;
     next_arq_ms    = millis() + ARQ_TICK_MS;
+#ifdef AGN_APP
+    builtin_app::begin({ rns_host_send, AGN_FW_VERSION, rfcfg.freq_hz, rfcfg.bw_hz, rfcfg.sf, rfcfg.cr, rfcfg.power_dbm });
+#endif
 }
 
 #if defined(NRF52_SERIES)
@@ -4610,6 +4640,10 @@ static void agn_loop_once() {
 
 #ifdef AGN_SCREEN
     screen_tick();
+#endif
+
+#ifdef AGN_APP
+    builtin_app::loop();
 #endif
 
 #ifdef AGN_BLE

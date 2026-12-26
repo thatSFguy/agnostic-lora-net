@@ -48,10 +48,16 @@ jobs:
           set -o pipefail
           pio run -e rak-4631-nrf52840 -e seeed-xiaowio-nrf52840 -e generic-promicro-nrf52840 -e seeed-t1000e-nrf52840 -e seeed-wiotrackerl1-nrf52840 -e seeed-solar-nrf52840 -e heltec-t114-nrf52840 -e rak-3401-nrf52840 2>&1 | tee build_nrf52.log
 
-      - name: Build ESP32 firmware (XIAO ESP32-S3 + Heltec V3 + Heltec V4 + T-LoRa V2.1 + WHY2025 badge)
+      - name: Build ESP32 firmware (XIAO ESP32-S3 + Heltec V3 + Heltec V4 + T-LoRa V2.1 + T-Deck + WHY2025 badge)
         run: |
           set -o pipefail
-          pio run -e seeed-xiaowio-esp32s3 -e heltec-v3-esp32s3 -e heltec-v4-esp32s3 -e lilygo-tlorav21-esp32 -e why-2025badge-esp32c6 2>&1 | tee build_esp32.log
+          pio run -e seeed-xiaowio-esp32s3 -e heltec-v3-esp32s3 -e heltec-v4-esp32s3 -e lilygo-tlorav21-esp32 -e lilygo-tdeck-esp32s3 -e why-2025badge-esp32c6 2>&1 | tee build_esp32.log
+
+      # The T-Deck messenger (deck/), in the making: not released, so not in the size table.
+      - name: T-Deck messenger (screen tests on the PC + build)
+        run: |
+          pio run -e lilygo-tdeck-messenger -e lilygo-tdeck-demo
+          bash test_deck/run.sh
 
       # Size budget gate (docs/size-budget.md): emits a per-board flash/RAM
       # table into the job summary and fails the build if any board exceeds
@@ -104,6 +110,21 @@ jobs:
           files: release/*
           fail_on_unmatched_files: true
           generate_release_notes: true
+
+  # The T-Deck's Reticulum messages (lib/lxmf) against stock Reticulum and LXMF.
+  lxmf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Messages to and from stock LXMF, directly and through a relay
+        run: timeout 300 bash test_lxmf/run.sh
+      - name: The two-node bench test itself, with simulated nodes
+        run: |
+          .pio/test_lxmf/venv/bin/python -m pip install -q pyserial
+          timeout 200 .pio/test_lxmf/venv/bin/python scripts/test_bench_rnode.py
 
   scripts:
     runs-on: ubuntu-latest

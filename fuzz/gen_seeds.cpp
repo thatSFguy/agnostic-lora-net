@@ -9,8 +9,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <string>
 
+#include "lxmf_wire.h"
 #include "packet.h"
 #include "announce_codec.h"
 #include "capabilities.h"
@@ -60,6 +62,35 @@ int main(int argc, char** argv) {
     uint8_t sk[64], pk[32];
     test_keypair(sk, pk);
     uint8_t buf[1024];
+
+    // --- lxmf: how it arrives (one byte), then an announce, a message body, a path request ---
+    {
+        lxmf::Identity me; uint8_t key[64], pkt[lxmf::MTU + 1], id[32], rnd[5] = {1, 2, 3, 4, 5}, stamp[32] = {9}, addr[16];
+        for (int i = 0; i < 64; i++) key[i] = (uint8_t)(i * 7 + 1);
+        me.from_private(key); lxmf::dest_hash(lxmf::DELIVERY_NAME, me.hash, addr);
+        size_t len = lxmf::build_announce(me, "Someone", nullptr, rnd, 1766000000, stamp, false, pkt + 1);
+        pkt[0] = 0; dump("lxmf", "announce", pkt, len + 1);
+        pkt[0] = 2; dump("lxmf", "announce_parse", pkt, len + 1);
+        len = lxmf::build_announce(me, "Someone", key, rnd, 1766000000, stamp, false, pkt + 1);
+        pkt[0] = 2; dump("lxmf", "announce_ratchet", pkt, len + 1);
+        len = lxmf::build_message(me, addr, addr, 1766000000.5, "hello", 5, pkt + 1, id);
+        pkt[0] = 1; dump("lxmf", "message", pkt, len + 1);
+        len = lxmf::add_stamp(pkt + 1, len, stamp);
+        pkt[0] = 3; dump("lxmf", "message_stamped", pkt, len + 1);
+        len = lxmf::build_path_request(addr, addr, id, stamp, pkt + 1);
+        pkt[0] = 0; dump("lxmf", "path_request", pkt, len + 1);
+        // Over a link: an offer of 10 parts, more part hashes, a part, a picture's message body.
+        std::vector<uint8_t> o = {4, 0x02, 0x87};
+        auto num = [&](char k, uint32_t v) { o.insert(o.end(), {0xA1, (uint8_t)k, 0xCD, (uint8_t)(v >> 8), (uint8_t)v}); };
+        auto bin = [&](char k, size_t n) { o.insert(o.end(), {0xA1, (uint8_t)k, 0xC4, (uint8_t)n}); o.insert(o.end(), n, 0x11); };
+        num('t', 4240); num('n', 10); num('l', 1); num('f', 1); bin('h', 32); bin('r', 4); bin('m', 40);
+        dump("lxmf", "link_offer", o.data(), o.size());
+        o = {4, 0x04}; o.insert(o.end(), 32, 0x11); o.insert(o.end(), {0x92, 0, 0xC4, 8, 1, 2, 3, 4, 5, 6, 7, 8});
+        dump("lxmf", "link_map", o.data(), o.size());
+        o = {5, 0x01}; o.insert(o.end(), 64, 0x22); dump("lxmf", "link_part", o.data(), o.size());
+        o = {3}; o.insert(o.end(), 80, 0x33); o.insert(o.end(), {0x94, 1, 0xC4, 0, 0xC4, 0, 0x83, 6, 0x92, 0xA3, 'j', 'p', 'g', 0xC4, 3, 1, 2, 3, 5, 0x91, 0x92, 0xA1, 'f', 0xC4, 1, 0, 0x40, 0x82, 0, 0xC4, 32});
+        o.insert(o.end(), 32, 0x44); o.insert(o.end(), {1, 0xC4, 1, '+'}); dump("lxmf", "fields", o.data(), o.size());
+    }
 
     // --- announce: plain body + signed body||tail ---
     Announce a = sample_announce();

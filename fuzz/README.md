@@ -15,6 +15,8 @@ flash cost (fixes only).
 | `fuzz_sar` | `sar`: reassembler state machine, NACK/DONE parse | **stateful** op-sequence |
 | `fuzz_arq` | `link_arq`: track/ack/tick engine | **stateful** op-sequence |
 | `fuzz_kiss` | `kiss.h`: streaming decoder + encode round-trip | byte stream |
+| `fuzz_lxmf` | `lib/lxmf`: packets, messages encrypted for us, links and transfers in parts, announce and message readers | **stateful** client, first byte = way in |
+| `fuzz_jpeg` | `deck/ui/DeckJpeg`: the T-Deck's picture decoder | whole file |
 | `fuzz_frame` | on-air frame dispatch (mirrors `on_rx` in `src/main.cpp`) | whole frame |
 
 Go-side fuzzing lives with the Go code (native `go test -fuzz`):
