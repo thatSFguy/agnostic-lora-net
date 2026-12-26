@@ -17,6 +17,9 @@ pio test -e native -f test_lxmf                 # the messages: test vectors, lo
 bash test_lxmf/run.sh                           # the messages to and from stock Reticulum and LXMF
 ```
 
+Tried on a T-Deck: the picture, touch, keyboard, trackball and sound work. Everything the trackball
+does by rolling down can also be done by touch.
+
 What the messages can and cannot do:
 
 - Up to 253 bytes of text, in one packet. Longer ones need Reticulum links, which are not there yet,

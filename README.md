@@ -52,7 +52,7 @@ and Web Bluetooth need a Chromium browser).
 | Heltec V4 | little hardware time, Bluetooth not tried: **reports welcome** |
 | Heltec V3 | new, pins checked against MeshCore's: **first report wanted** |
 | WHY2025 badge (ESP32-C6, after the radio mod) | starts and sets up its radio (first report); not yet heard by a second node |
-| LilyGo T-Deck / T-Deck Plus (screen and keyboard not used yet) | new, pins checked against MeshCore's and Meshtastic's: not run yet |
+| LilyGo T-Deck / T-Deck Plus (screen and keyboard not used yet) | new: the radio works on a T-Deck, sending and receiving. Bluetooth, range and battery life not tested yet |
 | Seeed SenseCAP Solar Node P1 / P1-Pro | new, pins checked against MeshCore's: **first report wanted** |
 | Heltec T114 | new, pins checked against MeshCore's: **first report wanted** |
 | RAK WisBlock 3401 + 13302 1 W radio | new, setup copied from MeshCore's: **first report wanted** |
