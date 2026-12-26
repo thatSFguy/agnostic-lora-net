@@ -1,8 +1,7 @@
 # T-Deck messenger (in the making)
 
 A Reticulum messenger on the LilyGo T-Deck, with RLM as its radio: the T-Deck is a full node of the
-mesh, and the messenger is its app. It starts and joins the mesh; messages to other people over the
-air are not tested yet.
+mesh, and the messenger is its app. Messages to and from a phone app work over the air.
 
 - `ui/`: the screens. They know a messaging network only as `Messenger.h` and the hardware only as
   `DeckHal.h`.
@@ -24,9 +23,9 @@ does by rolling down can also be done by touch.
 
 What the messages can and cannot do:
 
-- Up to 253 bytes of text, in one packet. Longer ones need Reticulum links, which are not there yet,
-  so long messages sent to the T-Deck do not arrive. Nor do short ones from a program that opens a
-  link for them. Sideband and NomadNet use a single packet once they have heard the T-Deck's announce.
+- Up to 253 bytes of text, in one packet. There are no Reticulum links, so long messages sent to the
+  T-Deck do not arrive, and short ones only if the sender's app sends them **opportunistically** (in one
+  packet) and not directly (over a link). Depending on the app, that has to be chosen.
 - Five attempts, 15 seconds apart. "Delivered" means the other side signed for it.
 - Current Reticulum ignores an address without proof of work. The T-Deck searches for its own at the
   first start, once, probably for a few minutes; until then nobody can see it.
