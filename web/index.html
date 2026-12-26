@@ -264,7 +264,7 @@
         <div class="role" id="card_repeater">
           <span class="pill ok">✓ this node</span><b>Repeater</b>
           <p>Relays only, usually on solar. Turns Reticulum mode and Bluetooth off, turns sleep
-            on. Then calibrate the battery, set the cut-off and the controller key below.</p>
+            on. Then check the battery reading, set the cut-off and the controller key below.</p>
           <button class="act" id="role_repeater">Set up as repeater</button>
         </div>
       </div>
@@ -341,9 +341,10 @@
         <input id="batt_mv" type="number" step="0.01" placeholder="measured V (4.02) or mV (4020)" style="width:16rem">
         <button class="act" id="batt_cal">Calibrate</button>
       </div>
-      <p class="hint">Measure the battery with a meter, enter the value, then Calibrate. The node
-        derives its ADC scale from that one reading, stores it in flash (survives firmware updates),
-        and reports battery as mV + % from then on.</p>
+      <p class="hint">Most boards know their battery circuit and need nothing here. A <b>generic Pro Micro</b>
+        does not, as its resistors vary: measure the battery with a meter, enter the value, then Calibrate.
+        The node keeps it over firmware updates. On any board this corrects a reading that is off. The XIAO
+        ESP32-S3 and the WHY2025 badge cannot measure their battery.</p>
     </div>
 
     <div class="card">
@@ -379,7 +380,7 @@
       <p class="hint">For a <b>repeater</b> on battery or solar. <b>Sleep</b> lets the processor
         sleep between radio events (the radio keeps listening). The <b>low-battery cut-off</b>
         turns the radio off below the cut level and restarts the node at the resume level, so a
-        flat battery can recharge. It needs the battery calibration above.</p>
+        flat battery can recharge. A generic Pro Micro needs the battery calibration above.</p>
       <div class="row">
         <span class="hint" style="margin:0">sleep: <b id="sleep_val">—</b></span>
         <button class="act" id="sleep_on">Sleep on</button>

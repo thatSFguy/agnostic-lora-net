@@ -124,7 +124,7 @@ must be at least 150 above it). After three readings a minute apart under the cu
 node stops BLE, puts the radio to sleep and sleeps itself, reading the battery once a
 minute; at the resume level it reboots into normal service. A key press at the USB
 console also reboots it. Off by default. It acts only on a calibrated battery reading
-(`batt cal <mV>`) of at least 2500 mV, so a board with no battery on the sense pin never
+(built in for most boards, `batt cal <mV>` on a generic Pro Micro) of at least 2500 mV, so a board with no battery on the sense pin never
 trips it. While cut off the node hears nothing: it cannot be reached over LoRa until the
 battery recovers.
 
